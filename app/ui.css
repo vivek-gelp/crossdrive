@@ -1368,3 +1368,41 @@ details.danger[open] {
 .cando.cannot h3 {
   color: var(--err);
 }
+
+.hero .subline {
+  font-size: 1.25rem;
+  color: var(--text);
+  max-width: 34em;
+}
+
+.chips {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-svc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.chip-svc span {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.chip-svc.is-soon {
+  border-style: dashed;
+  color: var(--text-muted);
+}

@@ -5,14 +5,24 @@ export const dynamic = "force-dynamic";
 
 const GITHUB = "https://github.com/vivek-gelp/crossdrive";
 
+const SERVICES: { name: string; state?: string }[] = [
+  { name: "Google Drive" },
+  { name: "Gmail" },
+  { name: "Outlook", state: "beta" },
+  { name: "OneDrive", state: "beta" },
+  { name: "Dropbox", state: "beta" },
+  { name: "Supabase", state: "beta" },
+  ...["GitHub", "Slack", "Notion", "Linear", "Jira", "Stripe", "HubSpot", "Accounting"].map((name) => ({ name, state: "soon" })),
+];
+
 const PROOF = [
+  {
+    title: "Every account in one place",
+    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. Google today; Outlook, OneDrive, Dropbox and Supabase in beta; more work tools in progress.",
+  },
   {
     title: "Safe by rule",
     body: "Read-only accounts, mail off, draft or send per account, a recipient allowlist, trash-only delete, dry runs, undo and an audit log. The server enforces each one, so a confused assistant cannot talk its way past them.",
-  },
-  {
-    title: "Every account in one place",
-    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. OneDrive, Outlook and Dropbox are in beta.",
   },
   {
     title: "Runs on your own server",
@@ -41,12 +51,19 @@ export default function Home() {
   return (
     <div className="stack" style={{ gap: 40 }}>
       <section className="hero">
-        <p className="eyebrow">Safe access to all your accounts</p>
-        <h1>Your AI can read everything and draft anything. It can&apos;t delete, and it can&apos;t send unless you allow it.</h1>
-        <p className="sub">
-          Crossdrive is an open-source MCP server you host yourself. It gives your AI assistant one connector to every
-          Google Drive and Gmail account you own, and the server, not the chat app, enforces the rules for each one.
+        <p className="eyebrow">Open-source MCP server, self-hosted</p>
+        <h1>One connector for all your accounts.</h1>
+        <p className="sub subline">
+          Your AI can read everything and draft anything. It can&apos;t delete, and it can&apos;t send unless you allow it.
         </p>
+        <ul className="chips" aria-label="Supported services">
+          {SERVICES.map((x) => (
+            <li key={x.name} className={x.state ? "chip-svc is-soon" : "chip-svc"}>
+              {x.name}
+              {x.state && <span>{x.state}</span>}
+            </li>
+          ))}
+        </ul>
         <div className="row" style={{ marginTop: 24 }}>
           <Link href="/setup" className="btn btn-primary">
             Set up this instance
