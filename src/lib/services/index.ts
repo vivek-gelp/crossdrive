@@ -20,6 +20,7 @@ import { instagram } from "./instagram/service";
 import { youtube } from "./youtube/service";
 import { postiz } from "./postiz/service";
 import { linkedin } from "./linkedin/service";
+import { bluesky } from "./bluesky/service";
 import { matchReadOnlyPost } from "./readonly-post";
 import type { ServiceDef } from "./types";
 
@@ -41,6 +42,7 @@ export const SERVICES = [
   youtube,
   postiz,
   linkedin,
+  bluesky,
   // Add one line per service above this comment, e.g. `slack,` (imported from "./slack/service").
 ] as const satisfies readonly ServiceDef[];
 

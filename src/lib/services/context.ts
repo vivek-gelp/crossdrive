@@ -1,4 +1,5 @@
 /** Builds the guarded ServiceApi for a stored account or for credentials being connected. */
+import { createHash } from "node:crypto";
 import type { Account } from "../store";
 import { ServiceApi } from "./http";
 import { isOAuthService, oauthAccessToken } from "./oauth";
@@ -10,6 +11,13 @@ export function credsOf(account: Pick<Account, "secrets" | "service">): ServiceC
 
 function resolve<T>(v: T | ((config: Record<string, string>) => T), config: Record<string, string>): T {
   return typeof v === "function" ? (v as (c: Record<string, string>) => T)(config) : v;
+}
+
+const sessions = new Map<string, { headers: Record<string, string>; exp: number; redact: string[] }>();
+
+/** Forget cached TokenAuth.session results (tests, and a reconnect with new credentials gets a new key anyway). */
+export function clearSessionCache(): void {
+  sessions.clear();
 }
 
 export interface ApiOpts {
@@ -29,6 +37,29 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
   const secretValues = [...Object.values(creds.secrets), ...(opts.secrets ?? [])];
   let token = creds.accessToken;
   const headers = async (): Promise<Record<string, string>> => {
+    if (auth.kind === "token" && auth.session) {
+      const key = `${def.id}|${createHash("sha256").update(JSON.stringify([creds.secrets, creds.config])).digest("hex")}`;
+      let hit = sessions.get(key);
+      if (!hit || hit.exp - 60_000 < Date.now()) {
+        const boot = new ServiceApi({
+          service: { id: def.id, name: def.name },
+          baseUrl: resolve(def.apiBase, creds.config),
+          hosts,
+          headers: () => ({}),
+          defaultHeaders: def.defaultHeaders,
+          secrets: secretValues,
+          readOnly: true,
+          allowDelete: false,
+          readOnlyPosts: def.readOnlyPosts,
+          longRateLimit: def.longRateLimit,
+        });
+        const s = await auth.session(boot, creds);
+        hit = { headers: s.headers, exp: Date.now() + s.ttlSec * 1000, redact: [...(s.redact ?? []), ...Object.values(s.headers).map((v) => v.replace(/^Bearer\s+/i, ""))] };
+        sessions.set(key, hit);
+      }
+      for (const r of hit.redact) if (!secretValues.includes(r)) secretValues.push(r);
+      return { ...auth.headers(creds), ...hit.headers };
+    }
     if (auth.kind === "token") return auth.headers(creds);
     if (auth.kind === "steps") return {};
     if (!token && opts.accessToken) {

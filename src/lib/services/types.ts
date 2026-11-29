@@ -79,6 +79,13 @@ export interface TokenAuth extends ConnectGuide {
    * Tools never see it: they call `ctx.api.get("getMe")`.
    */
   pathSecret?(creds: ServiceCreds): string;
+  /**
+   * Short-lived credentials made from the pasted secrets (Bluesky: an app password becomes a session token). The kit calls
+   * it lazily before the first request and again once `ttlSec` has passed, with a client that sends no auth headers and
+   * may only GET, HEAD and POST to the service's `readOnlyPosts` (list the session endpoint there). The headers it returns
+   * go on every request; the result is cached in memory per set of credentials, and `redact` values are scrubbed from errors.
+   */
+  session?(api: ServiceApi, creds: ServiceCreds): Promise<{ headers: Record<string, string>; ttlSec: number; redact?: string[] }>;
 }
 
 /** OAuth 2.0 authorisation code flow with a registered app (Xero, QuickBooks, ...). */

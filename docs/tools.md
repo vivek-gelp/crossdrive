@@ -223,6 +223,23 @@ contacts. WhatsApp free-form replies need the 24-hour customer service window re
 it only approved templates can be sent, and Meta charges per delivered template message. Arguments and limits per
 tool: the service's page in [docs/services/](services/README.md).
 
+### Bluesky (beta)
+
+One label per account, signed in with an app password. Posts take at most 300 characters and up to 4 Google Drive images
+with alt text. See [services/bluesky.md](services/bluesky.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `bluesky_profile` | read | Handle, DID, name, bio and counts |
+| `bluesky_posts` | read | The account's own posts (`limit`, `cursor`, `includeReplies`) |
+| `bluesky_thread` | read | One post with ancestors and replies |
+| `bluesky_notifications` | read | Mentions, replies and quotes (or other reasons), unmarked |
+| `bluesky_search` | read | Search public posts |
+| `bluesky_post_create` | write, publishes, `sendAt` | Text, Drive images, reply, quote, languages, self-label |
+| `bluesky_post_thread` | write, publishes, `sendAt` | 2–10 chained posts in one action |
+| `bluesky_like` | write, publishes, `sendAt` | Like a post |
+| `bluesky_repost` | write, publishes, `sendAt` | Repost a post |
+
 ### LinkedIn (beta)
 
 One label per author: a company page the signed-in member administers, or the member's own profile (chosen at connect
