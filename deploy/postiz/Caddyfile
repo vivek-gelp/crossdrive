@@ -1,0 +1,20 @@
+# Bundled Caddy (profile "caddy"), for a server without a reverse proxy. Automatic HTTPS (Let's Encrypt) for one
+# hostname; Postiz needs frontend and backend on the SAME hostname (it serves the backend under /api).
+# Already running Caddy? Do not use this file: add the site block from README "Reverse proxy" to yours.
+{
+	email {$ACME_EMAIL}
+}
+
+{$POSTIZ_HOSTNAME} {
+	encode zstd gzip
+
+	# Media uploads go through Postiz; Postiz's nginx guide uses 100 MB.
+	request_body {
+		max_size 100MB
+	}
+
+	# flush_interval -1 passes streamed answers (server-sent events, Postiz's MCP endpoint) through at once.
+	reverse_proxy postiz:5000 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,8 @@
+# Temporal dynamic configuration, as shipped by Postiz's official compose (postiz-docker-compose/dynamicconfig).
+limit.maxIDLength:
+  - value: 255
+    constraints: {}
+# Postiz's file sets this; Temporal marks it as a development setting. Kept so Postiz behaves as it was tested.
+system.forceSearchAttributesCacheRefreshOnRead:
+  - value: true
+    constraints: {}

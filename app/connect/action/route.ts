@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { baseUrl, env } from "@/lib/config";
-import { disconnectAccount, disconnectAll, setAccountMail, setAccountMode, type DisconnectResult } from "@/lib/accounts";
+import { disconnectAccount, disconnectAll, setAccountGroup, setAccountMail, setAccountMode, type DisconnectResult } from "@/lib/accounts";
 import { checkCsrf, cookieValue } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 
@@ -17,8 +17,10 @@ function revokedText(r: DisconnectResult): string {
  */
 export async function POST(req: Request) {
   const url = new URL(req.url);
+  // A form may carry by=company so the owner lands back on the view they used.
+  let by = "";
   const back = (key: "notice" | "error", msg: string) =>
-    NextResponse.redirect(new URL(`/connect?${key}=${encodeURIComponent(msg)}`, url.origin), { status: 303, headers: { "Cache-Control": "no-store" } });
+    NextResponse.redirect(new URL(`/connect?${by}${key}=${encodeURIComponent(msg)}`, url.origin), { status: 303, headers: { "Cache-Control": "no-store" } });
 
   const admin = await adminEmail();
   if (!admin) return back("error", "Admin session expired. Sign in again.");
@@ -31,6 +33,7 @@ export async function POST(req: Request) {
     formToken: form.get("csrf"),
     secret: env("JWT_SECRET") ?? "",
   });
+  if (form.get("by") === "company") by = "by=company&";
   if (csrfError) return back("error", csrfError);
 
   const label = form.get("label") ?? "";
@@ -40,6 +43,10 @@ export async function POST(req: Request) {
       case "mode":
         await setAccountMode(label, value, admin);
         return back("notice", `${label}: mode set to ${value}.`);
+      case "group": {
+        const a = await setAccountGroup(label, value, admin);
+        return back("notice", a.group ? `${label}: company set to ${a.group}.` : `${label}: company removed.`);
+      }
       case "mail":
         await setAccountMail(label, value, admin);
         return back("notice", `${label}: mail set to ${value}.`);

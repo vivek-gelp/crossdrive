@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { baseUrl, env, googleClientProblem, VERSION } from "@/lib/config";
-import { allServiceSetups } from "@/lib/connect-dashboard";
+import { allServiceSetups, parseGroupBy } from "@/lib/connect-dashboard";
 import { prefillEmail, prefillLabel } from "@/lib/connect-ui";
 import { csrfToken } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
@@ -48,6 +48,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       prefill={{ label: prefillLabel(sp.label), email: prefillEmail(sp.email) }}
       waiting={waiting}
       details={details}
+      by={parseGroupBy(sp.by)}
     />
   );
 }

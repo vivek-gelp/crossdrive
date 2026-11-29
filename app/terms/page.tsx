@@ -29,14 +29,20 @@ export default function Terms() {
       <h2>Your responsibility</h2>
       <ul>
         <li>An AI client acts on your instructions. Review dry-run previews before you apply changes.</li>
-        <li>Follow the terms of Google, Microsoft and Dropbox, and of your AI client, when you use them through Crossdrive.</li>
+        <li>
+          Follow the terms of every platform you connect (Google, Microsoft, Dropbox, Supabase and the work, money, social
+          and messaging services listed in the <Link href="/privacy#services">privacy policy</Link>), including their
+          rules on automated posting and messaging, and the terms of your AI client.
+        </li>
         <li>Do not use Crossdrive to access accounts or data you are not authorised to access.</li>
       </ul>
 
       <h2>Safeguards</h2>
       <p>
-        Crossdrive never permanently deletes files: deletion moves items to the provider&apos;s trash. Accounts can be
-        set to read-only. Writes are recorded in an audit log and can be previewed and undone. Mail is draft-only unless
+        Crossdrive never permanently deletes files, messages, posts or records: deletion moves items to the
+        provider&apos;s trash or archive. Accounts can be set to read-only; services start read only and can be set to
+        &quot;Ask me first&quot;, where nothing is sent or published until the operator approves it on the outbox page.
+        Writes are recorded in an audit log and can be previewed, and file moves undone. Mail is draft-only unless
         sending is enabled for an account. These safeguards reduce risk; they do not remove it.
       </p>
 

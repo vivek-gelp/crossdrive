@@ -1,5 +1,6 @@
 import { docsUrl } from "./brand";
 import { env, envName, googleClientProblem, type EnvSource } from "./config";
+import { byCompany } from "./groups";
 import { SERVICES as KIT_SERVICES } from "./services/index";
 import { SERVICE_CATEGORIES, type ConnectGuide, type ServiceCategory, type ServiceDef as KitServiceDef, type TokenField } from "./services/types";
 import type { AccountStatus } from "./status";
@@ -239,6 +240,8 @@ export interface DashboardSummary {
   total: number;
   /** Services that have accounts, in catalogue order. */
   byService: { id: ServiceId; name: string; count: number; ready: boolean }[];
+  /** Companies (account groups) A-Z with their account counts; "No company" last. Empty when no account has a group. */
+  byCompany: { company: string; count: number }[];
   /** Plain sentences, most important first. Empty when everything works. */
   attention: string[];
   healthy: boolean;
@@ -260,6 +263,7 @@ export function dashboardSummary(accounts: AccountStatus[], setups: Record<Servi
   return {
     total: accounts.length,
     byService: SERVICES.map((s) => ({ id: s.id, name: s.name, count: accounts.filter((a) => a.provider === s.id).length, ready: setups[s.id]?.ready ?? false })).filter((b) => b.count > 0),
+    byCompany: accounts.some((a) => a.group) ? byCompany(accounts).map((g) => ({ company: g.company ?? NO_COMPANY, count: g.accounts.length })) : [],
     attention,
     healthy: attention.length === 0,
     notSetUp: SERVICES.filter((s) => s.id !== "google" && setups[s.id]?.ready === false).map((s) => s.name),
@@ -277,6 +281,24 @@ export function groupAccounts(accounts: AccountStatus[]): { service: ServiceDef;
     const attention = list.some((a) => accountAttention(a).length > 0);
     return { service, accounts: list, attention, open: !many || attention };
   }).filter((g) => g.accounts.length > 0);
+}
+
+export type GroupBy = "service" | "company";
+export const NO_COMPANY = "No company";
+
+/** `?by=` of /connect and /outbox: "company" or the default "service". */
+export function parseGroupBy(v: unknown): GroupBy {
+  return v === "company" ? "company" : "service";
+}
+
+/** Accounts grouped by company (groups.ts): companies A-Z, then accounts without one; within a company by label. */
+export function groupAccountsByCompany(accounts: AccountStatus[]): { key: string; company: string; accounts: AccountStatus[]; attention: boolean; open: boolean }[] {
+  const many = accounts.length > COLLAPSE_ABOVE;
+  return byCompany(accounts).map((g) => {
+    const list = [...g.accounts].sort((x, y) => x.label.localeCompare(y.label));
+    const attention = list.some((a) => accountAttention(a).length > 0);
+    return { key: g.company ?? "", company: g.company ?? NO_COMPANY, accounts: list, attention, open: !many || attention };
+  });
 }
 
 /** Catalogue state of one service, in words. */

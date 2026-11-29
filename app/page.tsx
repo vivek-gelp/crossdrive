@@ -166,7 +166,8 @@ export default function Home() {
           founders, consultants and agencies. For them, acting in the wrong account, or an unreviewed send or delete,
           is costly. Work and money tools are in beta: GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
           and, read only, Stripe, Xero and QuickBooks. So are social and messaging: Telegram, WhatsApp Business, Facebook
-          Pages, Instagram and YouTube. None has been tested against live accounts yet.
+          Pages, Instagram, YouTube and Postiz. Scheduling and wide platform coverage come through a self-hosted Postiz,
+          with Crossdrive&apos;s approval in front of it. None has been tested against live accounts yet.
         </p>
       </section>
 

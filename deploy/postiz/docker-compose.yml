@@ -1,0 +1,238 @@
+# Postiz on one small server, lean by default. Derived from Postiz's official compose
+# (github.com/gitroomhq/postiz-docker-compose, docker-compose.yaml) and Temporal's own PostgreSQL-only compose
+# (github.com/temporalio/docker-compose, docker-compose-postgres.yml). Read README.md first; run ./install.sh.
+#
+# Differences from the official file, all on purpose:
+# - Image tags pinned (bump them in .env, see README "Upgrading"); restart: unless-stopped; memory limits.
+# - ONE PostgreSQL 16 container holds the Postiz database and Temporal's two databases (temporal and
+#   temporal_visibility). Temporal visibility runs on PostgreSQL (auto-setup with ENABLE_ES=false, as in Temporal's
+#   docker-compose-postgres.yml), so there is no Elasticsearch. The official layout with Elasticsearch is
+#   docker-compose.elasticsearch.yml (an override file).
+# - No temporal-ui, temporal-admin-tools or spotlight by default (profiles "ui" and "tools", bound to 127.0.0.1).
+# - Nothing is published on a public port. Postiz listens on 127.0.0.1:${POSTIZ_LOCAL_PORT} for a reverse proxy on
+#   the host, and joins the network "postiz-proxy" so an existing Caddy container can reach it as postiz:5000. The
+#   bundled Caddy (profile "caddy") is the only service that publishes 80/443, for a server that has no proxy yet.
+# Every Postiz variable below is from https://docs.postiz.com/self-host/configuration/reference.
+
+name: postiz
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postiz:
+    image: ghcr.io/gitroomhq/postiz-app:${POSTIZ_VERSION:-v2.26.0}
+    container_name: postiz
+    restart: unless-stopped
+    mem_limit: ${POSTIZ_MEM_LIMIT:-1280m}
+    logging: *logging
+    # Platform keys (LINKEDIN_CLIENT_ID, ...) and the secrets below come from .env, which install.sh writes.
+    env_file:
+      - .env
+    environment:
+      MAIN_URL: "https://${POSTIZ_HOSTNAME:?set POSTIZ_HOSTNAME in .env}"
+      FRONTEND_URL: "https://${POSTIZ_HOSTNAME}"
+      NEXT_PUBLIC_BACKEND_URL: "https://${POSTIZ_HOSTNAME}/api"
+      BACKEND_INTERNAL_URL: "http://localhost:3000"
+      JWT_SECRET: "${JWT_SECRET:?run install.sh to generate secrets}"
+      DATABASE_URL: "postgresql://postiz:${POSTIZ_DB_PASSWORD:?run install.sh}@postgres:5432/postiz"
+      REDIS_URL: "redis://redis:6379"
+      TEMPORAL_ADDRESS: "temporal:7233"
+      IS_GENERAL: "true"
+      RUN_CRON: "true"
+      DISABLE_REGISTRATION: "${DISABLE_REGISTRATION:-false}"
+      DISALLOW_PLUS: "true"
+      API_LIMIT: "${API_LIMIT:-90}"
+      STORAGE_PROVIDER: "local"
+      UPLOAD_DIRECTORY: "/uploads"
+      NEXT_PUBLIC_UPLOAD_STATIC_DIRECTORY: "/uploads"
+      # The official compose sets this older name too; kept so either spelling is honoured.
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: "/uploads"
+      ENCRYPTION_PROVIDER: "local"
+      ENCRYPTION_KEY: "${ENCRYPTION_KEY:?run install.sh}"
+      # Standard Node.js variable (not a Postiz setting), empty by default. See README "Memory".
+      NODE_OPTIONS: "${POSTIZ_NODE_OPTIONS:-}"
+    volumes:
+      - postiz-config:/config/
+      - postiz-uploads:/uploads/
+    ports:
+      - "127.0.0.1:${POSTIZ_LOCAL_PORT:-4007}:5000"
+    networks:
+      - backend
+      - egress
+      - proxy
+    healthcheck:
+      test: ["CMD", "node", "-e", "const r=require('http').get('http://localhost:5000/',res=>process.exit(res.statusCode<500?0:1));r.on('error',()=>process.exit(1));r.setTimeout(4000,()=>{r.destroy();process.exit(1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16.16-alpine}
+    container_name: postiz-postgres
+    restart: unless-stopped
+    mem_limit: ${POSTGRES_MEM_LIMIT:-384m}
+    logging: *logging
+    # Small shared_buffers for a small machine; PostgreSQL defaults otherwise.
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=100"]
+    environment:
+      POSTGRES_USER: postiz
+      POSTGRES_PASSWORD: "${POSTIZ_DB_PASSWORD}"
+      POSTGRES_DB: postiz
+      TEMPORAL_DB_PASSWORD: "${TEMPORAL_DB_PASSWORD:?run install.sh}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Runs once, on an empty data directory: creates the temporal role and its two databases.
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postiz -d postiz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  redis:
+    image: redis:${REDIS_VERSION:-7.2.17-alpine}
+    container_name: postiz-redis
+    restart: unless-stopped
+    mem_limit: ${REDIS_MEM_LIMIT:-128m}
+    logging: *logging
+    volumes:
+      - redis-data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  temporal:
+    image: temporalio/auto-setup:${TEMPORAL_VERSION:-1.28.1}
+    container_name: temporal
+    restart: unless-stopped
+    mem_limit: ${TEMPORAL_MEM_LIMIT:-512m}
+    logging: *logging
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=temporal
+      - POSTGRES_PWD=${TEMPORAL_DB_PASSWORD}
+      - POSTGRES_SEEDS=postgres
+      # The databases are created by initdb/10-temporal.sh; auto-setup only installs and updates their schemas.
+      - SKIP_DB_CREATE=true
+      - DBNAME=temporal
+      - VISIBILITY_DBNAME=temporal_visibility
+      # Visibility on PostgreSQL instead of Elasticsearch (auto-setup's default when ENABLE_ES is false).
+      - ENABLE_ES=false
+      - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/development-sql.yaml
+      - TEMPORAL_NAMESPACE=default
+    volumes:
+      - ./dynamicconfig:/etc/temporal/config/dynamicconfig:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --- optional -----------------------------------------------------------------------------------------------
+
+  # A fresh server without a reverse proxy: `docker compose --profile caddy up -d`. Publishes 80 and 443.
+  caddy:
+    profiles: [caddy]
+    image: caddy:${CADDY_VERSION:-2.11.9-alpine}
+    container_name: postiz-caddy
+    restart: unless-stopped
+    mem_limit: ${CADDY_MEM_LIMIT:-128m}
+    logging: *logging
+    environment:
+      POSTIZ_HOSTNAME: "${POSTIZ_HOSTNAME}"
+      ACME_EMAIL: "${ACME_EMAIL:-}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - proxy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      - postiz
+
+  # Temporal's web UI, for debugging only: `docker compose --profile ui up -d temporal-ui`, then an SSH tunnel to
+  # 127.0.0.1:8080. Stop it again afterwards (it costs memory).
+  temporal-ui:
+    profiles: [ui]
+    image: temporalio/ui:${TEMPORAL_UI_VERSION:-2.34.0}
+    container_name: temporal-ui
+    restart: "no"
+    mem_limit: 256m
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://127.0.0.1:3000
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - backend
+      - egress
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  # Temporal's command-line tools, for maintenance only: `docker compose --profile tools run --rm temporal-admin-tools`.
+  temporal-admin-tools:
+    profiles: [tools]
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION:-1.28.1-tctl-1.18.4-cli-1.4.1}
+    restart: "no"
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CLI_ADDRESS=temporal:7233
+    networks:
+      - backend
+    stdin_open: true
+    tty: true
+
+volumes:
+  postiz-config:
+  postiz-uploads:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  # Databases, Redis and Temporal: no route to the internet and no published port.
+  backend:
+    internal: true
+  # Outbound only, for Postiz to reach the social platforms.
+  egress: {}
+  # Shared with a reverse proxy. An existing Caddy container joins it: `docker network connect postiz-proxy <caddy>`.
+  proxy:
+    name: postiz-proxy

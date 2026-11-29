@@ -47,8 +47,8 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), mode (read-only or write), mail mode. OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, provider, mode, mail mode, connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing
@@ -179,7 +179,7 @@ read-level tools.
 
 Services beyond files and mail (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, read-only Stripe, Xero
 and QuickBooks; Telegram bots, Telegram personal accounts (opt-in), WhatsApp Business, Facebook Pages, Instagram and
-YouTube: 188 tools in all, 62 of them writes, 27 of those publishing, plus `outbox`) are connected on `/connect`
+YouTube, Postiz: 202 tools in all, 67 of them writes, 29 of those publishing, plus `outbox`) are connected on `/connect`
 under labels and get their own `<service>_*` tools, offered only while an account of that service is connected. Every
 one follows the same rules, enforced by the server: `account` is required and must be a label of that service; labels
 are `read` (default), `approve` ("Ask me first": write calls are checked and queued for the owner's approval on
@@ -215,6 +215,7 @@ changes a level: the owner does that on `/outbox` and `/connect`.
 | Facebook Pages | `facebook_page`, `facebook_posts`, `facebook_scheduled_posts`, `facebook_post`, `facebook_comments`, `facebook_page_insights`, `facebook_post_insights` | `facebook_post_create` P, `facebook_post_update` P, `facebook_comment_reply` P, `facebook_comment_like` P, `facebook_comment_hide` |
 | Instagram | `instagram_account`, `instagram_media_list`, `instagram_media`, `instagram_comments`, `instagram_account_insights`, `instagram_media_insights`, `instagram_stories`, `instagram_tags` | `instagram_photo_publish` P, `instagram_carousel_publish` P, `instagram_reel_publish` P, `instagram_media_publish_finish` P, `instagram_comment_reply` P, `instagram_comment_hide` |
 | YouTube | `youtube_channel`, `youtube_videos`, `youtube_video`, `youtube_comments`, `youtube_playlists`, `youtube_playlist_items`, `youtube_captions`, `youtube_analytics` | `youtube_comment_reply` P, `youtube_comment_post` P, `youtube_video_update` P, `youtube_video_privacy_set` P, `youtube_playlist_create` P, `youtube_playlist_item_add` P, `youtube_comment_status_set`, `youtube_playlist_item_move` |
+| Postiz (self-hosted) | `postiz_channels`, `postiz_customers`, `postiz_posts`, `postiz_post`, `postiz_channel_rules`, `postiz_next_slot`, `postiz_media`, `postiz_channel_analytics`, `postiz_post_analytics` | `postiz_post_schedule` P, `postiz_post_draft`, `postiz_post_reschedule` P, `postiz_post_unschedule`, `postiz_media_import` |
 
 Media go by an https URL the user gave (`mediaUrlArg`); the platform fetches it, Crossdrive never does. Telegram
 personal accounts send at most 20 messages an hour and one per 3 seconds per label, only to existing chats and saved

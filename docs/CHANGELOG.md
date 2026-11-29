@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## 1.5.0 (2026-11-29)
+
+Postiz behind Crossdrive, company grouping, a deploy kit for Postiz and a privacy page that covers every service.
+**The Postiz service has not been tested against a live Postiz, and the deploy kit has never been run**; the tests
+run against a fake of Postiz's public API and the kit was checked offline only.
+
+- **Postiz (beta).** Your own self-hosted Postiz (open-source social scheduler) behind Crossdrive: the AI prepares
+  posts, you approve them on `/outbox`, and only then does Crossdrive hand them to Postiz, which publishes on schedule
+  to LinkedIn, Facebook, Instagram, Threads, YouTube, TikTok, Pinterest, Bluesky, Mastodon, Telegram, Discord, X and
+  more through your own developer apps. Connected with the Postiz address (https, public host name; it becomes the
+  label's only API host) and an API key, one label per Postiz organisation. Read: `postiz_channels`,
+  `postiz_customers`, `postiz_posts` (state, platform error, public URL), `postiz_post`, `postiz_channel_rules`,
+  `postiz_next_slot`, `postiz_media`, `postiz_channel_analytics`, `postiz_post_analytics`. Write:
+  `postiz_post_schedule` (publishing; one call cross-posts to several channels with per-channel text, shared media and
+  platform settings checked against the channel's schema; at least 5 minutes ahead or `next_slot`),
+  `postiz_post_draft`, `postiz_post_reschedule` (publishing), `postiz_post_unschedule`, `postiz_media_import`.
+  Nothing publishes immediately: the only create path refuses any type but `schedule` and `draft`, and the time is
+  checked again at approval (a passed time is refused: reject and re-plan). Text is converted to Postiz's few HTML
+  tags with everything else escaped. Nothing deletes posts, channels or media. See `docs/services/postiz.md`.
+- **Company grouping.** Every connected account, of any provider, can carry an optional company or brand name, set on
+  the account's card on `/connect` (audited as `admin_group`; kept on reconnect). The `accounts` and `status` tools
+  return it, the MCP instructions list "labels by company", and `/connect` and `/outbox` get a "Group by: service |
+  company" toggle (plain links, `?by=company`) and, on `/connect`, a count per company. No tool can change a group.
+- **Deploy kit for Postiz** (`deploy/postiz/`): a lean docker-compose (pinned Postiz v2.26.0, Temporal 1.28.1 with
+  visibility on PostgreSQL instead of Elasticsearch, one PostgreSQL 16 for Postiz and Temporal, Redis 7.2, memory
+  limits, an internal network, no public port), the official Elasticsearch layout as an override, an optional bundled
+  Caddy or one site block for an existing Caddy, `install.sh` (refuses to start when memory, disk or ports would not
+  fit next to what already runs), `backup.sh`, `upgrade.sh`, and a README with a "Will it fit?" table, organisations
+  per company and a per-platform checklist (LinkedIn first).
+- **Privacy policy and terms.** `/privacy` now names every service of the registry (from the registry itself, with
+  what each reads and may write), the approval queue and WhatsApp inbox retention (7 days, encrypted), what the audit
+  log holds, that data goes only to the AI client and the platform it belongs to and is not used to train models, how
+  to revoke access, and data deletion instructions at `/privacy#data-deletion`. A test fails when a registered service
+  is missing. The operator's name and contact still come from `CROSSDRIVE_OPERATOR` / `CROSSDRIVE_CONTACT`. `/terms`
+  points to the list and mentions Ask me first.
+
 ## 1.4.0 (2026-11-29)
 
 An approval queue and six social and messaging services (beta). **None of the new services has been tested against a

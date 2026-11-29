@@ -1,0 +1,36 @@
+# For a server that already runs nginx with certbot (see https://docs.postiz.com/self-host/reverse-proxies/nginx).
+# Replace social.example.com, get a certificate with certbot, then include this server block.
+# Postiz listens on 127.0.0.1:4007 (POSTIZ_LOCAL_PORT in .env).
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name social.example.com;
+    server_tokens off;
+
+    ssl_certificate     /etc/letsencrypt/live/social.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/social.example.com/privkey.pem;
+
+    client_max_body_size 100M;
+
+    location / {
+        proxy_pass http://127.0.0.1:4007;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        # Streamed answers (server-sent events, MCP) pass through at once.
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name social.example.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}

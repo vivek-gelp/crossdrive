@@ -5,6 +5,8 @@ import { csrfToken } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 import { serviceById } from "@/lib/services/index";
 import { pendingForAdmin } from "@/lib/services/outbox";
+import { parseGroupBy } from "@/lib/connect-dashboard";
+import { loadAccounts } from "@/lib/store";
 import { OutboxSignedOut, OutboxView, type OutboxRow } from "./view";
 
 export const runtime = "nodejs";
@@ -28,5 +30,8 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
   } catch (e) {
     loadError = e instanceof Error ? e.message : String(e);
   }
-  return <OutboxView csrf={csrf} rows={rows} notice={str("notice")} error={str("error")} loadError={loadError} />;
+  const by = parseGroupBy(sp.by);
+  const groupOf: Record<string, string> = {};
+  if (by === "company") for (const a of await loadAccounts().catch(() => [])) if (a.group) groupOf[a.label] = a.group;
+  return <OutboxView csrf={csrf} rows={rows} notice={str("notice")} error={str("error")} loadError={loadError} by={by} groupOf={groupOf} />;
 }

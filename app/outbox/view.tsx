@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { byCompany } from "@/lib/groups";
 import type { PendingView } from "@/lib/services/outbox";
+import { GroupByToggle } from "../connect/view";
 
 /*
  * Markup of /outbox: what the AI client prepared on accounts set to "Ask me first", grouped by account, with the full
@@ -23,6 +25,40 @@ export interface OutboxProps {
   /** Could not read the outbox at all. */
   loadError?: string;
   now?: Date;
+  /** `?by=`: "service" lists accounts A-Z; "company" puts them under the company the owner gave each label on /connect. */
+  by?: "service" | "company";
+  /** Company per label (Account.group), for by=company. */
+  groupOf?: Record<string, string>;
+}
+
+function AccountItems({ label, items, csrf, now, sub }: { label: string; items: OutboxRow[]; csrf: string; now: Date; sub: boolean }) {
+  const H = sub ? "h3" : "h2";
+  return (
+    <section className="stack ob-group" aria-labelledby={`ob-g-${label}`}>
+      <div className="ob-group-head">
+        <H id={`ob-g-${label}`}>
+          <code>{label}</code> <span className="muted">{items[0]!.serviceName}</span> <span className="group-count">{items.length}</span>
+        </H>
+        {items.length > 1 && (
+          <details className="danger">
+            <summary className="btn btn-danger">Reject all for {label}…</summary>
+            <form method="post" action="/outbox/action" className="stack danger-body">
+              <Hidden csrf={csrf} action="reject-all" label={label} />
+              <p>Drops all {items.length} items waiting for {label}. Nothing is sent.</p>
+              <button type="submit" className="btn btn-danger btn-solid-danger">
+                Reject all {items.length}
+              </button>
+            </form>
+          </details>
+        )}
+      </div>
+      <div className="ob-list">
+        {items.map((r) => (
+          <Item key={r.view.id} row={r} csrf={csrf} now={now} />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 const when = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
@@ -182,10 +218,11 @@ export function OutboxSignedOut() {
   );
 }
 
-export function OutboxView({ csrf, rows, notice, error, loadError, now = new Date() }: OutboxProps) {
+export function OutboxView({ csrf, rows, notice, error, loadError, now = new Date(), by = "service", groupOf = {} }: OutboxProps) {
   const unknown = rows.filter((r) => r.view.state === "unknown").length;
   const groups = new Map<string, OutboxRow[]>();
   for (const r of rows) groups.set(r.view.label, [...(groups.get(r.view.label) ?? []), r]);
+  const labels = [...groups.keys()].sort((a, b) => a.localeCompare(b));
   return (
     <main className="stack page-wide page-outbox" aria-labelledby="page-h">
       <header className="page-head">
@@ -226,32 +263,17 @@ export function OutboxView({ csrf, rows, notice, error, loadError, now = new Dat
           </p>
         </section>
       )}
-      {[...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([label, items]) => (
-        <section key={label} className="stack ob-group" aria-labelledby={`ob-g-${label}`}>
-          <div className="ob-group-head">
-            <h2 id={`ob-g-${label}`}>
-              <code>{label}</code> <span className="muted">{items[0]!.serviceName}</span> <span className="group-count">{items.length}</span>
-            </h2>
-            {items.length > 1 && (
-              <details className="danger">
-                <summary className="btn btn-danger">Reject all for {label}…</summary>
-                <form method="post" action="/outbox/action" className="stack danger-body">
-                  <Hidden csrf={csrf} action="reject-all" label={label} />
-                  <p>Drops all {items.length} items waiting for {label}. Nothing is sent.</p>
-                  <button type="submit" className="btn btn-danger btn-solid-danger">
-                    Reject all {items.length}
-                  </button>
-                </form>
-              </details>
-            )}
-          </div>
-          <div className="ob-list">
-            {items.map((r) => (
-              <Item key={r.view.id} row={r} csrf={csrf} now={now} />
-            ))}
-          </div>
-        </section>
-      ))}
+      {rows.length > 0 && <GroupByToggle by={by} base="/outbox" />}
+      {by === "company"
+        ? byCompany(labels.map((label) => ({ label, ...(groupOf[label] ? { group: groupOf[label] } : {}) }))).map((g) => (
+            <section key={`c-${g.company ?? ""}`} className="stack" aria-labelledby={`ob-c-${(g.company ?? "none").replace(/\W+/g, "-")}`}>
+              <h2 id={`ob-c-${(g.company ?? "none").replace(/\W+/g, "-")}`}>{g.company ?? "No company"}</h2>
+              {g.accounts.map((a) => (
+                <AccountItems key={a.label} label={a.label} items={groups.get(a.label)!} csrf={csrf} now={now} sub />
+              ))}
+            </section>
+          ))
+        : labels.map((label) => <AccountItems key={label} label={label} items={groups.get(label)!} csrf={csrf} now={now} sub={false} />)}
       <p className="page-links">
         <Link href="/connect">Connections</Link> · <a href="/health">Health</a>
       </p>
