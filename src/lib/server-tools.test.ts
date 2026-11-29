@@ -3,6 +3,8 @@
  * per token scope, and the reach of the visit-counter middleware.
  */
 import type { McpServer } from "@modelcontextprotocol/server";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { config as middlewareConfig } from "../../middleware";
 import { connectedServiceIds } from "./services/connect";
@@ -19,6 +21,7 @@ function names(register: (s: McpServer) => void): string[] {
 }
 
 const defs = SERVICES as readonly ServiceDef[];
+const SERVICES_DIR = join(__dirname, "services");
 const acct = (label: string, provider: string): Account =>
   ({ label, email: "", refresh_token: "x", connectedAt: "2026-11-29T00:00:00Z", scopes: [], provider, mode: "read", mail: "off" }) as Account;
 
@@ -34,7 +37,11 @@ describe("tool list with every service registered", () => {
     for (const d of defs) expect(services.filter((n) => n.startsWith(`${d.id}_`))).toHaveLength(d.tools.length);
     // Service prefixes never collide with core tool names.
     for (const n of core) expect(defs.some((d) => n.startsWith(`${d.id}_`))).toBe(false);
-    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks", "telegram", "telegramuser"]);
+    // Every service folder is registered exactly once (derived, so adding a service never edits this test).
+    const folders = readdirSync(SERVICES_DIR, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(SERVICES_DIR, e.name, "service.ts")))
+      .map((e) => e.name);
+    expect([...defs.map((d) => d.id)].sort()).toEqual(folders.sort());
   });
 
   it("registers no service tool without service accounts, and only slack_* with one Slack account", async () => {
