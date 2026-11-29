@@ -27,6 +27,11 @@ const PAGING_HINTS: Record<string, string> = {
   tree: "Use a smaller depth or a deeper starting path.",
   inbox: "Ask for one account at a time.",
   batch: "Send fewer operations per call.",
+  supabase_query: "Add or lower a LIMIT, select fewer columns, or page with WHERE id > last_id.",
+  supabase_execute_sql: "Return fewer rows (LIMIT, fewer columns).",
+  supabase_logs: "Use a smaller limit or fewer minutes.",
+  supabase_tables: "Ask for fewer schemas at a time.",
+  supabase_types: "Ask for fewer schemas at a time.",
 };
 
 export function pagingHint(tool: string): string {

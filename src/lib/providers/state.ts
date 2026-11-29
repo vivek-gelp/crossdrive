@@ -15,13 +15,15 @@ const USE = "provider-state";
 const TTL_SECONDS = 600;
 
 export interface ProviderState {
-  provider: "microsoft" | "dropbox";
+  provider: "microsoft" | "dropbox" | "supabase";
   label: string;
   /** Admin email that started the flow; the callback must see the same admin session. */
   admin: string;
   nonce: string;
   /** Microsoft: whether the consent asked for Outlook mail too (absent means yes). */
   mail?: boolean;
+  /** Supabase: the organisation slug the admin asked to bind the label to (absent: the only organisation the token covers). */
+  org?: string;
 }
 
 function key(): Uint8Array {
@@ -53,7 +55,8 @@ export async function issueProviderState(s: Omit<ProviderState, "nonce">): Promi
 export async function verifyProviderState(token: string, provider: ProviderState["provider"]): Promise<ProviderState & { verifier: string }> {
   const { payload } = await jwtVerify(token, key(), { issuer: jwtEnv().issuer, algorithms: ["HS256"] });
   if (payload.use !== USE || payload.provider !== provider) throw new Error("state is not for this flow");
-  const { label, admin, nonce, mail } = payload as unknown as ProviderState;
+  const { label, admin, nonce, mail, org } = payload as unknown as ProviderState;
   if (typeof label !== "string" || typeof admin !== "string" || typeof nonce !== "string") throw new Error("malformed state");
-  return { provider, label, admin, nonce, mail: mail !== false, verifier: pkceVerifier(nonce) };
+  if (org !== undefined && typeof org !== "string") throw new Error("malformed state");
+  return { provider, label, admin, nonce, mail: mail !== false, ...(org ? { org } : {}), verifier: pkceVerifier(nonce) };
 }

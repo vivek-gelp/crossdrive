@@ -57,6 +57,11 @@ export interface AuditEntry {
   size?: number;
   /** put with sourceUrl: where the bytes came from. */
   sourceUrl?: string;
+  /** supabase_*: the project ref, and for project creation the region. */
+  project?: string;
+  region?: string;
+  /** supabase_execute_sql / supabase_apply_migration: a fingerprint of the statement, never its text. */
+  sql?: { sha256: string; length: number; statements: number; keywords: string[] };
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;

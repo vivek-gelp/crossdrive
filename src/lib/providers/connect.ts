@@ -5,7 +5,7 @@
  */
 import { connectedAccountRecord } from "../accounts";
 import { appendAudit } from "../audit";
-import { accountProvider, loadAccounts, upsertAccount, type Account } from "../store";
+import { accountProvider, loadAccounts, upsertAccount, type Account, type AccountProvider } from "../store";
 import { currentProviderFetch, isValidLabel } from "./env";
 import { PROVIDER_NAMES } from "./index";
 import { issueProviderState, verifyProviderState } from "./state";
@@ -13,7 +13,8 @@ import { clearProviderTokens, dropboxConsentUrl, exchangeDropboxCode, exchangeMi
 
 export type ConnectProvider = "microsoft" | "dropbox";
 
-async function assertLabelFree(label: string, provider: ConnectProvider): Promise<Account | undefined> {
+/** The existing record for `label` when it belongs to `provider`; throws when another provider already uses the label. */
+export async function assertLabelFree(label: string, provider: AccountProvider): Promise<Account | undefined> {
   const existing = (await loadAccounts(true)).find((a) => a.label === label);
   if (existing && accountProvider(existing) !== provider) {
     throw new Error(`Label "${label}" is already used by a ${PROVIDER_NAMES[accountProvider(existing)]} account; pick another label or remove that account first.`);

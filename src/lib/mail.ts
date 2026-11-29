@@ -68,8 +68,8 @@ export async function mailCtxFor(label: string, need: MailNeed = "read"): Promis
   // Fresh read (not the per-instance cache): mode and mail mode are access controls and must apply at once.
   const account = await getAccount(label, { fresh: true });
   const provider = accountProvider(account);
-  if (provider === "dropbox") {
-    throw new Error(`"${label}" is a ${PROVIDER_NAMES.dropbox} account; the mail tools work on Google (Gmail) and Microsoft (Outlook) accounts only.`);
+  if (provider === "dropbox" || provider === "supabase") {
+    throw new Error(`"${label}" is a ${PROVIDER_NAMES[provider]} account; the mail tools work on Google (Gmail) and Microsoft (Outlook) accounts only.`);
   }
   assertMailAllowed(account, need);
   if (!mailGranted(account)) throw provider === "microsoft" ? outlookNotGranted(label) : gmailNotGranted(label);
