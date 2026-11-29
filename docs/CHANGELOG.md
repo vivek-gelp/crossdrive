@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Visit stats.** First-party counter for the public pages (no cookies, no third-party requests, no IP stored; daily
+  salted HyperLogLog for unique visitors), admin-only `/stats` and `/api/stats`, daily compaction cron at
+  `/api/stats/compact`. On with the Supabase store only. See `docs/stats.md`.
+
 ## 1.2.0 (2026-11-29)
 
 - **Redesigned `/connect`.** The admin page opens with an overview in plain words: accounts connected in total and per

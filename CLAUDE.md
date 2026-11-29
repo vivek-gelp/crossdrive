@@ -31,6 +31,7 @@ before opening a pull request.
 | `app/connect/*`, `app/api/google/callback` | Admin pages; account consent (Google, and beta Microsoft/Dropbox under `app/connect/{microsoft,dropbox}`); encrypted refresh tokens stored with granted scopes |
 | `app/setup`, `app/health` | Setup checklist (with the storage section) and status JSON |
 | `src/lib/connect-dashboard.ts`, `connect-ui.ts`, `app/connect/view.tsx`, `app/ui.css` | `/connect` view model (data-driven `SERVICES` list, needs-setup detection, plain status words, overview summary, grouping), banner/label helpers, markup, shared styles for `/connect` and `/setup` |
+| `middleware.ts`, `src/lib/stats.ts`, `stats-record.ts`, `stats-store.ts`, `app/stats/*`, `app/api/stats/*` | Visit counter for the public pages (docs/stats.md): one event write per view (data in the path), compaction of closed days with `createIfAbsent`, admin-only `/stats` and `/api/stats`, daily `/api/stats/compact` cron; off on Blob |
 | `src/lib/storage-info.ts` | Plain-language store description, Vercel Blob Hobby limits, per-call store costs, the Blob notice for `/setup`, `/connect`, `/health` and `status` |
 | `src/lib/config.ts` | `env("NAME")` reads `CROSSDRIVE_NAME`, falling back to `VAULT_NAME`; allow-list, label validation |
 | `src/lib/tools.ts`, `src/lib/tools-mail.ts` | MCP tool registration for Drive and Gmail; `tools.ts` also registers the provider tools from `providers/register.ts`; handlers stay thin |

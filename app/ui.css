@@ -1335,3 +1335,78 @@ details.danger[open] {
 .page-connect .card > h2 {
   font-size: clamp(1.2rem, 3vw, 1.4rem);
 }
+
+/* ---------- /stats ---------- */
+.page-stats {
+  gap: 24px;
+}
+
+.page-stats .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.spark {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 120px;
+  border-bottom: 1px solid var(--border);
+}
+
+.spark li {
+  flex: 1 1 0;
+  height: 100%;
+  margin: 0;
+  display: flex;
+  align-items: flex-end;
+}
+
+.spark-bar {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--teal);
+}
+
+.spark li:last-child .spark-bar {
+  background: var(--amber);
+}
+
+.spark-axis {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  margin: 6px 0 0;
+}
+
+.stats-range {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.stats-range h2 {
+  margin: 0;
+  font-size: clamp(1.15rem, 3vw, 1.4rem);
+}
+
+.chip[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--surface);
+  font-weight: 700;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 12px;
+}
+
+.stats-top table {
+  margin: 0;
+}
