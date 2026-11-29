@@ -2,11 +2,27 @@
 
 ## Unreleased
 
-- **Fix:** `inbox`, `changes` and `duplicates` with `acrossAccounts` no longer break once a OneDrive or Dropbox account
-  is connected. Called without `account` / `accounts`, they now cover the Google accounts and list the others under
-  `skipped` with a short note, as `find` already did (`inbox` and `changes` used to fail outright; `duplicates`
-  reported every such account under `errors`). Naming a OneDrive or Dropbox label explicitly still gives the clear
+- **Fix:** `inbox`, `changes` and `duplicates` with `acrossAccounts` no longer break once a OneDrive, Dropbox or
+  Supabase account is connected. Called without `account` / `accounts`, they now cover the Google accounts and list
+  the others under `skipped` with a short note, as `find` already did (`inbox` and `changes` used to fail outright;
+  `duplicates` reported every such account under `errors`). Naming such a label explicitly still gives the clear
   "works on Google accounts only" error.
+- **Supabase organisations (BETA).** Each Supabase organisation can be connected on `/connect` under its own label
+  (Supabase's OAuth flow for integrations, PKCE, one authorisation per organisation), so several organisations, paid
+  and free, are reachable side by side. New `supabase_*` tools, each taking `account`: read level `supabase_projects`,
+  `supabase_project`, `supabase_tables`, `supabase_extensions`, `supabase_migrations`, `supabase_query` (read-only,
+  gated in code and run through the API's read-only endpoint), `supabase_logs`, `supabase_advisors`,
+  `supabase_api_info` (publishable keys only), `supabase_types`; write level `supabase_execute_sql`,
+  `supabase_apply_migration`; manage level `supabase_create_project` (dry run shows the plan, real run needs
+  `confirmCost: true`), `supabase_pause_project`, `supabase_restore_project`. New labels start at level `read`; the
+  level is changed on the label's card. Every project call is checked against the label's organisation; write and
+  manage calls accept `dryRun` and are audited with a SHA-256 fingerprint of the SQL, never its text. No tool deletes a
+  project, branch, organisation or backup. Supabase labels are refused by the Drive, mail and `cloud_*` tools, and
+  other labels by the `supabase_*` tools. New env vars **`CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID`** and
+  **`CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET`**; new routes `/connect/supabase/start` and `/connect/supabase/callback`.
+  **Register `https://<deployment>/connect/supabase/callback` as the OAuth app's callback URL in the Supabase
+  dashboard, then redeploy.** `/health` adds `supabaseAccounts`. Tested against a fake of the Management API, not yet
+  against a live Supabase account. See `docs/setup-supabase-orgs.md`.
 
 ## 1.1.0 (2026-11-29)
 

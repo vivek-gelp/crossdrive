@@ -5,7 +5,7 @@
  * personal and work/school accounts), DROPBOX_CLIENT_ID, DROPBOX_CLIENT_SECRET. The CROSSDRIVE_ variables they depend on
  * (CROSSDRIVE_BASE_URL for the redirect URIs, CROSSDRIVE_JWT_SECRET for the state) are read through config.ts `env()`.
  */
-import { isValidLabel as isLabel, LABEL_RE } from "../config";
+import { env, isValidLabel as isLabel, LABEL_RE } from "../config";
 
 export { LABEL_RE };
 
@@ -29,6 +29,18 @@ export function dropboxClient(): { clientId: string; clientSecret: string } | nu
   return { clientId, clientSecret };
 }
 
+/**
+ * Supabase OAuth app (Management API, one authorisation per organisation): CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID and
+ * CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET (legacy VAULT_ names accepted). Not to be confused with
+ * CROSSDRIVE_SUPABASE_URL / CROSSDRIVE_SUPABASE_SERVICE_KEY, which configure Crossdrive's own storage backend.
+ */
+export function supabaseOAuthClient(): { clientId: string; clientSecret: string } | null {
+  const clientId = env("SUPABASE_OAUTH_CLIENT_ID")?.trim();
+  const clientSecret = env("SUPABASE_OAUTH_CLIENT_SECRET")?.trim();
+  if (!clientId || !clientSecret) return null;
+  return { clientId, clientSecret };
+}
+
 // ---- test seams --------------------------------------------------------------
 
 export type FetchLike = typeof fetch;
@@ -36,7 +48,7 @@ export type FetchLike = typeof fetch;
 let providerFetch: FetchLike | undefined;
 let sleeper: ((ms: number) => Promise<void>) | undefined;
 
-/** Route every Microsoft Graph / Dropbox / token request through `f` (tests). */
+/** Route every Microsoft Graph / Dropbox / Supabase Management API / token request through `f` (tests). */
 export function setProviderFetch(f: FetchLike | undefined) {
   providerFetch = f;
 }

@@ -1,5 +1,6 @@
 import { appendAudit } from "./audit";
 import { revokeGoogleToken } from "./google";
+import { clearSupabaseTokens, revokeSupabaseToken } from "./providers/supabase-auth";
 import { revokeDropboxToken, revokeMicrosoftToken } from "./providers/tokens";
 import { accountProvider, loadAccounts, mailGranted, removeAccount, updateAccount, type Account } from "./store";
 
@@ -15,6 +16,7 @@ const revokers = new Map<Provider, Revoker>([
   ["google", (t) => revokeGoogleToken(t, revokeFetch ?? fetch)],
   ["microsoft", () => revokeMicrosoftToken()],
   ["dropbox", (t) => revokeDropboxToken(t)],
+  ["supabase", (t) => revokeSupabaseToken(t)],
 ]);
 let revokeFetch: typeof fetch | undefined;
 
@@ -30,12 +32,13 @@ export function setRevokeFetch(f: typeof fetch | undefined) {
 
 /**
  * The record to store after a successful provider consent. New accounts default to mode "write" and mail "draft"
- * (mail "off" for Dropbox, and for Microsoft when Outlook mail was not granted). A reconnect keeps the label's mode, and
+ * (mail "off" for Dropbox, and for Microsoft when Outlook mail was not granted). A new Supabase label starts at level
+ * (mode) "read" with mail "off"; its reconnect keeps the level. A reconnect keeps the label's mode, and
  * for Google its mail, exactly as they were, including a legacy record's absent mail field. A Microsoft reconnect keeps
  * its mail when mail was already granted, starts at "draft" when this consent first grants it, and is "off" without it.
  */
 export function connectedAccountRecord(
-  fresh: { label: string; email: string; refresh_token: string; scopes: string[]; provider: Provider },
+  fresh: { label: string; email: string; refresh_token: string; scopes: string[]; provider: Provider; supabaseOrg?: Account["supabaseOrg"] },
   existing: Account | undefined,
   now = new Date(),
 ): Account {
@@ -47,14 +50,21 @@ export function connectedAccountRecord(
     else if (existing.mail !== undefined) base.mail = existing.mail;
     return base;
   }
+  if (fresh.provider === "supabase") return { ...base, mode: "read", mail: "off" };
   return { ...base, mode: "write", mail: fresh.provider === "google" || mailGranted(fresh) ? "draft" : "off" };
 }
 
-export const MODES = ["read", "write"] as const;
+/** Modes for every account; "manage" is accepted for Supabase labels only. */
+export const MODES = ["read", "write", "manage"] as const;
 export const MAIL_MODES = ["off", "draft", "send"] as const;
 
 export async function setAccountMode(label: string, mode: string, actor: string): Promise<Account> {
   if (!(MODES as readonly string[]).includes(mode)) throw new Error(`mode must be one of ${MODES.join(", ")}`);
+  if (mode === "manage") {
+    const cur = (await loadAccounts(true)).find((a) => a.label === label);
+    if (!cur) throw new Error(`No connected account labelled "${label}"`);
+    if (accountProvider(cur) !== "supabase") throw new Error(`Mode "manage" exists for Supabase accounts only; use read or write for ${label}.`);
+  }
   const a = await updateAccount(label, { mode: mode as Account["mode"] });
   await appendAudit({ tool: "admin_mode", account: label, actor, note: `mode=${mode}` });
   return a;
@@ -64,7 +74,7 @@ export async function setAccountMail(label: string, mail: string, actor: string)
   if (!(MAIL_MODES as readonly string[]).includes(mail)) throw new Error(`mail must be one of ${MAIL_MODES.join(", ")}`);
   const cur = (await loadAccounts(true)).find((a) => a.label === label);
   if (!cur) throw new Error(`No connected account labelled "${label}"`);
-  if (mail !== "off" && accountProvider(cur) === "dropbox") throw new Error(`Mail is only available for Google and Microsoft accounts.`);
+  if (mail !== "off" && (accountProvider(cur) === "dropbox" || accountProvider(cur) === "supabase")) throw new Error(`Mail is only available for Google and Microsoft accounts.`);
   if (mail !== "off" && accountProvider(cur) === "microsoft" && !mailGranted(cur)) throw new Error(`Outlook mail is not granted for ${label}; use Reconnect on its card first.`);
   const a = await updateAccount(label, { mail: mail as Account["mail"] });
   await appendAudit({ tool: "admin_mail", account: label, actor, note: `mail=${mail}` });
@@ -81,7 +91,8 @@ export interface DisconnectResult {
 async function revokeFor(account: Account, remaining: Account[]): Promise<DisconnectResult["revoked"]> {
   const provider = accountProvider(account);
   // A Google refresh-token revoke ends the whole grant for that Google account, so keep it while another label uses it.
-  const shared = remaining.some((o) => accountProvider(o) === provider && o.email.toLowerCase() === account.email.toLowerCase());
+  // Each Supabase label holds its own per-organisation authorisation, so it is always revoked on its own.
+  const shared = provider !== "supabase" && remaining.some((o) => accountProvider(o) === provider && o.email.toLowerCase() === account.email.toLowerCase());
   if (shared) return "shared";
   const fn = revokers.get(provider);
   if (!fn) return false;
@@ -102,6 +113,7 @@ export async function disconnectAccount(label: string, actor: string): Promise<D
     accounts.filter((a) => a.label !== label),
   );
   await removeAccount(label);
+  clearSupabaseTokens(label);
   await appendAudit({ tool: "admin_disconnect", account: label, actor, email: account.email, note: `revoked=${revoked}` });
   return { label, email: account.email, revoked };
 }
@@ -112,7 +124,7 @@ export async function disconnectAll(actor: string): Promise<DisconnectResult[]> 
   const out: DisconnectResult[] = [];
   const seen = new Set<string>();
   for (const a of accounts) {
-    const key = `${accountProvider(a)}:${a.email.toLowerCase()}`;
+    const key = accountProvider(a) === "supabase" ? `supabase:${a.label}` : `${accountProvider(a)}:${a.email.toLowerCase()}`;
     // Every label goes, so each grant is revoked exactly once.
     const revoked = seen.has(key) ? "shared" : await revokeFor(a, []);
     seen.add(key);

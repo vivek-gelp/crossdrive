@@ -40,6 +40,20 @@ const render = (p: Partial<AdminViewProps>) => renderToStaticMarkup(createElemen
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("/connect view", () => {
+  it("Supabase: connect form when configured, card with the level switch and organisation, no mail", () => {
+    const sb: AccountStatus = { ...account("db-main", ""), provider: "supabase", mode: "read", mail: "off", mailGranted: false, gmail: false, organization: { slug: "acme", name: "Acme" } };
+    const html = render({ supabase: true, accounts: [sb] });
+    const t = text(html);
+    expect(html).toContain('action="/connect/supabase/start"');
+    expect(t).toContain("Acme (acme)");
+    expect(t).toContain("level: read");
+    expect(html).toContain('<option value="manage">');
+    expect(html).toContain("/connect/supabase/start?label=db-main&amp;reconnect=1");
+    expect(t).toContain("SQL can still drop tables");
+    expect(html).not.toContain("Save mail");
+    expect(render({}).includes("/connect/supabase/start")).toBe(false);
+  });
+
   it("signed out: explains the two steps", () => {
     const html = renderToStaticMarkup(createElement(SignedOutView, { error: null, googleProblem: null }));
     expect(text(html)).toContain("Sign in to manage this instance.");

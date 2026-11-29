@@ -1,15 +1,18 @@
 # Tool reference
 
-Crossdrive registers 44 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 59 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label` and `transfer` (default true). The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
-`mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`.
+`mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
+`supabase_*` write and manage tool accepts `dryRun` (default false).
 
 The Drive and sharing tools work on Google accounts only; given a OneDrive or Dropbox label they return an error
 that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
-accounts; see [Outlook accounts](#outlook-accounts-beta).
+accounts; see [Outlook accounts](#outlook-accounts-beta). Supabase labels (BETA) work with the `supabase_*` tools only;
+every other tool refuses them, and the `supabase_*` tools refuse every other label; see
+[Supabase organisations](#supabase-organisations-beta).
 
 **Unknown arguments are rejected.** Every tool, including each item of a `batch` and nested objects such as `saveTo`,
 refuses an argument it does not know, before anything runs. The error names the unknown argument, lists the accepted
@@ -57,10 +60,10 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | `tree` | read | A folder tree to a given depth with counts, sizes and dates |
 | `shared` | read | Items other people shared with the account, newest first |
 | `read` | read | File content as text: Docs, Sheets and Slides exported; PDF, docx, xlsx and text extracted. An xlsx returns its first sheet (or `sheet`) and lists all sheet names in `sheets`. A scanned PDF without a text layer returns `content: null` with a note. Paged with `offset` and `maxChars` |
-| `inbox` | read | Loose files in the root of each Google drive plus the configured inbox folder. Without `account`, OneDrive and Dropbox accounts are skipped and listed under `skipped` (use `cloud_list`) |
+| `inbox` | read | Loose files in the root of each Google drive plus the configured inbox folder. Without `account`, OneDrive, Dropbox and Supabase accounts are skipped and listed under `skipped` (use `cloud_list`) |
 | `permissions` | read | Who has access to a file: email, role, type, pending owner, expiry. A temporary copy grant that has not been removed is marked `temporary: true`. Without `fileId` (or with `leftovers: true`), the temporary copy grants on that account that Drive still shows, each checked against Drive, with how to remove it |
-| `duplicates` | read | Duplicate groups by hash or name and size, within one account (optionally under `path` or `folderId`), sorted by wasted bytes, with a suggested keeper. With `acrossAccounts`: the same md5 and size in two or more accounts. `accounts` picks the accounts (default: all Google accounts; OneDrive and Dropbox accounts are then listed under `skipped`), and `path`/`paths` (`label:/folder`) or `account` + `folderId` limit an account to one folder tree. Groups come `limit` at a time (default 25) with `page.totalGroups`, `page.hasMore` and `page.cursor`. `minSize` drops small files |
-| `changes` | read | Files modified since `24h`, `7d` or a date, across Google accounts, newest first. Without `accounts`, OneDrive and Dropbox accounts are skipped and listed under `skipped` |
+| `duplicates` | read | Duplicate groups by hash or name and size, within one account (optionally under `path` or `folderId`), sorted by wasted bytes, with a suggested keeper. With `acrossAccounts`: the same md5 and size in two or more accounts. `accounts` picks the accounts (default: all Google accounts; OneDrive, Dropbox and Supabase accounts are then listed under `skipped`), and `path`/`paths` (`label:/folder`) or `account` + `folderId` limit an account to one folder tree. Groups come `limit` at a time (default 25) with `page.totalGroups`, `page.hasMore` and `page.cursor`. `minSize` drops small files |
+| `changes` | read | Files modified since `24h`, `7d` or a date, across Google accounts, newest first. Without `accounts`, OneDrive, Dropbox and Supabase accounts are skipped and listed under `skipped` |
 | `audit` | read | Recent write-log entries, newest first (last 60 days, or one `date`); `batchId` groups the entries of one batch |
 
 ## Writing files
@@ -139,6 +142,38 @@ against live Microsoft or Dropbox accounts; they are tested against in-memory fa
 | `cloud_move` | write | Move within one account; never overwrites |
 | `cloud_rename` | write | Rename in place; never overwrites |
 | `cloud_trash` | write | Move to the provider's recoverable trash (Drive trash, OneDrive recycle bin, Dropbox deleted files) |
+
+## Supabase organisations (beta)
+
+**BETA, not yet tested against a live Supabase account.** One label per Supabase organisation; setup, levels and the
+exact Management API endpoints are in [setup-supabase-orgs.md](setup-supabase-orgs.md). Every tool takes `account`
+(the label); project tools take `project` (the 20-letter project ref) and refuse a project outside the label's
+organisation before anything else runs. Rows, catalog names, migration names, generated types and log lines are
+returned under an untrusted-content notice. Results over about 60,000 characters come back with `truncated=true`.
+
+| Tool | Level | Description |
+|---|---|---|
+| `supabase_projects` | read | The bound organisation (slug, name, plan) and its projects with ref, region, status |
+| `supabase_project` | read | One project's details and the health of auth, db, pooler, realtime, rest and storage |
+| `supabase_tables` | read | Tables of `schemas` (default `public`) with columns: name, type, nullable, default |
+| `supabase_extensions` | read | Installed Postgres extensions with version and schema |
+| `supabase_migrations` | read | Applied migrations (version, name) |
+| `supabase_query` | read | One read-only statement (SELECT, WITH, SHOW, EXPLAIN without ANALYZE, VALUES, TABLE). Refused in code when it contains a data- or schema-changing keyword, more than one statement or a side-effect function, then run through Supabase's read-only endpoint as `supabase_read_only_user`. Schema-qualify tables (`public.orders`); quote a column named like a keyword (`"comment"`) |
+| `supabase_logs` | read | Newest lines of one service (`api`, `postgres`, `auth`, `storage`, `realtime`, `edge-function`, `edge-function-console`, `postgrest`, `pooler`) from the last `minutes` (default 60, max 1440), up to `limit` (default 100) |
+| `supabase_advisors` | read | `type: security` or `performance` lints with level and remediation |
+| `supabase_api_info` | read | API URL (`https://<ref>.supabase.co`) and browser-safe keys only: publishable keys and the legacy anon key. Secret and service-role keys, JWT secrets and database passwords are never returned by any tool |
+| `supabase_types` | read | TypeScript types for `schemas` (default `public`) |
+| `supabase_execute_sql` | write | Any SQL, including `DROP` and `DELETE`; Crossdrive cannot undo it. `dryRun` reports the statement and its fingerprint without running it |
+| `supabase_apply_migration` | write | Apply a named migration (`name` in snake_case) and record it in the project's history; `dryRun` also warns when the name was applied before |
+| `supabase_create_project` | manage | `name`, `region` (e.g. `eu-central-1`). The dry run reports the organisation's plan, so you can see whether the project will be billed; the real run needs `confirmCost: true`. A random database password is set and never stored or returned |
+| `supabase_pause_project` | manage | Pause a project (data is kept) |
+| `supabase_restore_project` | manage | Restore a paused project |
+
+The audit log records every write and manage call with the label, organisation, project ref and actor. For SQL it
+records only a SHA-256 of the statement, its length, the number of statements and their leading keywords (such as
+`CREATE TABLE`, `INSERT`), never the text or any row; for migrations also the name; for project operations the
+project's name and region. No tool deletes a project, branch, organisation or backup. Read-only MCP tokens only get the
+read-level tools.
 
 ## Conventions
 

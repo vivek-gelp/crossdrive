@@ -208,11 +208,19 @@ source trashed only after verification. **This part has not yet been tested agai
 it is tested against in-memory fakes of their APIs only.** Treat it as beta, run it on copies first and read
 [docs/providers.md](docs/providers.md).
 
+**BETA: Supabase organisations.** Connect each Supabase organisation under its own label and reach it through the
+`supabase_*` tools: projects, health, tables, read-only SQL, logs, advisors, migrations, publishable keys and types at
+level `read`; arbitrary SQL and migrations at `write`; creating, pausing and restoring projects at `manage`. New labels
+start at `read`, every project is checked against the label's organisation, and nothing can delete a project. SQL at
+`write` can still drop tables and rows. **Not yet tested against a live Supabase account.** See
+[docs/setup-supabase-orgs.md](docs/setup-supabase-orgs.md).
+
 ## Tools
 
-44 tools. Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+59 tools. Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
-tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts.
+tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
+tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
 
 | Tool | Access | What it does |
 |---|---|---|
@@ -246,6 +254,9 @@ tools, `transfer` and Outlook mail are BETA, not yet tested against live Microso
 | `transfer` (beta) | write | Copy or move files and trees between any two accounts, across providers |
 | `cloud_list`, `cloud_find`, `cloud_read` (beta) | read | List, search and read on OneDrive and Dropbox accounts |
 | `cloud_mkdir`, `cloud_move`, `cloud_rename`, `cloud_trash` (beta) | write | Write operations on OneDrive and Dropbox accounts |
+| `supabase_projects`, `supabase_project`, `supabase_tables`, `supabase_extensions`, `supabase_migrations`, `supabase_query`, `supabase_logs`, `supabase_advisors`, `supabase_api_info`, `supabase_types` (beta) | read | A Supabase organisation's projects, health, schema, read-only SQL, logs, advisors, publishable keys, types |
+| `supabase_execute_sql`, `supabase_apply_migration` (beta) | write | SQL and migrations; label level `write`, `dryRun`, audited as a fingerprint |
+| `supabase_create_project`, `supabase_pause_project`, `supabase_restore_project` (beta) | write | Project management; label level `manage`; creating needs `confirmCost: true` |
 
 ## Safety model
 
@@ -345,6 +356,7 @@ Copy `.env.example`. The legacy `VAULT_` prefix is still accepted for every `CRO
 | `CROSSDRIVE_OPERATOR`, `CROSSDRIVE_CONTACT` | Name and contact shown on the privacy and terms pages |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT` | OneDrive (BETA, not yet tested against live accounts); `MS_TENANT` is optional, default `common` |
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | Dropbox (BETA, not yet tested against live accounts) |
+| `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID`, `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET` | Supabase organisations as accounts (BETA, not yet tested against a live account; [setup](docs/setup-supabase-orgs.md)). Callback URL `<base>/connect/supabase/callback`. Not the store |
 | `CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY` | Supabase project URL and service-role key: the recommended free store ([setup](docs/setup-supabase.md)). Used when both are set |
 | `BLOB_READ_WRITE_TOKEN` | Set by a Vercel Blob store; used when Supabase is not configured. Hobby plans allow only a few thousand Blob operations a month |
 

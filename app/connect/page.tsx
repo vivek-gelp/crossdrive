@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { baseUrl, dropboxConfigured, env, googleClientProblem, microsoftConfigured } from "@/lib/config";
+import { baseUrl, dropboxConfigured, env, googleClientProblem, microsoftConfigured, supabaseOrgsConfigured } from "@/lib/config";
 import { prefillEmail, prefillLabel } from "@/lib/connect-ui";
 import { csrfToken } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
@@ -35,6 +35,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       google={googleProblem === null}
       microsoft={microsoftConfigured()}
       dropbox={dropboxConfigured()}
+      supabase={supabaseOrgsConfigured()}
       mcpUrl={`${baseUrl()}/api/mcp`}
       connected={str("connected")}
       notice={str("notice")}

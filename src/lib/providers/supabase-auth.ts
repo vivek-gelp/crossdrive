@@ -1,0 +1,198 @@
+/**
+ * OAuth for Supabase organisations (Management API OAuth app, BETA): consent URL, code exchange, refresh with
+ * rotation, revocation, and the in-memory access-token cache.
+ *
+ * Endpoints (https://api.supabase.com/api/v1-json, docs/guides/integrations/build-a-supabase-oauth-integration):
+ * GET /v1/oauth/authorize (client_id, redirect_uri, response_type=code, state, code_challenge S256, optional
+ * organization_slug), POST /v1/oauth/token (form body; client id and secret as a Basic auth header), POST
+ * /v1/oauth/revoke (JSON client_id, client_secret, refresh_token). Scopes are set on the OAuth app, not requested.
+ *
+ * Rotation: the docs do not say whether refresh tokens rotate, so we assume they may. A new refresh token is saved
+ * before the access token is used (replaceRefreshToken, compare-and-set on the stored record) and kept in memory
+ * until saved; a refresh that fails with the stored token is retried once with the in-memory one, and a token that
+ * another instance rotated is picked up because every refresh starts from a fresh store read.
+ */
+import { baseUrl, envName } from "../config";
+import { getAccount, replaceRefreshToken, type Account } from "../store";
+import { currentProviderFetch, supabaseOAuthClient } from "./env";
+import { ProviderError } from "./types";
+
+export const SUPABASE_API = "https://api.supabase.com";
+export const SUPABASE_AUTHORIZE_URL = `${SUPABASE_API}/v1/oauth/authorize`;
+export const SUPABASE_TOKEN_URL = `${SUPABASE_API}/v1/oauth/token`;
+export const SUPABASE_REVOKE_URL = `${SUPABASE_API}/v1/oauth/revoke`;
+
+export const ORG_SLUG_RE = /^[\w-]{1,64}$/;
+
+export function supabaseRedirectUri(): string {
+  return `${baseUrl()}/connect/supabase/callback`;
+}
+
+function requireClient() {
+  const c = supabaseOAuthClient();
+  if (!c) throw new Error(`Supabase OAuth app is not configured (${envName("SUPABASE_OAUTH_CLIENT_ID")} / ${envName("SUPABASE_OAUTH_CLIENT_SECRET")})`);
+  return c;
+}
+
+export function supabaseConsentUrl(state: string, codeChallenge: string, orgSlug?: string): string {
+  const { clientId } = requireClient();
+  const q = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: supabaseRedirectUri(),
+    response_type: "code",
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+  });
+  if (orgSlug) q.set("organization_slug", orgSlug);
+  return `${SUPABASE_AUTHORIZE_URL}?${q}`;
+}
+
+export interface SupabaseTokens {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  token_type?: string;
+  scope?: string;
+  project_refs?: string[] | null;
+}
+
+async function errorDetail(res: Response): Promise<string> {
+  try {
+    const j = (await res.json()) as { error?: unknown; error_description?: unknown; message?: unknown };
+    const parts = [j.error, j.error_description, j.message].filter((x): x is string => typeof x === "string" && x.length > 0);
+    return [...new Set(parts)].join(": ").slice(0, 300);
+  } catch {
+    return "";
+  }
+}
+
+async function tokenRequest(body: Record<string, string>, what: string): Promise<SupabaseTokens> {
+  const { clientId, clientSecret } = requireClient();
+  const res = await currentProviderFetch()(SUPABASE_TOKEN_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+      Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+    },
+    body: new URLSearchParams(body),
+  });
+  if (!res.ok) {
+    const detail = await errorDetail(res);
+    throw new ProviderError(`${what} failed (${res.status}${detail ? `: ${detail}` : ""})`, res.status, detail || undefined);
+  }
+  const t = (await res.json()) as SupabaseTokens;
+  if (!t.access_token) throw new Error(`${what} returned no access token`);
+  return t;
+}
+
+export function exchangeSupabaseCode(code: string, codeVerifier: string): Promise<SupabaseTokens> {
+  return tokenRequest({ grant_type: "authorization_code", code, redirect_uri: supabaseRedirectUri(), code_verifier: codeVerifier }, "Supabase token exchange");
+}
+
+function refreshRequest(refreshToken: string): Promise<SupabaseTokens> {
+  return tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken }, "Supabase token refresh");
+}
+
+/** Revoke the app's authorisation for this refresh token. Resolves true when Supabase confirms (204 / 2xx). */
+export async function revokeSupabaseToken(refreshToken: string): Promise<boolean> {
+  const { clientId, clientSecret } = requireClient();
+  const res = await currentProviderFetch()(SUPABASE_REVOKE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken }),
+  });
+  return res.ok;
+}
+
+// ---- access-token cache and refresh (memory only) ------------------------------
+
+const cache = new Map<string, { token: string; exp: number }>();
+/** Rotated refresh tokens not (yet) confirmed in the store, per label. */
+const unsaved = new Map<string, string>();
+const inflight = new Map<string, Promise<{ token: string; expiresInSec: number }>>();
+
+/** Forget cached tokens (tests, reconnects, disconnects). */
+export function clearSupabaseTokens(label?: string) {
+  if (!label) {
+    cache.clear();
+    unsaved.clear();
+    inflight.clear();
+    return;
+  }
+  cache.delete(label);
+  unsaved.delete(label);
+  inflight.delete(label);
+}
+
+const isGrantError = (e: unknown) => e instanceof ProviderError && (e.status === 400 || e.status === 401 || e.status === 403);
+
+const SAVE_ATTEMPTS = 3;
+
+async function persistRotated(label: string, used: string, next: string): Promise<void> {
+  let lastErr: unknown;
+  for (let i = 0; i < SAVE_ATTEMPTS; i++) {
+    try {
+      await replaceRefreshToken(label, used, next);
+      // Saved, or the store already holds a newer token from another instance or a reconnect: either way it is the source of truth.
+      unsaved.delete(label);
+      return;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  const why = lastErr instanceof Error ? lastErr.message : String(lastErr);
+  throw new Error(
+    `Supabase issued a new refresh token for ${label} but saving it failed (${why}). This server instance keeps it in memory and retries on the next call; if the error persists, reconnect ${label} on /connect.`,
+  );
+}
+
+async function doRefresh(label: string): Promise<{ token: string; expiresInSec: number }> {
+  const stored = (await getAccount(label, { fresh: true })).refresh_token;
+  const candidates = [...new Set([stored, unsaved.get(label)].filter((x): x is string => !!x))];
+  let t: SupabaseTokens | undefined;
+  let used = "";
+  let lastErr: unknown;
+  for (const rt of candidates) {
+    try {
+      t = await refreshRequest(rt);
+      used = rt;
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (!isGrantError(e)) throw e;
+    }
+  }
+  if (!t) throw lastErr;
+  const expiresInSec = t.expires_in || 3600;
+  cache.set(label, { token: t.access_token, exp: Date.now() + expiresInSec * 1000 });
+  const next = t.refresh_token && t.refresh_token !== used ? t.refresh_token : used !== stored ? used : undefined;
+  if (next) {
+    unsaved.set(label, next);
+    await persistRotated(label, stored, next);
+  }
+  return { token: t.access_token, expiresInSec };
+}
+
+/** Always refreshes (proves the grant still works), caches the access token and persists a rotated refresh token. One refresh per label at a time per instance. */
+export function refreshSupabaseToken(account: Pick<Account, "label">): Promise<{ token: string; expiresInSec: number }> {
+  const running = inflight.get(account.label);
+  if (running) return running;
+  const p = doRefresh(account.label).finally(() => inflight.delete(account.label));
+  inflight.set(account.label, p);
+  return p;
+}
+
+/** A valid Management API access token for a Supabase label; refreshes within a minute of expiry. */
+export async function supabaseAccessToken(account: Pick<Account, "label">): Promise<string> {
+  const hit = cache.get(account.label);
+  if (hit && hit.exp - 60_000 > Date.now()) return hit.token;
+  return (await refreshSupabaseToken(account)).token;
+}
+
+/** Live token check for the `status` tool and /connect (registered in status.ts). */
+export async function checkSupabaseToken(account: Account): Promise<{ expiresInSec?: number }> {
+  return { expiresInSec: (await refreshSupabaseToken(account)).expiresInSec };
+}
+

@@ -108,6 +108,25 @@ describe("fan-out tools with mixed providers", () => {
     expect(google.json!.skipped).toBeUndefined();
   });
 
+  it("a Supabase label is skipped by the default fan-out and refused when named", async () => {
+    ACCOUNTS.push({ label: "db", email: "db@example.com", provider: "supabase", mode: "read", refresh_token: "rt-db", connectedAt: "2026-01-01T00:00:00Z" });
+    try {
+      const tools = collect(registerAllTools);
+      for (const [name, args] of [
+        ["inbox", {}],
+        ["changes", { since: "2020-01-01", limit: 50, includeShared: true }],
+        ["duplicates", { acrossAccounts: true, scope: "mine", minSize: 1 }],
+      ] as const) {
+        const r = await call(tools, name, args);
+        expect(r.isError, r.text).toBe(false);
+        expect(skippedOf(r.json!).find((x) => x.account === "db")).toMatchObject({ provider: "supabase", note: "Supabase account: not a file store" });
+      }
+      expect((await call(tools, "inbox", { account: "db" })).text).toMatch(/Supabase account; this tool works on Google accounts only/);
+    } finally {
+      ACCOUNTS.pop();
+    }
+  });
+
   it("duplicates acrossAccounts compares the Google accounts by default; a named non-Google account is reported in errors", async () => {
     const tools = collect(registerAllTools);
     const all = await call(tools, "duplicates", { acrossAccounts: true, scope: "mine", minSize: 1 });

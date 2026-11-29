@@ -27,6 +27,7 @@ import { DRIVE_PREFIX, parsePathArg, pathResolver, SHARED_PREFIX } from "./paths
 import { exportMimeFor, MAX_READ_BYTES, NoTextError, paginate, pickReader, readContent } from "./readers";
 import { assertGoogleAccount, PROVIDER_NAMES } from "./providers/guards";
 import { registerProviderReadTools, registerProviderWriteTools } from "./providers/register";
+import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./providers/supabase-tools";
 import { accessTokenFor, accountMail, accountMode, accountProvider, gmailGranted, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
@@ -46,14 +47,18 @@ async function requireAccounts(): Promise<Account[]> {
 }
 
 /**
- * Fan-out over "all accounts" for a Google Drive tool: OneDrive / Dropbox accounts are left out and reported under
+ * Fan-out over "all accounts" for a Google Drive tool: OneDrive / Dropbox / Supabase accounts are left out and reported under
  * `skipped` with a note, instead of failing the whole call. `hint` names the tool to use for them.
  */
 function splitGoogle(accounts: Account[], hint: string) {
   const google = accounts.filter((x) => accountProvider(x) === "google");
   const skipped = accounts
     .filter((x) => accountProvider(x) !== "google")
-    .map((x) => ({ account: x.label, provider: accountProvider(x), note: `${PROVIDER_NAMES[accountProvider(x)]} account: ${hint}` }));
+    .map((x) => ({
+      account: x.label,
+      provider: accountProvider(x),
+      note: accountProvider(x) === "supabase" ? "Supabase account: not a file store" : `${PROVIDER_NAMES[accountProvider(x)]} account: ${hint}`,
+    }));
   return { google, skipped };
 }
 
@@ -106,8 +111,9 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Connected drives",
       description:
-        "List connected accounts with provider (google|microsoft|dropbox), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
-        "mode (read|write: read-only accounts refuse every write) and mail (off|draft|send). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them.",
+        "List connected accounts with provider (google|microsoft|dropbox|supabase), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
+        "mode (read|write: read-only accounts refuse every write) and mail (off|draft|send). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
+          "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
@@ -117,6 +123,18 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       const rows = await Promise.all(
         accounts.map(async (a) => {
           const provider = accountProvider(a);
+          if (provider === "supabase") {
+            return {
+              label: a.label,
+              email: a.email,
+              provider,
+              gmail: false,
+              mode: accountMode(a),
+              mail: "off",
+              organization: a.supabaseOrg,
+              note: "Supabase organisation (beta): use the supabase_* tools; mode is the level (read, write or manage). Not a file store or mailbox.",
+            };
+          }
           if (provider !== "google") {
             return {
               label: a.label,
@@ -514,6 +532,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
 
   registerMailReadTools(server, { allowSave: opts.full });
   registerProviderReadTools(server);
+  registerSupabaseReadTools(server);
 }
 
 const CONSUMER_DRIVES_NOTE = "This is a consumer Google account; consumer accounts have no Shared Drives.";
@@ -901,6 +920,7 @@ export function registerWriteTools(rawServer: McpServer) {
 
   registerMailWriteTools(server);
   registerProviderWriteTools(server);
+  registerSupabaseWriteTools(server);
 }
 
 export function registerAllTools(server: McpServer) {

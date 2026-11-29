@@ -16,10 +16,10 @@ import { appendAudit } from "../audit";
 import { checkName } from "../ctx";
 import { actorOf } from "../oauth";
 import { pickReader } from "../readers";
-import { getAccount, loadAccounts } from "../store";
+import { accountProvider, getAccount, loadAccounts } from "../store";
 import { wrap } from "../toolkit";
 import { LABEL_RE } from "./env";
-import { assertWriteMode, parseRef, providerFor, providerForAccount, PROVIDER_NAMES } from "./index";
+import { assertStorageAccount, assertWriteMode, parseRef, providerFor, providerForAccount, PROVIDER_NAMES } from "./index";
 import { DEFAULT_TRANSFER_MAX_FILES, DRY_RUN_CAP, transfer } from "./transfer";
 import type { Entry, StorageProvider } from "./types";
 
@@ -121,7 +121,11 @@ export function registerProviderReadTools(server: McpServer) {
         const under = await provider.stat(ref.path);
         return { results: (await provider.find(a.query, a.limit, under)).map((e) => show(ref.label, e)) };
       }
-      const accounts = a.account ? [await getAccount(a.account)] : await loadAccounts();
+      const all = a.account ? [await getAccount(a.account)] : await loadAccounts();
+      // Supabase labels are not file stores: refused when named, skipped (and listed) when searching every account.
+      if (a.account) assertStorageAccount(all[0]!);
+      const accounts = all.filter((x) => accountProvider(x) !== "supabase");
+      const skipped = all.filter((x) => accountProvider(x) === "supabase").map((x) => ({ account: x.label, provider: "supabase", note: "Supabase account: not a file store" }));
       const results: ReturnType<typeof show>[] = [];
       const errors: { account: string; error: string }[] = [];
       await Promise.all(
@@ -135,7 +139,7 @@ export function registerProviderReadTools(server: McpServer) {
         }),
       );
       results.sort((x, y) => (y.modified ?? "").localeCompare(x.modified ?? ""));
-      return { results: results.slice(0, a.limit), ...(errors.length ? { errors } : {}) };
+      return { results: results.slice(0, a.limit), ...(errors.length ? { errors } : {}), ...(skipped.length ? { skipped } : {}) };
     }),
   );
 
