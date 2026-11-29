@@ -386,7 +386,15 @@ Copy `.env.example`. The legacy `VAULT_` prefix is still accepted for every `CRO
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | Dropbox (BETA, not yet tested against live accounts) |
 | `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID`, `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET` | Supabase organisations as accounts (BETA, not yet tested against a live account; [setup](docs/setup-supabase-orgs.md)). Callback URL `<base>/connect/supabase/callback`. Not the store |
 | `CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY` | Supabase project URL and secret key (`sb_secret_...`, never the publishable key): the recommended free store for regular use ([setup](docs/setup-supabase.md)). Used when both are set |
+| `CRON_SECRET` | Optional, Vercel's standard cron secret: when set, `/api/stats/compact` accepts only Vercel's cron calls |
 | `BLOB_READ_WRITE_TOKEN` | Set by a Vercel Blob store: the easy start; used when Supabase is not configured. Hobby plans allow 2,000 advanced and 10,000 simple Blob operations a month ([limits](docs/setup-supabase.md#vercel-blob-limits-on-the-free-hobby-plan)) |
+
+## Visit stats
+
+Crossdrive counts views of its public pages (`/`, `/setup`, `/privacy`, `/terms`) on its own server: no cookies, no
+third-party scripts, no IP addresses stored. The owner sees weekly visits, referrers and `utm_` campaigns on `/stats`
+(admin only; JSON at `/api/stats?range=7|30|90`). Counting is on with the Supabase store and off on Vercel Blob, whose
+free operations it would use up. What is counted, how to tag links and the limits: [docs/stats.md](docs/stats.md).
 
 ## Limits and non-goals
 

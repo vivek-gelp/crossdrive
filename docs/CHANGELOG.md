@@ -26,6 +26,9 @@
   `/connect/action`), `GET /connect/service/<id>/start` and `/callback` (oauth services; redirect URI
   `<base>/connect/service/<id>/callback`). No new environment variables for GitHub. Audit entries gain `service`,
   `target` and `summary`.
+- **Visit stats.** First-party counter for the public pages (no cookies, no third-party requests, no IP stored; daily
+  salted HyperLogLog for unique visitors), admin-only `/stats` and `/api/stats`, daily compaction cron at
+  `/api/stats/compact`. On with the Supabase store only. See `docs/stats.md`.
 
 ## 1.2.0 (2026-11-29)
 
