@@ -13,7 +13,7 @@ describe("home page hero", () => {
   it("gives screen readers and search engines the whole sentence and hides the animation from them", () => {
     const h = html();
     expect(HERO_SENTENCE).toBe(
-      "Multiple accounts across Gmail, Google Drive, Outlook, OneDrive, Dropbox, Slack, GitHub, Notion, Linear, Jira, HubSpot, Stripe, Xero, QuickBooks, Telegram, WhatsApp Business, Instagram, Facebook Pages, YouTube and Supabase, all connected to any AI of your choice.",
+      "Multiple accounts across Gmail, Google Drive, Outlook, OneDrive, Dropbox, Slack, GitHub, Notion, Linear, Jira, HubSpot, Stripe, Xero, QuickBooks, Telegram, WhatsApp Business, Instagram, Facebook Pages, YouTube, LinkedIn, Postiz, Bluesky, Mastodon, Threads and Supabase, all connected to any AI of your choice.",
     );
     expect(h).toContain(`<span class="visually-hidden">${HERO_SENTENCE}</span>`);
     expect(h).toMatch(/<span aria-hidden="true"><span class="hero-line">Multiple accounts across <span class="rot"/);
@@ -26,10 +26,10 @@ describe("home page hero", () => {
   });
 
   it("rotates through every word once per cycle; the CSS keyframes are written for exactly this many words", () => {
-    expect(HERO_WORDS).toHaveLength(20);
+    expect(HERO_WORDS).toHaveLength(25);
     const css = readFileSync(join(__dirname, "..", "..", "app", "ui.css"), "utf8");
-    // One step = 100% / 20 words = 5%.
-    expect(css).toMatch(/@keyframes rot-cycle \{[\s\S]*?5%,\s*100% \{/);
+    // One step = 100% / 25 words = 4%.
+    expect(css).toMatch(/@keyframes rot-cycle \{[\s\S]*?4%,\s*100% \{/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.rot \{\s*display: none;/);
     const h = html();
     for (const w of HERO_WORDS) expect(h).toContain(`>${w}</span>`);

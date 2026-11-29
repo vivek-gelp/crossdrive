@@ -8,12 +8,12 @@
  * Same rotation rules as Supabase (providers/supabase-auth.ts).
  */
 import { baseUrl, env, envName, type EnvSource } from "../config";
-import { getAccount, type Account } from "../store";
+import { getAccount, replaceServiceAccessToken, type Account } from "../store";
 import { persistRotatedRefreshToken, type RotationOutcome } from "../providers/rotation";
 import { currentProviderFetch } from "../providers/env";
 import { ProviderError } from "../providers/types";
 import { redact } from "./http";
-import type { OAuthAuth, ServiceDef } from "./types";
+import type { OAuthAuth, OAuthCall, OAuthTokenSet, ServiceDef } from "./types";
 
 export type OAuthService = ServiceDef & { auth: OAuthAuth };
 
@@ -58,13 +58,41 @@ export function oauthAuthorizeUrl(def: OAuthService, state: string, challenge: s
   return `${def.auth.authorizeUrl}?${q}`;
 }
 
-export interface OAuthTokens {
-  access_token: string;
-  refresh_token?: string;
-  expires_in?: number;
-  /** LinkedIn: seconds until the refresh token itself expires (it is not extended by refreshing). */
-  refresh_token_expires_in?: number;
-  scope?: string;
+export type OAuthTokens = OAuthTokenSet;
+
+/** The service's own words from a token-endpoint error body (RFC 6749, or Meta's `error.message` / `error_message`). */
+function errorWords(j: unknown): string {
+  const o = (j ?? {}) as { error?: unknown; error_description?: unknown; error_message?: unknown };
+  const nested = o.error && typeof o.error === "object" ? (o.error as { message?: unknown }).message : undefined;
+  return [o.error, o.error_description, o.error_message, nested].filter((x): x is string => typeof x === "string").join(": ").slice(0, 300);
+}
+
+/** The guarded GET the token hooks use: https, the token endpoint's host only, secrets redacted. */
+export function oauthCall(def: OAuthService): OAuthCall {
+  const { clientId, clientSecret } = requireClient(def);
+  const host = new URL(def.auth.tokenUrl).hostname;
+  return {
+    clientId,
+    clientSecret,
+    async get(url, query) {
+      const u = new URL(url);
+      if (u.protocol !== "https:" || u.hostname !== host) throw new Error(`${def.name}: a token step may only call ${host}.`);
+      for (const [k, v] of Object.entries(query)) u.searchParams.set(k, v);
+      const res = await currentProviderFetch()(u.toString(), { method: "GET", headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+      const text = await res.text();
+      let j: unknown = {};
+      try {
+        j = text ? JSON.parse(text) : {};
+      } catch {
+        /* not JSON */
+      }
+      if (!res.ok) {
+        const detail = errorWords(j);
+        throw new ProviderError(redact(`${def.name} token step ${u.pathname} failed (${res.status}${detail ? `: ${detail}` : ""})`, [clientSecret, ...Object.values(query)]), res.status, detail || undefined);
+      }
+      return j as Record<string, unknown>;
+    },
+  };
 }
 
 async function tokenRequest(def: OAuthService, body: Record<string, string>, what: string): Promise<OAuthTokens> {
@@ -81,7 +109,7 @@ async function tokenRequest(def: OAuthService, body: Record<string, string>, wha
     let detail = "";
     try {
       const j = (await res.json()) as { error?: unknown; error_description?: unknown };
-      detail = [j.error, j.error_description].filter((x): x is string => typeof x === "string").join(": ").slice(0, 300);
+      detail = errorWords(j);
     } catch {
       /* no body */
     }
@@ -92,8 +120,12 @@ async function tokenRequest(def: OAuthService, body: Record<string, string>, wha
   return t;
 }
 
-export function exchangeCode(def: OAuthService, code: string, verifier: string): Promise<OAuthTokens> {
-  return tokenRequest(def, { grant_type: "authorization_code", code, redirect_uri: oauthRedirectUri(def), ...(def.auth.pkce ? { code_verifier: verifier } : {}) }, `${def.name} token exchange`);
+export async function exchangeCode(def: OAuthService, code: string, verifier: string): Promise<OAuthTokens> {
+  const t = await tokenRequest(def, { grant_type: "authorization_code", code, redirect_uri: oauthRedirectUri(def), ...(def.auth.pkce ? { code_verifier: verifier } : {}) }, `${def.name} token exchange`);
+  if (!def.auth.afterExchange) return t;
+  const next = await def.auth.afterExchange(t, oauthCall(def));
+  if (!next.access_token) throw new Error(`${def.name} returned no access token`);
+  return next;
 }
 
 /** Revoke a refresh token where the service has a revoke endpoint. Resolves true when it confirms. */
@@ -146,6 +178,21 @@ async function doRefresh(def: OAuthService, label: string): Promise<{ token: str
     const by = account.service?.config?.reconnectBy;
     const left = by ? Date.parse(by) - Date.now() : NaN;
     if (!token || !(left > 60_000)) throw new Error(reconnectMessage(def, label, by));
+    const renew = def.auth.refreshAccessToken;
+    const issued = Date.parse(account.service?.config?.tokenIssuedAt ?? "");
+    if (renew && Number.isFinite(issued) && Date.now() - issued >= renew.minAgeMs) {
+      try {
+        const t = await renew.refresh(token, oauthCall(def));
+        const now = Date.now();
+        const config = { tokenIssuedAt: new Date(now).toISOString(), ...(t.expires_in ? { reconnectBy: new Date(now + t.expires_in * 1000).toISOString() } : {}) };
+        await replaceServiceAccessToken(label, token, { accessToken: t.access_token, config });
+        const exp = t.expires_in ? now + t.expires_in * 1000 : Date.parse(by!);
+        cache.set(label, { token: t.access_token, exp });
+        return { token: t.access_token, expiresInSec: Math.floor((exp - now) / 1000) };
+      } catch {
+        // Keep the current token while it is still valid; the next use tries again.
+      }
+    }
     cache.set(label, { token, exp: Date.parse(by!) });
     return { token, expiresInSec: Math.floor(left / 1000) };
   }

@@ -314,6 +314,21 @@ export async function replaceRefreshToken(label: string, expected: string, next:
   return true;
 }
 
+/**
+ * Replace a no-refresh-token OAuth service's stored access token and its timing config after the service renewed it,
+ * compare-and-set: only when the stored token is still `expected`. Mode, mail and group are untouched.
+ */
+export async function replaceServiceAccessToken(label: string, expected: string, next: { accessToken: string; config: Record<string, string> }): Promise<boolean> {
+  const accounts = await loadAccounts(true);
+  const i = accounts.findIndex((a) => a.label === label);
+  const cur = accounts[i];
+  if (!cur) throw new Error(`No connected account labelled "${label}"`);
+  if ((cur.secrets?.accessToken ?? "") !== expected) return false;
+  accounts[i] = { ...cur, secrets: { ...cur.secrets, accessToken: next.accessToken }, service: { ...cur.service, config: { ...cur.service?.config, ...next.config } } } as Account;
+  await saveAccounts(accounts);
+  return true;
+}
+
 /** Change mode / mail of a stored account. Throws for an unknown label. */
 export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail" | "group">>): Promise<Account> {
   const accounts = await loadAccounts(true);

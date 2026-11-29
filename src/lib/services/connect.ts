@@ -237,7 +237,7 @@ export async function oauthCallback(def: ServiceDef, params: URLSearchParams, ad
 function reconnectConfig(def: OAuthService, t: { refresh_token?: string; expires_in?: number; refresh_token_expires_in?: number }, now = Date.now()): Record<string, string> {
   if (!def.auth.trackReconnect) return {};
   const sec = t.refresh_token ? t.refresh_token_expires_in : t.expires_in;
-  return typeof sec === "number" && sec > 0 ? { reconnectBy: new Date(now + sec * 1000).toISOString() } : {};
+  return typeof sec === "number" && sec > 0 ? { reconnectBy: new Date(now + sec * 1000).toISOString(), ...(def.auth.refreshAccessToken ? { tokenIssuedAt: new Date(now).toISOString() } : {}) } : {};
 }
 
 /** Live check for status and /connect: the credential still works (an oauth grant refreshes). */

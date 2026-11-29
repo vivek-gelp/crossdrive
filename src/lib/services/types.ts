@@ -79,6 +79,34 @@ export interface TokenAuth extends ConnectGuide {
    * Tools never see it: they call `ctx.api.get("getMe")`.
    */
   pathSecret?(creds: ServiceCreds): string;
+  /**
+   * Short-lived credentials made from the pasted secrets (Bluesky: an app password becomes a session token). The kit calls
+   * it lazily before the first request and again once `ttlSec` has passed, with a client that sends no auth headers and
+   * may only GET, HEAD and POST to the service's `readOnlyPosts` (list the session endpoint there). The headers it returns
+   * go on every request; the result is cached in memory per set of credentials, and `redact` values are scrubbed from errors.
+   */
+  session?(api: ServiceApi, creds: ServiceCreds): Promise<{ headers: Record<string, string>; ttlSec: number; redact?: string[] }>;
+}
+
+/** What an OAuth token request gives back (kit side: oauth.ts). */
+export interface OAuthTokenSet {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+  /** LinkedIn: seconds until the refresh token itself expires (it is not extended by refreshing). */
+  refresh_token_expires_in?: number;
+  scope?: string;
+}
+
+/**
+ * The only network access an OAuth service's token hooks (afterExchange, refreshAccessToken) get: HTTPS GETs to the
+ * host of its `tokenUrl`, with the app's client id and secret to put in the query where the service wants them. Errors
+ * are redacted.
+ */
+export interface OAuthCall {
+  clientId: string;
+  clientSecret: string;
+  get(url: string, query: Record<string, string>): Promise<Record<string, unknown>>;
 }
 
 /** OAuth 2.0 authorisation code flow with a registered app (Xero, QuickBooks, ...). */
@@ -124,6 +152,18 @@ export interface OAuthAuth extends ConnectGuide {
    * refresh token), so status and /connect can say "reconnect in N days" and flag it under 10 days.
    */
   trackReconnect?: boolean;
+  /**
+   * A further token step right after the code exchange (Threads: the short-lived token becomes a 60-day one). Gets the
+   * exchange's tokens and returns the tokens to keep. Used only at connect.
+   */
+  afterExchange?(tokens: OAuthTokenSet, call: OAuthCall): Promise<OAuthTokenSet>;
+  /**
+   * For services without refresh tokens that renew the access token itself (Threads: a long-lived token can be
+   * refreshed once it is 24 hours old and before it expires). Used with allowNoRefreshToken and trackReconnect: on use,
+   * once the token is `minAgeMs` old (and unexpired), `refresh` makes a new one; the kit stores it with its new expiry
+   * (compare-and-set) and keeps the current token if the refresh fails while it is still valid.
+   */
+  refreshAccessToken?: { minAgeMs: number; refresh(accessToken: string, call: OAuthCall): Promise<OAuthTokenSet> };
 }
 
 /**

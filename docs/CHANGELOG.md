@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+## 1.7.0 (2026-11-30)
+
+Bluesky, Mastodon and Threads. **None of this has been tested against live accounts**: the tests run against fakes built
+from the platforms' current documentation.
+
+- **Bluesky (beta).** One label per account, signed in with a handle and an **app password** (atproto.com still supports
+  them for single-purpose tools; they may be withdrawn). Read: `bluesky_profile`, `bluesky_posts`, `bluesky_thread`,
+  `bluesky_notifications`, `bluesky_search`. Write (publishing, with `sendAt`): `bluesky_post_create` (300 graphemes,
+  links, mentions and tags with UTF-8 byte offsets, up to 4 Drive images of at most 2 MB with alt text, reply, quote,
+  languages, self-label), `bluesky_post_thread` (2–10 chained posts; a failure lists exactly what went out),
+  `bluesky_like`, `bluesky_repost`. See `docs/services/bluesky.md`.
+- **Mastodon (beta).** One label per account on one instance (the only host it may reach), with an access token
+  (`read write:statuses write:media write:favourites`; tokens do not expire). The instance's limits are read and
+  enforced. Read: `mastodon_account`, `mastodon_instance`, `mastodon_statuses`, `mastodon_status`,
+  `mastodon_notifications`, `mastodon_home`. Write (publishing, with `sendAt`): `mastodon_status_create` (visibility,
+  content warning, language, reply, Drive images with descriptions, poll; `Idempotency-Key`; `direct` needs
+  `allowDirect`), `mastodon_status_edit`, `mastodon_favourite`, `mastodon_boost`. Scheduling is the kit's `sendAt`, not
+  Mastodon's `scheduled_at`. See `docs/services/mastodon.md`.
+- **Threads (beta).** One label per profile, through your own Meta app (`CROSSDRIVE_THREADS_APP_ID` / `_SECRET`,
+  redirect `/connect/service/threads/callback`, profile added as a tester). 60-day token, renewed on use once a week old;
+  the card counts down to the reconnect. Read: `threads_profile`, `threads_posts`, `threads_thread`,
+  `threads_publishing_limit`. Write (publishing, with `sendAt`): `threads_post_create` (500 characters, image, video or
+  carousel; still-processing results name the follow-up), `threads_reply_create` (inside its own threads),
+  `threads_post_publish_finish`. See `docs/services/threads.md`.
+- **Kit:** `TokenAuth.session` (a short-lived session made from pasted secrets, cached in memory, fetched through a
+  read-only client that may reach only the declared session endpoint); `OAuthAuth.afterExchange` (a further token step
+  at connect) and `OAuthAuth.refreshAccessToken` (renewing a no-refresh-token service's access token on use, stored
+  compare-and-set); both token hooks reach only the token endpoint's host. Existing services are unchanged.
+- **Home page:** the rotating headline now lists 25 services (the keyframes use a 4% step).
+
 ## 1.6.0 (2026-11-30)
 
 Approve now, post at a set time; Google Drive files as media; LinkedIn. **None of this has been tested against live

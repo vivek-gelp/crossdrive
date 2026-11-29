@@ -223,6 +223,56 @@ contacts. WhatsApp free-form replies need the 24-hour customer service window re
 it only approved templates can be sent, and Meta charges per delivered template message. Arguments and limits per
 tool: the service's page in [docs/services/](services/README.md).
 
+### Bluesky (beta)
+
+One label per account, signed in with an app password. Posts take at most 300 characters and up to 4 Google Drive images
+with alt text. See [services/bluesky.md](services/bluesky.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `bluesky_profile` | read | Handle, DID, name, bio and counts |
+| `bluesky_posts` | read | The account's own posts (`limit`, `cursor`, `includeReplies`) |
+| `bluesky_thread` | read | One post with ancestors and replies |
+| `bluesky_notifications` | read | Mentions, replies and quotes (or other reasons), unmarked |
+| `bluesky_search` | read | Search public posts |
+| `bluesky_post_create` | write, publishes, `sendAt` | Text, Drive images, reply, quote, languages, self-label |
+| `bluesky_post_thread` | write, publishes, `sendAt` | 2–10 chained posts in one action |
+| `bluesky_like` | write, publishes, `sendAt` | Like a post |
+| `bluesky_repost` | write, publishes, `sendAt` | Repost a post |
+
+### Mastodon (beta)
+
+One label per account on one instance, with an access token. The instance's limits are enforced before sending. See
+[services/mastodon.md](services/mastodon.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `mastodon_account` | read | Handle, name, bio and counts |
+| `mastodon_instance` | read | The instance's limits |
+| `mastodon_statuses` | read | The account's own statuses (`maxId` paging) |
+| `mastodon_status` | read | One status with ancestors and replies |
+| `mastodon_notifications` | read | Mentions and other notifications |
+| `mastodon_home` | read | The home timeline |
+| `mastodon_status_create` | write, publishes, `sendAt` | Text, visibility, content warning, language, reply, Drive images, poll |
+| `mastodon_status_edit` | write, publishes, `sendAt` | Replace the text of an own status |
+| `mastodon_favourite` | write, publishes, `sendAt` | Favourite a status |
+| `mastodon_boost` | write, publishes, `sendAt` | Boost a status |
+
+### Threads (beta)
+
+One label per Threads profile, signed in with your own Meta app (60-day token, renewed on use). Posts are at most 500
+characters; 250 posts and 1,000 replies per 24 hours. See [services/threads.md](services/threads.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `threads_profile` | read | Username, name, bio |
+| `threads_posts` | read | The profile's threads (`cursor` paging) |
+| `threads_thread` | read | One thread with its replies |
+| `threads_publishing_limit` | read | Posts and replies used in 24 hours |
+| `threads_post_create` | write, publishes, `sendAt` | Text, image, video or carousel (URL or Google Drive) |
+| `threads_reply_create` | write, publishes, `sendAt` | Reply inside the profile's own threads |
+| `threads_post_publish_finish` | write, publishes, `sendAt` | Publish a container that was still processing |
+
 ### LinkedIn (beta)
 
 One label per author: a company page the signed-in member administers, or the member's own profile (chosen at connect
