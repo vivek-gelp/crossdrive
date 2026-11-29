@@ -1,13 +1,21 @@
 # Services (beta)
 
-Crossdrive connects more than files and mail. Each additional service (GitHub today; Slack, Notion, Linear,
-Atlassian, Stripe, HubSpot, Xero and QuickBooks are planned) is connected on `/connect` under a label, like a Google
-account, and gets its own `<service>_*` tools. The promise is the same everywhere: **the AI can read everything you
-allow, draft anything, and cannot delete or send without you.**
+Crossdrive connects more than files and mail. Each additional service is connected on `/connect` under a label, like
+a Google account, and gets its own `<service>_*` tools. The promise is the same everywhere: **the AI can read
+everything you allow, draft anything, and cannot delete or send without you.** All of them are beta and **not yet
+tested against live accounts**; the tests run against fakes of each API.
 
-| Service | Category | Connects with | Guide |
-|---|---|---|---|
-| GitHub | Code | Personal access token | [github.md](github.md) |
+| Service | Category | Connects with | Writes | Guide |
+|---|---|---|---|---|
+| GitHub | Code | Personal access token (fine-grained or classic) | Issues, comments, branches, files on non-default branches, draft pull requests | [github.md](github.md) |
+| Slack | Work tools | App token (user or bot) per workspace | Post, schedule, react | [slack.md](slack.md) |
+| Notion | Work tools | Internal integration secret | Pages, rows, text, properties, comments, Notion trash | [notion.md](notion.md) |
+| Linear | Work tools | Personal API key | Issues, comments, project updates | [linear.md](linear.md) |
+| Jira & Confluence | Work tools | Site, account e-mail and API token | Issues, comments, transitions, pages | [atlassian.md](atlassian.md) |
+| HubSpot | Work tools | Private app token per portal | Records, notes, tasks, associations | [hubspot.md](hubspot.md) |
+| Stripe | Money | Restricted API key | None (read only) | [stripe.md](stripe.md) |
+| Xero | Money | Sign-in with your Xero app (`CROSSDRIVE_XERO_CLIENT_ID` / `_SECRET`) | None (read only) | [xero.md](xero.md) |
+| QuickBooks Online | Money | Sign-in with your Intuit app (`CROSSDRIVE_QUICKBOOKS_CLIENT_ID` / `_SECRET`); sandbox companies until you have production keys | None (read only) | [quickbooks.md](quickbooks.md) |
 
 ## What every service guarantees
 

@@ -77,6 +77,25 @@ describe("/connect view", () => {
     expect(t.match(/Beta/g)?.length).toBe(3 + KIT_SERVICES.filter((s) => s.beta).length);
   });
 
+  it("services without write tools show no level switch, and OAuth services list their missing variables on the card", () => {
+    const readOnly = KIT_SERVICES.filter((d) => !d.tools.some((t) => t.level === "write"));
+    expect(readOnly.map((d) => d.id)).toEqual(expect.arrayContaining(["stripe"]));
+    const accts = readOnly.map((d, i): AccountStatus => ({ ...account(`ro-${i}`, ""), provider: d.id as AccountStatus["provider"], mode: "read", mail: "off", gmail: false, mailGranted: false }));
+    const html = render({ accounts: accts });
+    for (const a of accts) {
+      const card = html.slice(html.indexOf(`id="account-${a.label}"`), html.indexOf("</article>", html.indexOf(`id="account-${a.label}"`)));
+      expect(card).toContain("Level: read only");
+      expect(card).not.toContain('value="write"');
+    }
+    const empty = render({});
+    for (const d of KIT_SERVICES.filter((x) => x.auth.kind === "oauth")) {
+      const card = empty.slice(empty.indexOf(`id="service-${d.id}"`), empty.indexOf("</article>", empty.indexOf(`id="service-${d.id}"`)));
+      expect(card).toContain("Needs setup");
+      expect(card).toContain(`CROSSDRIVE_${d.id.toUpperCase()}_CLIENT_ID`);
+      expect(card).not.toContain("Connect…</summary>");
+    }
+  });
+
   it("token services: a password form posting to the generic route, with steps and minimal permissions", () => {
     const html = render({});
     expect(html).toContain('action="/connect/service/github"');

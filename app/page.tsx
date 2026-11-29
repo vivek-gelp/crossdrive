@@ -12,13 +12,13 @@ const SERVICES: { name: string; state?: string }[] = [
   { name: "OneDrive", state: "beta" },
   { name: "Dropbox", state: "beta" },
   { name: "Supabase", state: "beta" },
-  ...["GitHub", "Slack", "Notion", "Linear", "Jira", "Stripe", "HubSpot", "Accounting"].map((name) => ({ name, state: "soon" })),
+  ...["GitHub", "Slack", "Notion", "Linear", "Jira & Confluence", "HubSpot", "Stripe", "Xero", "QuickBooks"].map((name) => ({ name, state: "beta" })),
 ];
 
 const PROOF = [
   {
     title: "Every account in one place",
-    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. Google today; Outlook, OneDrive, Dropbox and Supabase in beta; more work tools in progress.",
+    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. Google today; Outlook, OneDrive, Dropbox, Supabase and nine work and money tools in beta.",
   },
   {
     title: "Safe by rule",
@@ -58,7 +58,7 @@ export default function Home() {
         </p>
         <ul className="chips" aria-label="Supported services">
           {SERVICES.map((x) => (
-            <li key={x.name} className={x.state ? "chip-svc is-soon" : "chip-svc"}>
+            <li key={x.name} className={x.state ? "chip-svc is-beta" : "chip-svc"}>
               {x.name}
               {x.state && <span>{x.state}</span>}
             </li>
@@ -154,8 +154,8 @@ export default function Home() {
         <p style={{ margin: 0 }}>
           People with personal and work accounts, and especially anyone who runs several companies or clients:
           founders, consultants and agencies. For them, acting in the wrong account, or an unreviewed send or delete,
-          is costly. More work tools (GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot, accounting) are in
-          progress.
+          is costly. Work and money tools are in beta: GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
+          and, read only, Stripe, Xero and QuickBooks. None has been tested against live accounts yet.
         </p>
       </section>
 

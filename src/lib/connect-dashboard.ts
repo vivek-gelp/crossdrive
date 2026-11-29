@@ -40,6 +40,8 @@ export interface ServiceDef {
   token?: TokenForm;
   /** Kit services: what each level allows, in plain words. */
   levels?: { read: string; write: string };
+  /** Kit services without write tools (Stripe, Xero, QuickBooks): no level switch, always read only. */
+  readOnly?: boolean;
   /** What a new connection is allowed to do. */
   startsAs: string;
   /** Variables the server needs before Connect can work (display names). */
@@ -107,7 +109,9 @@ const CORE_SERVICES: readonly ServiceDef[] = [
 
 /** A kit ServiceDef as a catalogue entry. */
 export function kitEntry(k: KitServiceDef): ServiceDef {
-  const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels: k.levels, guide: docsUrl(k.docs), startsAs: "New accounts start read only; allow writes on the account's card." };
+  const readOnly = !k.tools.some((t) => t.level === "write");
+  const startsAs = readOnly ? "Read only: this service has no write tools." : "New accounts start read only; allow writes on the account's card.";
+  const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels: k.levels, readOnly, guide: docsUrl(k.docs), startsAs };
   const a = k.auth;
   if (a.kind === "oauth") {
     const { clientId, clientSecret } = a.env;

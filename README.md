@@ -16,9 +16,9 @@
 </p>
 
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
-account you have, each under a label you choose: Google Drive and Gmail today, with Outlook, OneDrive, Dropbox and
-Supabase in beta, and GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot and accounting tools in progress (not
-available yet). One connector, many accounts, many services. The lasting reason to use it is that the server, not the
+account you have, each under a label you choose: Google Drive and Gmail today; in beta, Outlook, OneDrive, Dropbox,
+Supabase and work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
+Xero and QuickBooks). The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
 ### What makes it safe
@@ -44,8 +44,8 @@ Every request names its account (`work:/Contracts`, `personal:/Taxes`), so nothi
 You run Crossdrive on your own server. Your sign-ins and refresh tokens (encrypted with AES-256-GCM) stay in your own
 storage, not with a third-party broker, and you use your own Google and Microsoft app registrations, so nobody else
 holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
-app has been verified as a client. More work tools (GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot, accounting)
-are in progress.
+app has been verified as a client. Work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
+Stripe, Xero, QuickBooks) are in beta.
 
 ## Do you need this?
 
@@ -236,11 +236,25 @@ start at `read`, every project is checked against the label's organisation, and 
 `write` can still drop tables and rows. **Not yet tested against a live Supabase account.** See
 [docs/setup-supabase-orgs.md](docs/setup-supabase-orgs.md).
 
-**BETA: Services (GitHub, more coming).** Connect work tools under labels with a pasted token and reach them through
-their own `<service>_*` tools: GitHub repositories, code, issues, pull requests and Actions runs today. Every service
-gets the same server-enforced safety kit: labels start read only, writes need level `write`, every write has a dry run
-and an audit entry, nothing deletes, and content comes back as untrusted data. GitHub never merges, never writes to a
-default branch and never deletes. **Not yet tested against live accounts.** See [docs/services/](docs/services/README.md).
+**BETA: Work and money services.** Connect work tools under labels and reach them through their own `<service>_*`
+tools, offered only while an account of that service is connected:
+
+- **GitHub** (token): repositories, code, issues, pull requests, Actions runs; issues, comments, branches, files on
+  non-default branches and draft pull requests at `write`. Never merges.
+- **Slack** (token): channels, DMs, threads, people, files, search; post, schedule and react at `write`.
+- **Notion** (integration secret): search, pages, databases and comments; create pages and rows, append text, update
+  properties and comment at `write`.
+- **Linear** (API key): teams, projects, cycles, issues, comments; create and update issues, comment, project updates.
+- **Jira & Confluence** (Atlassian API token): issues and pages on an Atlassian Cloud site; issues, comments,
+  transitions and pages at `write`.
+- **HubSpot** (private app token): contacts, companies, deals, tickets, pipelines; create and update records, notes and
+  tasks at `write`.
+- **Stripe** (restricted key), **Xero** and **QuickBooks Online** (sign-in with your own registered app): read only.
+  QuickBooks works with sandbox companies until you have Intuit production keys.
+
+Every service gets the same server-enforced safety kit: labels start read only, writes need level `write`, every write
+has a dry run and an audit entry, nothing deletes, and content comes back as untrusted data. **None of these services
+has been tested against a live account yet.** See [docs/services/](docs/services/README.md).
 
 ## Tools
 

@@ -206,6 +206,13 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
       <div className="settings">
         {supabase ? (
           <Switch csrf={csrf} action="mode" label={a.label} legend="Level" current={a.mode} choices={LEVEL_CHOICES} hint={`${LEVEL_HINT[a.mode] ?? ""} No level can delete a project, branch, organisation or backup.`} />
+        ) : kit && svc?.readOnly ? (
+          <div className="setting">
+            <p className="setting-legend">Level: read only</p>
+            <p className="setting-hint">
+              {svc.levels?.read ?? ""} Crossdrive has no write tools for {svc.name}, so nothing there can be changed.
+            </p>
+          </div>
         ) : kit ? (
           <Switch
             csrf={csrf}
@@ -472,6 +479,17 @@ function ServiceCard({
         </span>
       </header>
       <p className="service-gives">{s.gives}</p>
+      {!setup.ready && setup.missing.length > 0 && (
+        <p className="service-missing">
+          Missing:{" "}
+          {setup.missing.map((m, i) => (
+            <span key={m}>
+              {i > 0 && " "}
+              <code>{m}</code>
+            </span>
+          ))}
+        </p>
+      )}
       <details className="service-connect" open={open || undefined}>
         <summary className="btn btn-quiet">{setup.ready ? (count > 0 ? "Connect another…" : "Connect…") : "How to set up…"}</summary>
         <div className="service-body">

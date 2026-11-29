@@ -3,8 +3,8 @@
 Guide for people and AI agents working on Crossdrive. User-facing documentation is in `README.md` and `docs/`.
 
 Crossdrive is a self-hosted remote MCP server (Streamable HTTP) that exposes several Google Drive and Gmail accounts,
-and in beta OneDrive and Dropbox accounts, Supabase organisations and work-tool services (GitHub, ...; the service
-kit), under user-chosen labels. Stack: Next.js (app
+and in beta OneDrive and Dropbox accounts, Supabase organisations and work and money services (GitHub, Slack, Notion,
+Linear, Jira & Confluence, HubSpot, Stripe, Xero, QuickBooks; the service kit), under user-chosen labels. Stack: Next.js (app
 router), TypeScript (strict), `mcp-handler`, `jose`, `@vercel/blob`, raw Drive v3 and Gmail v1 REST over `fetch`, pnpm 10, Node 24. Deployed on Vercel.
 The MCP endpoint is `/api/mcp`; admin pages are `/connect` and `/setup`; `/health` reports status without secrets.
 
@@ -45,7 +45,7 @@ before opening a pull request.
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |
 | `scripts/bulk-upload.mjs`, `scripts/lib/` | Local bulk uploader (Node 20+, no dependencies) and its tested helpers |
 | `src/lib/providers/supabase-*.ts` | Supabase organisations (BETA): `supabase-auth.ts` OAuth, refresh with rotation, revoke; `supabase-connect.ts` connect flow and organisation binding (routes under `app/connect/supabase/`); `supabase-api.ts` Management API client; `supabase-ops.ts` level gate, organisation check, read-only SQL gate, SQL fingerprints for the audit log, operations; `supabase-tools.ts` the `supabase_*` tools; fake API in `providers/testing/fakeSupabaseApi.ts` |
-| `src/lib/services/` | Service kit (BETA): `types.ts` (`ServiceDef`, `ToolDef`, `readTool`, `writeTool`, `defineService`), `http.ts` (`ServiceApi`, the only network path: host allowlist, no DELETE, read-only views, retry, redaction), `registrar.ts` (`registerServiceTools`: every rule applied per tool), `connect.ts` (token connect, oauth start/callback, verify for status, revoke at disconnect), `oauth.ts` (generic OAuth client, PKCE, refresh with rotation), `context.ts` (`apiFor`, `apiForAccount`), `index.ts` (the registry `SERVICES`), `conformance.test.ts` (runs against every service); one folder per service, e.g. `github/`. Routes: `app/connect/service/[id]/` (POST token form, `start`, `callback`) |
+| `src/lib/services/` | Service kit (BETA): `types.ts` (`ServiceDef`, `ToolDef`, `readTool`, `writeTool`, `defineService`), `http.ts` (`ServiceApi`, the only network path: host allowlist, no DELETE, read-only views, retry, redaction), `registrar.ts` (`registerServiceTools`: every rule applied per tool), `connect.ts` (token connect, oauth start/callback, verify for status, revoke at disconnect), `oauth.ts` (generic OAuth client, PKCE, refresh with rotation), `context.ts` (`apiFor`, `apiForAccount`), `index.ts` (the registry `SERVICES`), `conformance.test.ts` (runs against every service); one folder per service: `github/`, `slack/`, `notion/`, `linear/`, `atlassian/`, `hubspot/`, `stripe/`, `xero/`, `quickbooks/` (read only: `stripe`, `xero`, `quickbooks`). `providers/rotation.ts` saves rotated refresh tokens (kit OAuth and Supabase). `src/lib/server-tools.test.ts` checks the whole tool list. Routes: `app/connect/service/[id]/` (POST token form, `start`, `callback`) |
 | `docs/` | Setup guides, security, tools reference, changelog, Google verification pack; `docs/services/` one file per kit service |
 
 Provider code for OneDrive and Dropbox (BETA, not yet tested against live accounts) lives in `src/lib/providers/`; see
@@ -110,7 +110,8 @@ Example to imitate: `src/lib/services/github/` (`service.ts`, `api.ts`, `tools-r
    ServiceConformance` (`service`, `fake()`, `form`, `samples` with one succeeding call per tool), and
    `src/lib/services/<id>/<id>.test.ts` for service-specific rules. Install fakes with `setProviderFetch`.
 5. Docs: `docs/services/<id>.md` (setup, token permissions per level, tool table with levels) and a row in
-   `docs/services/README.md`. CHANGELOG entry under Unreleased.
+   `docs/services/README.md`. CHANGELOG entry under Unreleased. Test credentials are built at runtime with
+   `fakeToken()` (`src/lib/testing/fake-token.ts`): no literal may match a real token format (push protection).
 
 ## The PDF parser check
 

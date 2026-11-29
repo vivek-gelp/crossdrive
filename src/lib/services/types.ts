@@ -11,7 +11,7 @@ import type { z } from "zod";
 import type { ServiceApi } from "./http";
 
 export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Money" | "Data";
-export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Code", "Work tools", "Money", "Data"];
+export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Code", "Money", "Data"];
 
 export type ToolLevel = "read" | "write";
 
