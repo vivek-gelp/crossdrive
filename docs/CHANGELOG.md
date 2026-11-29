@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fix:** `inbox`, `changes` and `duplicates` with `acrossAccounts` no longer break once a OneDrive, Dropbox or
+  Supabase account is connected. Called without `account` / `accounts`, they now cover the Google accounts and list
+  the others under `skipped` with a short note, as `find` already did (`inbox` and `changes` used to fail outright;
+  `duplicates` reported every such account under `errors`). Naming such a label explicitly still gives the clear
+  "works on Google accounts only" error.
 - **Supabase organisations (BETA).** Each Supabase organisation can be connected on `/connect` under its own label
   (Supabase's OAuth flow for integrations, PKCE, one authorisation per organisation), so several organisations, paid
   and free, are reachable side by side. New `supabase_*` tools, each taking `account`: read level `supabase_projects`,
