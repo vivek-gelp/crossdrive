@@ -22,7 +22,7 @@ Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that
 account you have, each under a label you choose: Google Drive and Gmail today; in beta, Outlook, OneDrive, Dropbox,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
 Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
-YouTube, LinkedIn and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
+YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
@@ -52,7 +52,7 @@ storage, not with a third-party broker, and you use your own Google and Microsof
 holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
 app has been verified as a client. Work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
 Stripe, Xero, QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
-YouTube, LinkedIn, Postiz) are in beta.
+YouTube, LinkedIn, Bluesky, Mastodon, Threads, Postiz) are in beta.
 
 ## Do you need this?
 
@@ -277,6 +277,14 @@ Outbox until you approve them:
 - **LinkedIn** (sign-in with your own Community-Management-only LinkedIn app, one label per page or your profile): the
   page and its posts, reaction and comment counts, share statistics; post text, link cards, images or a PDF from Google
   Drive (uploaded straight to LinkedIn), change a post's text, reshare. No deleting, comments or messages.
+- **Bluesky** (handle and an app password, one label per account; app passwords may be withdrawn): your profile, posts,
+  threads, mentions and search; post with links, mentions, tags and up to 4 Drive images with alt text, threads, replies,
+  quotes, likes, reposts. No deleting, follows or messages.
+- **Mastodon** (your instance and an access token, one label per account): your statuses, threads, mentions and home
+  timeline; post with content warnings, polls and Drive images within the instance's limits, edit your own, favourite,
+  boost. No deleting, follows or messages.
+- **Threads** (sign-in with your own Meta app with the Threads API, one label per profile): your threads, their replies
+  and your publishing quota; post text, an image, a video or a carousel, reply inside your own threads. No deleting.
 - **Postiz** (your self-hosted Postiz, API key per organisation): channels, customers, posts with their state, errors
   and URLs, posting rules, free slots, media and analytics; cross-post to several channels in one call, scheduled at
   least 5 minutes ahead (never "now"), drafts, schedule or unschedule a draft, import media by URL. Postiz then

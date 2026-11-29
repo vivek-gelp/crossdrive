@@ -1577,7 +1577,7 @@ details.danger[open] {
   opacity: 1;
 }
 
-/* One step is 100% / 20 = 5% of the cycle: fade in over the first 0.6%, out over the last 0.6%. */
+/* One step is 100% / 25 = 4% of the cycle: fade in over the first 0.6%, out over the last 0.6%. */
 @keyframes rot-cycle {
   0% {
     opacity: 0;
@@ -1587,11 +1587,11 @@ details.danger[open] {
     opacity: 1;
     transform: none;
   }
-  4.4% {
+  3.4% {
     opacity: 1;
     transform: none;
   }
-  5%,
+  4%,
   100% {
     opacity: 0;
     transform: translateY(-0.25em);

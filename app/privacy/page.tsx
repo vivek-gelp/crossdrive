@@ -120,7 +120,7 @@ export default function Privacy() {
           random unguessable link in the operator&apos;s Supabase Storage, only at the moment it is sent, so the platform
           can download it. Anyone holding that link can open the file until the copy is removed, 24 hours later (or at
           once if the send fails). Nothing is copied while a post is only previewed, queued or approved for later.
-          LinkedIn posts upload Drive files straight to LinkedIn instead. The audit log records the file id and size.
+          LinkedIn, Bluesky and Mastodon posts upload Drive files straight to the platform instead. The audit log records the file id and size.
         </li>
         <li>
           <strong>WhatsApp inbox (only when the operator sets up its webhook):</strong> incoming message text, captions
