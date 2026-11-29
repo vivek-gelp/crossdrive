@@ -25,6 +25,8 @@ export interface WriteMeta {
   requestedBy?: string;
   /** Approvals: the outbox item's id. */
   approvalId?: string;
+  /** Scheduled sending: the time the item was planned for (UTC). */
+  scheduledFor?: string;
 }
 
 export const SUMMARY_MAX = 300;
@@ -101,6 +103,7 @@ export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account
       summary: redact(fields.summary ?? plan.summary, secrets).slice(0, SUMMARY_MAX),
       ...(meta.approvalId ? { approvalId: meta.approvalId } : {}),
       ...(meta.requestedBy ? { requestedBy: meta.requestedBy } : {}),
+      ...(meta.scheduledFor ? { scheduledFor: meta.scheduledFor } : {}),
     });
     return { plan, result, auditId: entry.id };
   } catch (e) {

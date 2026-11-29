@@ -141,6 +141,7 @@ export const postizPostSchedule = writeTool({
     'Prepare one post for one or more channels (the cross-post: per-channel text, shared media, platform settings) and schedule it in Postiz for a time at least 5 minutes ahead, or when="next_slot". Postiz publishes at that time; Crossdrive never publishes immediately. Every channel must belong to this label\'s Postiz organisation. Read postiz_channel_rules first for each platform. On an "Ask me first" label the owner approves on /outbox; if that happens after the publish time, approval is refused and the post must be planned again.',
   input: createInput,
   publishes: true,
+  nativeSchedule: true,
   async plan({ api }, a) {
     return describe("schedule", await prepare(api, a));
   },
@@ -198,6 +199,7 @@ export const postizPostReschedule = writeTool({
     "Turn a Postiz draft into a scheduled post at the date it already has in Postiz (the public API keeps the stored date). Refused when that date has passed or is under 5 minutes away, also when the owner approves later. To publish at another time, change the date in Postiz or prepare a new post with postiz_post_schedule.",
   input: { postId: postIdArg, ...windowArgs },
   publishes: true,
+  nativeSchedule: true,
   idempotent: true,
   async plan({ api }, a) {
     const x = await checkSchedulable(api, a);

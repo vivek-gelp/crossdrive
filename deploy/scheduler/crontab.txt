@@ -1,0 +1,4 @@
+# Crossdrive scheduled sending from any always-on Linux server (crontab -e). The secret is read from a file only root
+# can read (chmod 600), never written into the crontab itself:
+#   printf '%s' 'YOUR-CRON-SECRET' > /etc/crossdrive-cron-secret && chmod 600 /etc/crossdrive-cron-secret
+*/5 * * * * curl -fsS --max-time 70 -X POST -H "Authorization: Bearer $(cat /etc/crossdrive-cron-secret)" https://YOUR-CROSSDRIVE-HOST/api/cron/dispatch > /dev/null || logger -t crossdrive "dispatcher call failed"

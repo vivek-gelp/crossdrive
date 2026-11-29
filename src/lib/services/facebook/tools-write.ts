@@ -31,6 +31,7 @@ export const facebookPostCreate = writeTool({
     schedule: scheduleArg.optional(),
   },
   publishes: true,
+  nativeSchedule: true,
   async plan(ctx, a) {
     if (a.link && a.photoUrl) throw new Error(`${FB}: give either link or photoUrl, not both (a photo post has no link preview). Nothing was done.`);
     const when = a.schedule ? scheduleTime(a.schedule) : undefined;
@@ -68,6 +69,7 @@ export const facebookPostUpdate = writeTool({
   description: "Change the text and/or the time of a post that is scheduled and not yet published (see facebook_scheduled_posts). Meta only lets an app change posts that were created through the same app. Published posts are not changed by this tool.",
   input: { postId: postIdArg, message: messageArg.optional(), schedule: scheduleArg.optional() },
   publishes: true,
+  nativeSchedule: true,
   async plan(ctx, a) {
     if (!a.message && !a.schedule) throw new Error(`${FB}: give a new message, a new schedule, or both. Nothing was done.`);
     const when = a.schedule ? scheduleTime(a.schedule) : undefined;

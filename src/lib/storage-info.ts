@@ -71,6 +71,11 @@ export const STORE_COSTS: { what: string; reads: string; writes: string }[] = [
   { what: "Approving one outbox item", reads: "2 (the item, the account) + what the tool reads", writes: "3 (listing, single-use marker, audit entry) + a free removal" },
   { what: "Rejecting one outbox item", reads: "0", writes: "3 (listing, single-use marker, audit entry) + a free removal" },
   { what: "outbox tool", reads: "1 per waiting item + up to 30 audit entries", writes: "2+ listings" },
+  { what: "Scheduling a post (sendAt; Supabase store only)", reads: "1", writes: "2 (a listing of the account's outbox and the encrypted item; +1 audit entry on a Can act directly account)" },
+  { what: "Approving a scheduled item for its time", reads: "2 (the item, the account) + what plan() reads", writes: "4 (listing, marker, the scheduled row, audit entry) + a free removal" },
+  { what: "Dispatcher tick with nothing due (every 5 minutes: about 8,600 a month)", reads: "0", writes: "2 (one listing of outbox/, the heartbeat row)" },
+  { what: "Dispatcher tick, per item sent", reads: "3 (row check, item, account) + what the tool reads", writes: "2 (marker, audit entry) + a free removal" },
+  { what: "Staged media (a Drive file a platform fetches; Supabase Storage)", reads: "0", writes: "0 store operations; Storage: 1 upload, and the cleanup's listing and removal" },
 ];
 
 export const MOVE_TO_SUPABASE: string[] = [

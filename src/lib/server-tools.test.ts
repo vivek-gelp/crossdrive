@@ -72,6 +72,18 @@ describe("tool list with every service registered", () => {
     expect(all.filter((n) => n.includes("outbox"))).toEqual(["outbox"]);
   });
 
+  it("scheduled sending gives the AI no new powers: no tool cancels, sends now, dispatches or reschedules an outbox item", () => {
+    const all = [...names(registerAllTools), ...names((s) => registerServiceTools(s, { full: true }))];
+    for (const n of all) expect(n, n).not.toMatch(/(^|_)(cancel|sendnow|send_now|dispatch|tick|missed|cron)(_|$)/);
+    // The one kit-level tool only reads: its arguments filter the listing, nothing else.
+    const schemas: Record<string, unknown> = {};
+    registerServiceTools({ registerTool: (name: string, def: { inputSchema?: { shape?: Record<string, unknown> } }) => void (schemas[name] = def.inputSchema?.shape) } as unknown as McpServer, { full: true });
+    expect(Object.keys(schemas.outbox as Record<string, unknown>).sort()).toEqual(["account", "recent"]);
+    // sendAt exists only on publishing write tools, never on read tools.
+    for (const d of defs) for (const t of d.tools) if (t.level === "read") expect(JSON.stringify(Object.keys(schemas[t.name] as object))).not.toContain("sendAt");
+    expect(defs.some((d) => d.tools.some((t) => t.level === "write" && t.publishes && !t.nativeSchedule)), "at least one tool can be scheduled").toBe(true);
+  });
+
   it("a read-only MCP token never receives a write tool of any service", () => {
     const read = new Set([...names((s) => registerReadTools(s)), ...names((s) => registerServiceTools(s, { full: false }))]);
     for (const d of defs) {

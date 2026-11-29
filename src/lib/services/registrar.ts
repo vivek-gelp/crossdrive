@@ -25,6 +25,7 @@ import { redact } from "./http";
 import { assertServiceShape, SERVICES, serviceById, serviceName } from "./index";
 import { enqueue, outboxOverview } from "./outbox";
 import { rpcFor } from "./rpc";
+import { describeSendAt, parseSendAt, schedulingProblem, sendAtArg } from "./schedule";
 import type { AnyToolDef, ServiceCtx, ServiceDef, ServiceLevel } from "./types";
 
 export interface ServiceRegisterOpts {
@@ -54,7 +55,9 @@ export function serviceLevel(account: Account): ServiceLevel {
 /** Build the per-call handler for one tool. Exported for the conformance test. */
 export function serviceHandler(def: ServiceDef, tool: AnyToolDef) {
   return wrap(async (raw: Record<string, unknown>, mctx: ServerContext) => {
-    const { account: label, dryRun, ...args } = raw as { account: string; dryRun?: boolean } & Record<string, unknown>;
+    const { account: label, dryRun, ...rest } = raw as { account: string; dryRun?: boolean } & Record<string, unknown>;
+    const { sendAt: sendAtRaw, ...withoutSendAt } = rest as { sendAt?: string } & Record<string, unknown>;
+    const args = schedulable(tool) ? withoutSendAt : rest;
     const account = await getAccount(label, { fresh: true });
     assertServiceAccount(account, def);
     const level = serviceLevel(account);
@@ -76,6 +79,27 @@ export function serviceHandler(def: ServiceDef, tool: AnyToolDef) {
         }
       }
       const actor = actorOf(mctx.http?.authInfo);
+      if (sendAtRaw !== undefined && schedulable(tool)) {
+        // Scheduled sending: check the time and that something will fire it, plan now, store it with its time.
+        const sendAt = parseSendAt(sendAtRaw);
+        const problem = schedulingProblem();
+        if (problem) throw new Error(`${problem} Nothing was done.`);
+        const plan = await planWrite(def, tool, account, args);
+        const when = describeSendAt(sendAt);
+        if (dryRun) {
+          return {
+            dryRun: true,
+            account: label,
+            service: def.id,
+            wouldDo: plan.summary,
+            scheduledFor: sendAt.at,
+            ...(plan.details ? { details: plan.details } : {}),
+            note: `Nothing was changed. With dryRun=false this is stored to be sent at ${when}${level === "approve" ? ", after the owner approves it on /outbox" : ""}.`,
+          };
+        }
+        const clientId = mctx.http?.authInfo?.clientId;
+        return await enqueue({ def, tool, label, args, plan, requestedBy: actor, sendAt, preApproved: level === "write", ...(clientId ? { client: clientId } : {}) });
+      }
       if (dryRun || level === "approve") {
         const plan = await planWrite(def, tool, account, args);
         if (dryRun) {
@@ -99,19 +123,29 @@ export function serviceHandler(def: ServiceDef, tool: AnyToolDef) {
   });
 }
 
-/** The MCP input schema of a tool: the kit adds `account` and, for write tools, `dryRun`. */
+/** Publishing write tools take the kit's `sendAt`, unless they schedule with the service's own argument. */
+export function schedulable(tool: AnyToolDef): boolean {
+  return tool.level === "write" && tool.publishes === true && tool.nativeSchedule !== true;
+}
+
+/** The MCP input schema of a tool: the kit adds `account`, for write tools `dryRun`, for publishing tools `sendAt`. */
 export function serviceInputSchema(def: ServiceDef, tool: AnyToolDef) {
   return z.object({
     account: labelSchema.describe(`${def.name} account label (see the accounts tool)`),
     ...tool.input,
     ...(tool.level === "write" ? { dryRun: dryRunArg } : {}),
+    ...(schedulable(tool) ? { sendAt: sendAtArg.optional() } : {}),
   });
 }
 
 /** The level sentence every write tool's description ends with. */
 export function writeNote(tool: WriteDef): string {
   const base = ` Write: on an account at level "approve" ("Ask me first") the call is checked and queued until the owner approves it on /outbox (the result says queued=true; tell the user); at level "write" it runs directly; dryRun=true previews; audited.`;
-  return tool.publishes ? `${base} Publishes: other people will see the result; "approve" is the recommended level for this tool.` : base;
+  if (!tool.publishes) return base;
+  const when = tool.nativeSchedule
+    ? " To publish later use this tool's own scheduling argument (the kit's sendAt is not offered here)."
+    : " sendAt (ISO 8601 with offset, 2 minutes to 60 days ahead) stores it to be sent at that time instead of now; on an approve-level account the owner still approves it first.";
+  return `${base} Publishes: other people will see the result; "approve" is the recommended level for this tool.${when}`;
 }
 
 function annotations(tool: AnyToolDef) {
@@ -138,7 +172,7 @@ function registerOutboxTool(server: McpServer): void {
     {
       title: "Outbox: calls waiting for approval",
       description:
-        'Lists service-tool calls queued on accounts set to "Ask me first" (level approve) and those decided recently: approval id, account, tool, a one-line summary and the state (pending, failed, approved, rejected, expired). Never the text of an item. Only the owner can approve or reject, on the Crossdrive page /outbox; no tool can. BETA.',
+        'Lists service-tool calls queued on accounts set to "Ask me first" (level approve), scheduled items (sendAt) and those decided recently: approval id, account, tool, a one-line summary, the state (pending, failed, unknown, scheduled, missed, approved, rejected, cancelled, expired) and scheduledFor. Never the text of an item. Only the owner can approve, reject, cancel or send now, on the Crossdrive page /outbox; no tool can. BETA.',
       inputSchema: z.object({
         account: labelSchema.optional().describe("Only this account label"),
         recent: z.number().int().min(0).max(200).default(30).describe("How many recent audit entries to search for decided items"),
@@ -147,7 +181,13 @@ function registerOutboxTool(server: McpServer): void {
     },
     wrap(async (a: { account?: string; recent?: number }) => {
       const items = await outboxOverview({ account: a.account, recent: a.recent });
-      return { notice: UNTRUSTED_SERVICE_NOTICE, page: "/outbox", items, note: items.some((i) => i.state === "pending" || i.state === "failed" || i.state === "unknown") ? "Items in state pending, failed or unknown wait for the owner on /outbox (unknown: the last try may have been sent; the owner checks before retrying)." : "Nothing is waiting." };
+      const waiting = items.some((i) => i.state === "pending" || i.state === "failed" || i.state === "unknown" || i.state === "missed");
+      const note = waiting
+        ? "Items in state pending, failed, unknown or missed wait for the owner on /outbox (unknown: the last try may have been sent; missed: its time passed and nothing was sent)."
+        : items.some((i) => i.state === "scheduled")
+          ? "Nothing waits for the owner; scheduled items go out at their time."
+          : "Nothing is waiting.";
+      return { notice: UNTRUSTED_SERVICE_NOTICE, page: "/outbox", items, note };
     }),
   );
 }

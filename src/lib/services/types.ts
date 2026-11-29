@@ -251,6 +251,12 @@ export interface WriteToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unkno
    * recommended level. Every write tool, publishing or not, is queued on an approve-level account.
    */
   publishes?: boolean;
+  /**
+   * The tool already schedules with the service's own argument (Facebook `schedule`, YouTube `publishAt`, Slack's
+   * scheduled messages, Postiz). The kit then does not add its `sendAt` argument (scheduled sending, schedule.ts) to
+   * this publishing tool; say in the description which argument schedules.
+   */
+  nativeSchedule?: boolean;
   /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun, at queueing, at approval and before every run. */
   plan(ctx: ServiceCtx, args: Args<S>): Promise<Plan>;
   run(ctx: ServiceCtx, args: Args<S>): Promise<R>;

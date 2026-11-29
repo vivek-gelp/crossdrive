@@ -1842,6 +1842,22 @@ details.danger[open] {
   overflow-wrap: anywhere;
 }
 
+.ob-when {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-left: 3px solid var(--border);
+  background: var(--surface-2, transparent);
+  overflow-wrap: anywhere;
+}
+
+.ob-when-scheduled {
+  border-left-color: var(--ok, currentColor);
+}
+
+.ob-when-missed {
+  border-left-color: var(--err, currentColor);
+}
+
 .ob-args {
   margin: 0;
   display: grid;
