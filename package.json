@@ -1,6 +1,7 @@
 {
   "name": "crossdrive",
   "version": "1.2.0",
+  "description": "Self-hosted MCP server: one connector for all your accounts. Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.",
   "license": "MIT",
   "engines": {
     "node": "24.x"

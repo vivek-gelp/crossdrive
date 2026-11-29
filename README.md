@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Every drive you own. One safe connection for your AI.</strong></p>
+<p align="center"><strong>One connector for all your accounts.</strong><br>Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it.</p>
 
 <p align="center">
   <a href="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml"><img src="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -15,35 +15,52 @@
   <a href="https://mcpservers.org/servers/vivek-gelp/crossdrive"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
 </p>
 
-Crossdrive is a guarded file-and-mail layer between an AI client and your Google Drive and Gmail accounts (OneDrive
-and Dropbox in beta), run as a remote [MCP](https://modelcontextprotocol.io) server you host yourself. Every account
-sits under a label you choose, so a request always names `work:/Contracts` or `personal:/Taxes` and nothing is ever
-done "in whichever account". The rules are enforced by the server, not by the chat app: each account can be read-only,
-each Gmail account has its own mail mode (off, draft or send), delete means trash, writes can be dry-run first and
-undone, every write is audited, and unknown arguments are refused. It also works between accounts: copy files and
-folder trees from one account to another, or move them with the source trashed only after the copy is verified; find
-duplicates across accounts; and search every account at once, with any account that failed named in the result. It
-speaks plain MCP rather than belonging to one AI vendor, and your tokens stay in your own Vercel storage. So far only
-the Claude desktop app has been verified as a client.
+Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
+account you have, each under a label you choose: Google Drive and Gmail today, with Outlook, OneDrive, Dropbox and
+Supabase in beta, and GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot and accounting tools in progress (not
+available yet). One connector, many accounts, many services. The lasting reason to use it is that the server, not the
+chat app, decides what the AI may do with them.
+
+### What makes it safe
+
+Each rule is enforced in code before any provider is called, not requested in a prompt.
+
+- **Trash is the only delete.** No tool permanently deletes a file or a message, and none can be added.
+- **Read-only accounts.** Mark an account read-only and every write to it is refused, including as the source of a cross-account copy.
+- **Mail mode per account.** Off, draft or send. New accounts start at draft, so the AI can prepare a message and you send it.
+- **Recipient allowlist.** Set `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` and mail goes only to those addresses or domains; the AI cannot extend the list.
+- **Dry runs.** Most write tools accept `dryRun`, and `batch` and `transfer` preview by default. Sending mail has no dry run: that is what draft mode is for.
+- **Undo.** Moves, renames, trashes and untrashes can be reversed from the audit log. Copies, shares and sent mail cannot.
+- **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Never file contents, mail bodies or tokens.
+
+### Who it is for
+
+People with personal and work accounts, and especially people who run several companies or clients (founders,
+consultants, agencies), where acting in the wrong account or sending or deleting something unreviewed is expensive.
+Every request names its account (`work:/Contracts`, `personal:/Taxes`), so nothing happens "in whichever account".
+
+### Why self-hosted
+
+You run Crossdrive on your own server. Your sign-ins and refresh tokens (encrypted with AES-256-GCM) stay in your own
+storage, not with a third-party broker, and you use your own Google and Microsoft app registrations, so nobody else
+holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
+app has been verified as a client. More work tools (GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot, accounting)
+are in progress.
 
 ## Do you need this?
 
-You need Crossdrive if any of these is true:
+You need Crossdrive if you want one connector for all your accounts, and you want the rules to live on a server you
+control rather than in a chat app:
 
-- **Your AI assistant does not let you connect several accounts.** Claude is rolling out support for more than one
-  Gmail and Drive account slowly, so many people do not have it yet. ChatGPT and other assistants may not offer it at
-  all. Crossdrive works today, in any MCP client.
-- **You want to connect more than three accounts.** Crossdrive has no fixed limit: connect every Google account you
-  use, each under its own label, plus OneDrive or Dropbox (beta, not yet tested on live accounts).
-- **You want rules per account, enforced on the server:** read-only accounts, mail off, draft or send per account,
-  trash-only delete, dry run, undo and an audit log.
-- **You want to work between accounts:** copy or move files and folder trees, find duplicates across accounts, and run
-  one search that names any account that failed.
-- **You want your own hosting, not tied to one AI vendor:** tokens stay in your own storage, and any MCP client can
-  connect (only the Claude desktop app has been verified so far).
+- **You have more than a few accounts** (personal and work, or one per company or client) and want each under its own
+  label, with no fixed limit.
+- **You want per-account rules enforced by the server:** read-only accounts, mail off, draft or send, a recipient
+  allowlist, trash-only delete, dry run, undo and an audit log.
+- **You want your own hosting:** tokens stay in your storage, and any MCP client can connect (only the Claude desktop
+  app has been verified so far).
 
-If your assistant already lets you connect all your accounts, and you only need to read and draft across a few of them,
-the built-in connector is simpler: it needs no setup.
+If your assistant's built-in connectors already cover the accounts you need and you do not need these rules, they are
+simpler: they need no setup.
 
 If you do not have it yet, [Several Google accounts with an AI assistant: the built-in options, and when you still need more](https://vivek-gelp.github.io/crossdrive/blog/several-google-accounts-with-claude.html)
 compares the other ways, including ones that need no new software.
