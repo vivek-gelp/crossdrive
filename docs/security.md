@@ -8,7 +8,7 @@ does not try to do. To report a vulnerability, see [SECURITY.md](../SECURITY.md)
 - **Your Google data** (Drive files, Gmail) and, in BETA (not yet tested against live accounts), OneDrive and Dropbox
   data.
 - **Refresh tokens** for each connected account. They are the most valuable secret in the system.
-- **The deployment** itself: your Vercel project, its environment variables and its Blob store.
+- **The deployment** itself: your Vercel project, its environment variables and its store (Supabase project or Blob store).
 - **The model and the content it reads.** The model is treated as untrusted: it can be confused or manipulated by the
   documents and mail it reads, and by whatever else is in its context. MCP client annotations are advisory only.
 
@@ -43,8 +43,9 @@ Because several MCP clients (phone app, desktop, a script) can authenticate thro
 specification requires per-client consent. Crossdrive shows a consent screen for each client that registers through
 dynamic client registration, naming the client and the redirect host, and lets you downgrade that client to read-only.
 Authorization codes are bound to the registered redirect URI, require PKCE (S256), live 5 minutes and are single-use:
-the first redemption records the code's id in the Blob store with create-if-absent semantics and a second one gets
-`invalid_grant`. Without a Blob store (in-memory development mode) that record is per server instance only.
+the first redemption records the code's id in the store with create-if-absent semantics (an `allowOverwrite: false`
+put on Blob, an `INSERT ... ON CONFLICT DO NOTHING` on Supabase) and a second one gets `invalid_grant`. Without a
+persistent store (in-memory development mode) that record is per server instance only.
 
 The Approve form is protected against cross-site request forgery without relying on the `Origin` header alone (browsers
 send `Origin: null` or none in several cases): showing the page sets a random value in an HttpOnly, SameSite=Lax cookie
@@ -58,8 +59,11 @@ valid until it expires (90 days) or `CROSSDRIVE_JWT_SECRET` is rotated.
 
 ### Token theft
 
-- Refresh tokens are encrypted with AES-256-GCM before they are written to a private Blob store in your own Vercel
-  account. The key lives only in an environment variable.
+- Refresh tokens are encrypted with AES-256-GCM before they are written to your store: a private Blob store in your
+  own Vercel account, or a table in your own Supabase project. The key lives only in an environment variable.
+- The Supabase table has row level security enabled with no policies, and the `anon` and `authenticated` roles have
+  no privileges on it or on its listing function, so the public anon key cannot reach it; Crossdrive uses the
+  service-role key (`CROSSDRIVE_SUPABASE_SERVICE_KEY`), which stays server-side and is never shown or logged.
 - Tokens, bodies and secrets are never written to logs or the audit log.
 - OAuth artefacts (client registrations, codes, access and refresh tokens) are signed HS256 JWTs with a purpose claim.
   Access tokens are short-lived (24 hours); rotating `CROSSDRIVE_JWT_SECRET` invalidates all of them.

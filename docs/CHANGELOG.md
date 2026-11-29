@@ -1,7 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-11-29)
 
+- **Supabase store (recommended, free).** Crossdrive can now keep its records (the encrypted account list, the audit
+  log and its OAuth/temporary-grant bookkeeping) in a free Supabase Postgres project instead of Vercel Blob, reached
+  through Supabase's REST API with plain `fetch` (no new dependency). Vercel Blob on the Hobby plan allows only a few
+  thousand operations a month; an active deployment exhausts them and Vercel then blocks the store, so every call
+  fails with `Vercel Blob: Failed to fetch blob: 403 Forbidden`. To switch: run `supabase/schema.sql` once in the
+  project's SQL editor, set **`CROSSDRIVE_SUPABASE_URL`** and **`CROSSDRIVE_SUPABASE_SERVICE_KEY`** (service-role
+  key, server-side only) and **redeploy**. Supabase is used when both are set, else Blob when
+  `BLOB_READ_WRITE_TOKEN` is set, else memory; `/health`, `/setup` and `status` report `supabase`. The new store
+  starts empty: reconnect accounts on `/connect`, or copy everything across with `scripts/blob-to-supabase.mjs`
+  once the Blob store is readable again (it skips existing paths and deletes nothing). A daily Vercel cron in
+  `vercel.json` requests `/health`, which reads the store once, so Supabase does not pause the free project. See
+  `docs/setup-supabase.md`. Blob and the in-memory store behave as before. No redirect URI or scope changes.
 - **Outlook mail (BETA).** The `mail_*` tools now work on Microsoft accounts: search, read, attachments, labels
   (folders, read state, flag and categories), drafts, send and reply, with the same mail modes, recipient allowlist,
   audit entries and trash-only rule as Gmail. Connect several Outlook mailboxes, each under its own label. The

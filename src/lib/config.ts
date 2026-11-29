@@ -1,6 +1,6 @@
 import type { JwtEnv } from "./jwt";
 
-export const VERSION = "1.0.1";
+export const VERSION = "1.1.0";
 
 /**
  * Account labels are chosen by the owner when connecting an account: a lower-case letter, then up to 23 lower-case

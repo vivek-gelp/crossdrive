@@ -62,6 +62,21 @@ describe("setupChecks", () => {
     const failed = checks.filter((c) => c.ok === false).map((c) => c.id);
     expect(failed).toEqual(["env:GOOGLE_CLIENT_SECRET", "enc-length", "google", "base-url", "accounts"]);
   });
+  it("store check: Supabase (both variables) or Blob passes, nothing or half a Supabase setup fails; no values shown", () => {
+    const store = (env: Record<string, string | undefined>) => setupChecks({ env, requestOrigin: "https://vault.example.com", accounts: 1 }).find((c) => c.id === "blob");
+    const sb = { VAULT_SUPABASE_URL: "https://ref-value.supabase.co", VAULT_SUPABASE_SERVICE_KEY: "sb-key-value" };
+    const supa = store({ ...full, BLOB_READ_WRITE_TOKEN: undefined, ...sb });
+    expect(supa?.ok).toBe(true);
+    expect(supa?.detail).toMatch(/Supabase/);
+    expect(store(full)?.detail).toMatch(/Vercel Blob/);
+    expect(store({ ...full, BLOB_READ_WRITE_TOKEN: undefined })?.ok).toBe(false);
+    const half = store({ ...full, VAULT_SUPABASE_URL: sb.VAULT_SUPABASE_URL });
+    expect(half?.ok).toBe(false);
+    expect(half?.detail).toMatch(/CROSSDRIVE_SUPABASE_SERVICE_KEY/);
+    const all = JSON.stringify(setupChecks({ env: { ...full, ...sb }, requestOrigin: "https://vault.example.com", accounts: 1 }));
+    expect(all).not.toMatch(/ref-value|sb-key-value/);
+    expect(setupChecks({ env: { ...full, ...sb }, requestOrigin: "https://vault.example.com", accounts: 1 }).filter((c) => c.ok === false)).toEqual([]);
+  });
   it("derives both Google redirect URIs from the base URL", () => {
     expect(googleRedirectUris("https://vault.example.com/")).toEqual([
       "https://vault.example.com/oauth/google-callback",

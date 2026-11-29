@@ -11,7 +11,9 @@ import {
   loadAccounts,
   refreshAccessTokenFor,
   type Account,
+  type StoreKind,
 } from "./store";
+import { supabaseConfig, supabaseConfigProblem } from "./store-supabase";
 
 /** Per-account health for the `status` tool, /connect and /setup. Never returns tokens or secrets. */
 
@@ -35,7 +37,7 @@ export interface AccountStatus {
   gmail: boolean;
   /** Gmail on Google, Outlook mail on Microsoft. */
   mailGranted: boolean;
-  storage: "blob" | "memory";
+  storage: StoreKind;
 }
 
 /** Live token check for one provider: resolve with the new access token's lifetime, or throw. */
@@ -83,8 +85,12 @@ export function configWarnings(src: EnvSource = process.env): string[] {
   if (idProblem) w.push(`GOOGLE_CLIENT_ID: ${idProblem}`);
   const secretProblem = src.GOOGLE_CLIENT_SECRET ? googleClientSecretProblem(src.GOOGLE_CLIENT_SECRET) : null;
   if (secretProblem) w.push(`GOOGLE_CLIENT_SECRET: ${secretProblem}`);
-  if (!src.BLOB_READ_WRITE_TOKEN) {
-    w.push("BLOB_READ_WRITE_TOKEN is not set: using in-memory storage; connected accounts and the audit log are lost on restart.");
+  const sbProblem = supabaseConfigProblem(src);
+  if (sbProblem) w.push(sbProblem);
+  if (!supabaseConfig(src) && !src.BLOB_READ_WRITE_TOKEN) {
+    w.push(
+      `No persistent store (${envName("SUPABASE_URL")} and ${envName("SUPABASE_SERVICE_KEY")}, or BLOB_READ_WRITE_TOKEN): using in-memory storage; connected accounts and the audit log are lost on restart.`,
+    );
   }
   const prod = src.VERCEL_PROJECT_PRODUCTION_URL;
   const base = env("BASE_URL", src);
