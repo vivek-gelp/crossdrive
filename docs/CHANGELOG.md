@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Fix:** `inbox`, `changes` and `duplicates` with `acrossAccounts` no longer break once a OneDrive or Dropbox account
+  is connected. Called without `account` / `accounts`, they now cover the Google accounts and list the others under
+  `skipped` with a short note, as `find` already did (`inbox` and `changes` used to fail outright; `duplicates`
+  reported every such account under `errors`). Naming a OneDrive or Dropbox label explicitly still gives the clear
+  "works on Google accounts only" error.
+
 ## 1.1.0 (2026-11-29)
 
 - **Supabase store (recommended, free).** Crossdrive can now keep its records (the encrypted account list, the audit

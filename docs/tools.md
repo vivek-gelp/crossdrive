@@ -57,10 +57,10 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | `tree` | read | A folder tree to a given depth with counts, sizes and dates |
 | `shared` | read | Items other people shared with the account, newest first |
 | `read` | read | File content as text: Docs, Sheets and Slides exported; PDF, docx, xlsx and text extracted. An xlsx returns its first sheet (or `sheet`) and lists all sheet names in `sheets`. A scanned PDF without a text layer returns `content: null` with a note. Paged with `offset` and `maxChars` |
-| `inbox` | read | Loose files in the root of each drive plus the configured inbox folder |
+| `inbox` | read | Loose files in the root of each Google drive plus the configured inbox folder. Without `account`, OneDrive and Dropbox accounts are skipped and listed under `skipped` (use `cloud_list`) |
 | `permissions` | read | Who has access to a file: email, role, type, pending owner, expiry. A temporary copy grant that has not been removed is marked `temporary: true`. Without `fileId` (or with `leftovers: true`), the temporary copy grants on that account that Drive still shows, each checked against Drive, with how to remove it |
-| `duplicates` | read | Duplicate groups by hash or name and size, within one account (optionally under `path` or `folderId`), sorted by wasted bytes, with a suggested keeper. With `acrossAccounts`: the same md5 and size in two or more accounts. `accounts` picks the accounts, and `path`/`paths` (`label:/folder`) or `account` + `folderId` limit an account to one folder tree. Groups come `limit` at a time (default 25) with `page.totalGroups`, `page.hasMore` and `page.cursor`. `minSize` drops small files |
-| `changes` | read | Files modified since `24h`, `7d` or a date, across accounts, newest first |
+| `duplicates` | read | Duplicate groups by hash or name and size, within one account (optionally under `path` or `folderId`), sorted by wasted bytes, with a suggested keeper. With `acrossAccounts`: the same md5 and size in two or more accounts. `accounts` picks the accounts (default: all Google accounts; OneDrive and Dropbox accounts are then listed under `skipped`), and `path`/`paths` (`label:/folder`) or `account` + `folderId` limit an account to one folder tree. Groups come `limit` at a time (default 25) with `page.totalGroups`, `page.hasMore` and `page.cursor`. `minSize` drops small files |
+| `changes` | read | Files modified since `24h`, `7d` or a date, across Google accounts, newest first. Without `accounts`, OneDrive and Dropbox accounts are skipped and listed under `skipped` |
 | `audit` | read | Recent write-log entries, newest first (last 60 days, or one `date`); `batchId` groups the entries of one batch |
 
 ## Writing files

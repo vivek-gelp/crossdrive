@@ -73,6 +73,56 @@ describe("Google-only tools with a OneDrive or Dropbox label", () => {
   });
 });
 
+describe("fan-out tools with mixed providers", () => {
+  const NON_GOOGLE = ["archive", "client-a", "client-b", "work"];
+  const skippedOf = (json: Record<string, unknown>) => json.skipped as { account: string; provider: string; note: string }[];
+
+  it("inbox without account covers the Google accounts and lists the others under skipped", async () => {
+    const tools = collect(registerAllTools);
+    const all = await call(tools, "inbox", {});
+    expect(all.isError, all.text).toBe(false);
+    expect((all.json!.accounts as { account: string }[]).map((x) => x.account)).toEqual(["personal", "backup"]);
+    expect(skippedOf(all.json!).map((s) => s.account).sort()).toEqual(NON_GOOGLE);
+    expect(skippedOf(all.json!).find((s) => s.account === "work")).toMatchObject({ provider: "microsoft", note: expect.stringMatching(/OneDrive account.*cloud_list/) });
+    expect(h.ms.log).toHaveLength(0);
+    const one = await call(tools, "inbox", { account: "work" });
+    expect(one.isError).toBe(true);
+    expect(one.text).toMatch(/"work" is a OneDrive account; this tool works on Google accounts only/);
+    const google = await call(tools, "inbox", { account: "backup" });
+    expect(google.isError, google.text).toBe(false);
+    expect(google.json!.skipped).toBeUndefined();
+  });
+
+  it("changes without accounts covers the Google accounts and lists the others under skipped", async () => {
+    const tools = collect(registerAllTools);
+    const all = await call(tools, "changes", { since: "2020-01-01", limit: 50, includeShared: true });
+    expect(all.isError, all.text).toBe(false);
+    expect(all.json!.accounts).toEqual(["personal", "backup"]);
+    expect(skippedOf(all.json!).map((s) => s.account).sort()).toEqual(NON_GOOGLE);
+    expect(skippedOf(all.json!).find((s) => s.account === "client-a")).toMatchObject({ provider: "dropbox", note: expect.stringMatching(/Dropbox account/) });
+    const named = await call(tools, "changes", { accounts: ["personal", "client-a"], since: "7d", limit: 50, includeShared: true });
+    expect(named.isError).toBe(true);
+    expect(named.text).toMatch(/"client-a" is a Dropbox account; this tool works on Google accounts only/);
+    const google = await call(tools, "changes", { accounts: ["personal"], since: "7d", limit: 50, includeShared: true });
+    expect(google.isError, google.text).toBe(false);
+    expect(google.json!.skipped).toBeUndefined();
+  });
+
+  it("duplicates acrossAccounts compares the Google accounts by default; a named non-Google account is reported in errors", async () => {
+    const tools = collect(registerAllTools);
+    const all = await call(tools, "duplicates", { acrossAccounts: true, scope: "mine", minSize: 1 });
+    expect(all.isError, all.text).toBe(false);
+    expect(all.json!.errors).toEqual([]);
+    expect(skippedOf(all.json!).map((s) => s.account).sort()).toEqual(NON_GOOGLE);
+    const named = await call(tools, "duplicates", { acrossAccounts: true, accounts: ["personal", "work"], scope: "mine", minSize: 1 });
+    expect(named.isError, named.text).toBe(false);
+    expect(named.json!.skipped).toBeUndefined();
+    const errors = named.json!.errors as { account: string; error: string }[];
+    expect(errors.map((e) => e.account)).toEqual(["work"]);
+    expect(errors[0]!.error).toMatch(/OneDrive account; this tool works on Google accounts only/);
+  });
+});
+
 describe("accounts tool", () => {
   it("lists Google accounts with storage and other providers with a note, without calling Drive for them", async () => {
     const tools = collect(registerAllTools);
