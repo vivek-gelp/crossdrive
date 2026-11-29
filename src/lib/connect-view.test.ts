@@ -100,7 +100,7 @@ describe("/connect view", () => {
     for (const d of KIT_SERVICES.filter((x) => x.auth.kind === "oauth")) {
       const card = empty.slice(empty.indexOf(`id="service-${d.id}"`), empty.indexOf("</article>", empty.indexOf(`id="service-${d.id}"`)));
       expect(card).toContain("Needs setup");
-      expect(card).toContain(`CROSSDRIVE_${d.id.toUpperCase()}_CLIENT_ID`);
+      expect(card).toContain(`CROSSDRIVE_${(d.auth as { env: { clientId: string } }).env.clientId}`);
       expect(card).not.toContain("Connect…</summary>");
     }
   });

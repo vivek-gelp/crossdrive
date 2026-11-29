@@ -26,6 +26,7 @@ tested against live accounts**; the tests run against fakes of each API.
 | LinkedIn | Social & messaging | Sign-in with your own LinkedIn app that has only the Community Management API product (`CROSSDRIVE_LINKEDIN_CLIENT_ID` / `_SECRET`, one redirect URI); one label per page or for your own profile | Posts with a link card, images or a PDF from Google Drive (uploaded straight to LinkedIn), text changes, reshares; at a set time with sendAt (Ask me first recommended) | [linkedin.md](linkedin.md) |
 | Bluesky | Social & messaging | Handle and an app password (and your own PDS host, optional), one label per account | Posts with links, mentions and up to 4 Drive images, threads, replies, quotes, likes, reposts (Ask me first recommended) | [bluesky.md](bluesky.md) |
 | Mastodon | Social & messaging | Your instance's host name and an access token from Preferences, Development, one label per account | Statuses with content warnings, polls and Drive images, edit your own, favourite, boost (Ask me first recommended) | [mastodon.md](mastodon.md) |
+| Threads | Social & messaging | Sign-in with your own Meta app with the Threads API (`CROSSDRIVE_THREADS_APP_ID` / `_SECRET`, one redirect URI, your profile added as a tester); one label per profile | Text, image, video and carousel posts, replies in your own threads, now or at a set time (Ask me first recommended) | [threads.md](threads.md) |
 
 ## What every service guarantees
 
@@ -107,7 +108,7 @@ say that Ask me first is recommended, and services that only publish (Telegram) 
 4. To allow writes, press **Ask me first** (queued for your approval) or **Can act directly** on the account's card.
    To rotate a token, use **Replace token…**.
 
-Services that need a registered app (Xero, QuickBooks, YouTube, LinkedIn) show **Needs setup** and the variable names until the
+Services that need a registered app (Xero, QuickBooks, YouTube, LinkedIn, Threads) show **Needs setup** and the variable names until the
 app's client id and secret are set; then **Connect…** opens the service's own sign-in screen. Telegram personal
 accounts show **Needs setup** until `CROSSDRIVE_TELEGRAM_USER=1`, then **Connect…** opens a sign-in in several steps.
 

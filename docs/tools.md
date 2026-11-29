@@ -258,6 +258,21 @@ One label per account on one instance, with an access token. The instance's limi
 | `mastodon_favourite` | write, publishes, `sendAt` | Favourite a status |
 | `mastodon_boost` | write, publishes, `sendAt` | Boost a status |
 
+### Threads (beta)
+
+One label per Threads profile, signed in with your own Meta app (60-day token, renewed on use). Posts are at most 500
+characters; 250 posts and 1,000 replies per 24 hours. See [services/threads.md](services/threads.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `threads_profile` | read | Username, name, bio |
+| `threads_posts` | read | The profile's threads (`cursor` paging) |
+| `threads_thread` | read | One thread with its replies |
+| `threads_publishing_limit` | read | Posts and replies used in 24 hours |
+| `threads_post_create` | write, publishes, `sendAt` | Text, image, video or carousel (URL or Google Drive) |
+| `threads_reply_create` | write, publishes, `sendAt` | Reply inside the profile's own threads |
+| `threads_post_publish_finish` | write, publishes, `sendAt` | Publish a container that was still processing |
+
 ### LinkedIn (beta)
 
 One label per author: a company page the signed-in member administers, or the member's own profile (chosen at connect
