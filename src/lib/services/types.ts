@@ -10,6 +10,7 @@
 import type { z } from "zod";
 import type { ServiceApi } from "./http";
 import type { ServiceRpc } from "./rpc";
+import type { MediaKit } from "./args";
 
 export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Social & messaging" | "Money" | "Data";
 export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Social & messaging", "Code", "Money", "Data"];
@@ -215,6 +216,11 @@ export interface ServiceCtx {
   api: ServiceApi;
   /** Transport services only (ServiceDef.transport): the guarded connection, read-only in read tools and plan(). */
   rpc?: ServiceRpc;
+  /**
+   * Write tools only: media given by URL or as a Google Drive file (args.ts mediaArg, media.ts). In plan() it can only
+   * describe(); publicUrl() and open() work in run() only, so nothing is copied or made public before the real send.
+   */
+  media?: MediaKit;
 }
 
 type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { cleanupStagedMedia } from "@/lib/services/media";
 import { dispatchDue } from "@/lib/services/outbox";
 import { cronSecret, recordTick, schedulingProblem } from "@/lib/services/schedule";
 import { getStore } from "@/lib/store";
@@ -33,6 +34,8 @@ async function tick(req: Request) {
     const now = new Date();
     const r = await dispatchDue({ now });
     await recordTick({ at: now.toISOString(), sent: r.sent.length, failed: r.failed.length, missed: r.missed.length });
+    // Staged media past its TTL (best effort; a Storage hiccup must not fail the tick).
+    const media = await cleanupStagedMedia(now).catch(() => ({ removed: 0, failed: true }));
     return NextResponse.json(
       {
         enabled: true,
@@ -42,6 +45,7 @@ async function tick(req: Request) {
         missed: r.missed.map((m) => ({ approvalId: m.id, account: m.label, tool: m.tool })),
         skipped: r.skipped,
         remaining: r.remaining,
+        mediaRemoved: media.removed,
       },
       { headers },
     );

@@ -7,6 +7,7 @@ import { appendAudit } from "../audit";
 import type { Account } from "../store";
 import { apiForAccount, credsOf } from "./context";
 import { redact } from "./http";
+import { mediaForCall } from "./media";
 import { assertSendAllowed, claimSend } from "./ratelimit";
 import { rpcFor } from "./rpc";
 import type { AnyToolDef, Plan, ServiceCtx, ServiceDef, WriteToolDef } from "./types";
@@ -59,14 +60,17 @@ function clients(def: ServiceDef, tool: WriteDef, account: Account, onWriteAttem
   const api = apiForAccount(def, account, { readOnly: false, allowDelete: tool.deletes !== undefined, ...(onWriteAttempt ? { onWriteAttempt } : {}) });
   const creds = credsOf(account);
   const rpc = rpcFor(def, creds, "write", accountSecrets(account), onWriteAttempt);
+  const planMedia = mediaForCall("plan", def.name);
+  const runMedia = mediaForCall("run", def.name);
   const ctx = (readOnly: boolean): ServiceCtx => ({
     label: account.label,
     config: creds.config,
     identity: account.service?.identity,
     api: readOnly ? api.readOnlyView() : api,
     ...(rpc ? { rpc: readOnly ? rpc.readOnlyView() : rpc } : {}),
+    media: readOnly ? planMedia : runMedia,
   });
-  return { ctx, close: async () => rpc?.close() };
+  return { ctx, media: runMedia, close: async () => rpc?.close() };
 }
 
 /** plan() with a client that can only read. Publishing tools of a service with a sendLimit are refused when it is used up. */
@@ -84,7 +88,7 @@ export async function planWrite(def: ServiceDef, tool: WriteDef, account: Accoun
 export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account, args: Record<string, unknown>, meta: WriteMeta): Promise<{ plan: PlanText; result: unknown; auditId: string }> {
   const secrets = accountSecrets(account);
   let attempted = false;
-  const { ctx, close } = clients(def, tool, account, () => {
+  const { ctx, media, close } = clients(def, tool, account, () => {
     attempted = true;
   });
   try {
@@ -104,9 +108,12 @@ export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account
       ...(meta.approvalId ? { approvalId: meta.approvalId } : {}),
       ...(meta.requestedBy ? { requestedBy: meta.requestedBy } : {}),
       ...(meta.scheduledFor ? { scheduledFor: meta.scheduledFor } : {}),
+      ...(media.used.length ? { media: media.used.map((m) => ({ ...m })) } : {}),
     });
     return { plan, result, auditId: entry.id };
   } catch (e) {
+    // A run that failed leaves nothing public: remove what it staged (a retry stages a fresh copy).
+    await media.discard();
     throw new WriteFailure(redact(e instanceof Error ? e.message : String(e), secrets), attempted);
   } finally {
     await close();

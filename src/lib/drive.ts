@@ -401,6 +401,14 @@ export class DriveClient {
     await this.request(`/drive/v3/files/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(permissionId)}?${q}`, { method: "DELETE" });
   }
 
+  /** Stream a binary file's bytes (alt=media), without buffering it: for media handed on to another service. */
+  async downloadStream(id: string): Promise<{ body: ReadableStream<Uint8Array>; contentType: string; length?: number }> {
+    const res = await this.request(`/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+    if (!res.body) throw new DriveError("Drive API returned no content", res.status);
+    const len = Number(res.headers.get("content-length"));
+    return { body: res.body, contentType: res.headers.get("content-type") ?? "application/octet-stream", ...(Number.isFinite(len) && len > 0 ? { length: len } : {}) };
+  }
+
   /** Download raw bytes, or export a Google-native file to `exportMime`. */
   async download(id: string, exportMime?: string): Promise<{ bytes: Buffer; contentType: string }> {
     const path = exportMime

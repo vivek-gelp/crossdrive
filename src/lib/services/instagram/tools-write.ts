@@ -6,7 +6,7 @@
  * tags, ads. Audit entries carry the account, container, media and comment ids and permalinks, never captions or text.
  */
 import { z } from "zod";
-import { mediaUrlArg } from "../args";
+import { mediaArg, type MediaRef } from "../args";
 import { graph } from "../facebook/graph";
 import { writeTool, type ServiceCtx } from "../types";
 import {
@@ -33,6 +33,15 @@ const VIDEO_POLL_MS = 10_000;
 
 const publishNote = "Instagram cannot schedule or keep drafts through the API: on an Ask me first label the call waits on /outbox, and approving it publishes at once.";
 
+/** Describe a media argument for the plan; Drive images must be JPEG (Instagram refuses other formats). */
+async function mediaText(ctx: ServiceCtx, ref: MediaRef, kind: "image" | "video"): Promise<string> {
+  const m = await ctx.media!.describe(ref, [kind]);
+  if (m.source === "drive" && kind === "image" && m.mimeType !== "image/jpeg") throw new Error(`${IG}: ${m.name} is ${m.mimeType}; Instagram publishes JPEG images only. Nothing was done.`);
+  return m.source === "url" ? `${kind === "image" ? "a photo" : "a video"} from ${m.url ? new URL(m.url).hostname : ""}` : m.text;
+}
+
+const urls = (refs: (MediaRef | undefined)[]) => refs.filter((r): r is string => typeof r === "string");
+
 async function publishPlan(ctx: ServiceCtx, what: string, caption: string | undefined, imageUrls: string[]) {
   checkCaption(caption);
   const acct = await igAccount(ctx.api, ctx.config);
@@ -54,22 +63,23 @@ function publishAudit(kind: string) {
 export const instagramPhotoPublish = writeTool({
   name: "instagram_photo_publish",
   title: "Publish a photo",
-  description: `Publish one photo with an optional caption. imageUrl must be a public https JPEG URL the user gave you: Meta downloads it; Crossdrive never fetches it. ${publishNote} Media cannot be deleted through Crossdrive.`,
-  input: { imageUrl: mediaUrlArg("Photo (JPEG only, public https URL)"), caption: captionArg },
+  description: `Publish one photo with an optional caption. imageUrl is a public https JPEG URL the user gave you (Meta downloads it; Crossdrive never fetches it) or a JPEG on a connected Google Drive ({"account", "fileId"}; made public at a random link for 24 hours when sent). ${publishNote} Media cannot be deleted through Crossdrive.`,
+  input: { imageUrl: mediaArg("Photo (JPEG only)", ["image"]), caption: captionArg },
   publishes: true,
   async plan(ctx, a) {
-    return publishPlan(ctx, `a photo from ${new URL(a.imageUrl).hostname}`, a.caption, [a.imageUrl]);
+    return publishPlan(ctx, await mediaText(ctx, a.imageUrl, "image"), a.caption, urls([a.imageUrl]));
   },
   async run(ctx, a) {
     const acct = await igAccount(ctx.api, ctx.config);
-    const id = await createContainer(ctx.api, acct.id, { image_url: a.imageUrl, ...(a.caption ? { caption: a.caption } : {}) });
+    const imageUrl = await ctx.media!.publicUrl(a.imageUrl, ["image"]);
+    const id = await createContainer(ctx.api, acct.id, { image_url: imageUrl, ...(a.caption ? { caption: a.caption } : {}) });
     if (!(await waitFinished(ctx.api, [id], { intervalMs: IMAGE_POLL_MS }))) return stillProcessing(acct, id);
     return publishContainer(ctx.api, acct, id);
   },
   audit: publishAudit("a photo"),
 });
 
-const carouselItem = z.object({ type: z.enum(["image", "video"]), url: mediaUrlArg("Carousel item (JPEG image or MP4/MOV video, public https URL)") });
+const carouselItem = z.object({ type: z.enum(["image", "video"]), url: mediaArg("Carousel item (JPEG image or MP4/MOV video)", ["image", "video"]) });
 
 export const instagramCarouselPublish = writeTool({
   name: "instagram_carousel_publish",
@@ -79,12 +89,17 @@ export const instagramCarouselPublish = writeTool({
   publishes: true,
   async plan(ctx, a) {
     const images = a.items.filter((i) => i.type === "image").map((i) => i.url);
-    return publishPlan(ctx, `a carousel of ${a.items.length} items (${images.length} images, ${a.items.length - images.length} videos)`, a.caption, images);
+    const fromDrive: string[] = [];
+    for (const it of a.items) if (typeof it.url !== "string") fromDrive.push(await mediaText(ctx, it.url, it.type));
+    return publishPlan(ctx, `a carousel of ${a.items.length} items (${images.length} images, ${a.items.length - images.length} videos)${fromDrive.length ? `; ${fromDrive.join("; ")}` : ""}`, a.caption, urls(images));
   },
   async run(ctx, a) {
     const acct = await igAccount(ctx.api, ctx.config);
     const children: string[] = [];
-    for (const it of a.items) children.push(await createContainer(ctx.api, acct.id, it.type === "image" ? { image_url: it.url, is_carousel_item: true } : { media_type: "VIDEO", video_url: it.url, is_carousel_item: true }));
+    for (const it of a.items) {
+      const url = await ctx.media!.publicUrl(it.url, [it.type]);
+      children.push(await createContainer(ctx.api, acct.id, it.type === "image" ? { image_url: url, is_carousel_item: true } : { media_type: "VIDEO", video_url: url, is_carousel_item: true }));
+    }
     const hasVideo = a.items.some((i) => i.type === "video");
     if (!(await waitFinished(ctx.api, children, { intervalMs: hasVideo ? VIDEO_POLL_MS : IMAGE_POLL_MS }))) {
       return {
@@ -107,20 +122,24 @@ export const instagramCarouselPublish = writeTool({
 export const instagramReelPublish = writeTool({
   name: "instagram_reel_publish",
   title: "Publish a reel",
-  description: `Publish a reel (video) with an optional caption and cover image. videoUrl (and coverUrl) must be public https URLs the user gave you; Meta downloads them, Crossdrive never fetches them. Processing often takes longer than one call may wait: the result then says "still processing" and gives the container id for instagram_media_publish_finish. ${publishNote}`,
+  description: `Publish a reel (video) with an optional caption and cover image. videoUrl (and coverUrl) are public https URLs the user gave you (Meta downloads them, Crossdrive never fetches them) or files on a connected Google Drive ({"account", "fileId"}; made public at a random link for 24 hours when sent). Processing often takes longer than one call may wait: the result then says "still processing" and gives the container id for instagram_media_publish_finish. ${publishNote}`,
   input: {
-    videoUrl: mediaUrlArg("Reel video (MP4 or MOV, public https URL)"),
+    videoUrl: mediaArg("Reel video (MP4 or MOV)", ["video"]),
     caption: captionArg,
-    coverUrl: mediaUrlArg("Cover image (JPEG, public https URL)").optional(),
+    coverUrl: mediaArg("Cover image (JPEG)", ["image"]).optional(),
     shareToFeed: z.boolean().default(true).describe("Also show the reel in the main feed grid"),
   },
   publishes: true,
   async plan(ctx, a) {
-    return publishPlan(ctx, `a reel from ${new URL(a.videoUrl).hostname}${a.shareToFeed ? "" : " (not shared to the feed)"}`, a.caption, a.coverUrl ? [a.coverUrl] : []);
+    const video = typeof a.videoUrl === "string" ? `a reel from ${new URL(a.videoUrl).hostname}` : `a reel: ${await mediaText(ctx, a.videoUrl, "video")}`;
+    const cover = a.coverUrl && typeof a.coverUrl !== "string" ? `; cover ${await mediaText(ctx, a.coverUrl, "image")}` : "";
+    return publishPlan(ctx, `${video}${a.shareToFeed ? "" : " (not shared to the feed)"}${cover}`, a.caption, urls([a.coverUrl]));
   },
   async run(ctx, a) {
     const acct = await igAccount(ctx.api, ctx.config);
-    const id = await createContainer(ctx.api, acct.id, { media_type: "REELS", video_url: a.videoUrl, share_to_feed: a.shareToFeed, ...(a.caption ? { caption: a.caption } : {}), ...(a.coverUrl ? { cover_url: a.coverUrl } : {}) });
+    const videoUrl = await ctx.media!.publicUrl(a.videoUrl, ["video"]);
+    const coverUrl = a.coverUrl ? await ctx.media!.publicUrl(a.coverUrl, ["image"]) : undefined;
+    const id = await createContainer(ctx.api, acct.id, { media_type: "REELS", video_url: videoUrl, share_to_feed: a.shareToFeed, ...(a.caption ? { caption: a.caption } : {}), ...(coverUrl ? { cover_url: coverUrl } : {}) });
     if (!(await waitFinished(ctx.api, [id], { intervalMs: VIDEO_POLL_MS }))) return stillProcessing(acct, id);
     return publishContainer(ctx.api, acct, id);
   },

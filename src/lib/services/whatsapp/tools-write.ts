@@ -7,7 +7,7 @@
  * the template name and the message id: never message text, captions, links or parameter values.
  */
 import { z } from "zod";
-import { mediaUrlArg } from "../args";
+import { mediaArg, mediaUrlArg } from "../args";
 import { writeTool } from "../types";
 import { checkSender, e164Arg, graph, maskNumber, MAX_CAPTION, MAX_TEXT, messageIdArg, PRICING_URL, senderName, sentResult, type SendResult } from "./api";
 import { inboxEnabled, windowFor } from "./inbox";
@@ -61,25 +61,27 @@ export const whatsappMediaSend = writeTool({
   name: "whatsapp_media_send",
   title: "Send an image or document by link",
   description:
-    "Send an image (JPEG, PNG, static WebP; up to 5 MB) or a document (PDF, Word, Excel, PowerPoint, text; up to 100 MB) by an https link the user gave you, with an optional caption, to a customer inside the 24-hour customer service window (same rule as whatsapp_text_send). WhatsApp downloads the file itself (and caches it for about 10 minutes); Crossdrive never fetches it.",
+    "Send an image (JPEG, PNG, static WebP; up to 5 MB) or a document (PDF, Word, Excel, PowerPoint, text; up to 100 MB) by an https link the user gave you (or a JPEG, PNG, WebP or PDF on a connected Google Drive as {account, fileId}, made public at a random link for 24 hours when sent), with an optional caption, to a customer inside the 24-hour customer service window (same rule as whatsapp_text_send). WhatsApp downloads the file itself (and caches it for about 10 minutes); Crossdrive never fetches it.",
   input: {
     to: e164Arg,
     kind: z.enum(["image", "document"]),
-    mediaUrl: mediaUrlArg("Image or document URL"),
+    mediaUrl: mediaArg("Image or document (from Drive: JPEG, PNG, WebP or PDF)", ["image", "pdf"]),
     caption: z.string().max(MAX_CAPTION).optional().describe(`Caption, at most ${MAX_CAPTION} characters`),
     filename: z.string().trim().min(1).max(240).regex(/^[^/\\\0]+$/).optional().describe("Documents: the file name the customer sees, with its extension"),
     replyTo,
   },
   publishes: true,
-  async plan({ api, config, label }, a) {
+  async plan({ api, config, label, media }, a) {
     if (a.filename && a.kind !== "document") throw new Error("filename applies to documents only. Nothing was sent.");
+    const what = typeof a.mediaUrl === "string" ? `the ${a.kind} at ${new URL(a.mediaUrl).hostname}` : `the ${(await media!.describe(a.mediaUrl, [a.kind === "image" ? "image" : "pdf"])).text}`;
     if (!(await inboxEnabled(label))) await assertWindow(label, a.to);
     const p = await checkSender(api, config.phoneNumberId ?? "");
     const closes = await assertWindow(label, a.to);
-    return { summary: `Send the ${a.kind} at ${new URL(a.mediaUrl).hostname} from ${senderName(p)} to ${maskNumber(a.to)}${a.caption ? ` with a caption (${a.caption.length} characters)` : ""}. The window is open until ${closes}.`, details: { pricing: SERVICE_PRICE_NOTE } };
+    return { summary: `Send ${what} from ${senderName(p)} to ${maskNumber(a.to)}${a.caption ? ` with a caption (${a.caption.length} characters)` : ""}. The window is open until ${closes}.`, details: { pricing: SERVICE_PRICE_NOTE } };
   },
-  async run({ api, config }, a) {
-    const media = { link: a.mediaUrl, ...(a.caption ? { caption: a.caption } : {}), ...(a.kind === "document" && a.filename ? { filename: a.filename } : {}) };
+  async run({ api, config, media: kit }, a) {
+    const link = await kit!.publicUrl(a.mediaUrl, [a.kind === "image" ? "image" : "pdf"]);
+    const media = { link, ...(a.caption ? { caption: a.caption } : {}), ...(a.kind === "document" && a.filename ? { filename: a.filename } : {}) };
     const r = await graph<SendResult>(api, "sending the media message", `${config.phoneNumberId}/messages`, {
       json: { messaging_product: "whatsapp", recipient_type: "individual", to: a.to, type: a.kind, [a.kind]: media, ...(a.replyTo ? { context: { message_id: a.replyTo } } : {}) },
     });

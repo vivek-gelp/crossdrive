@@ -4,6 +4,7 @@ import { env } from "@/lib/config";
 import { csrfToken } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 import { serviceById } from "@/lib/services/index";
+import { cleanupStagedMedia } from "@/lib/services/media";
 import { pendingForAdmin } from "@/lib/services/outbox";
 import { schedulerHealth, type SchedulerHealth } from "@/lib/services/schedule";
 import { parseGroupBy } from "@/lib/connect-dashboard";
@@ -24,6 +25,8 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
   let rows: OutboxRow[] = [];
   let loadError: string | undefined;
   let scheduler: SchedulerHealth | undefined;
+  // Staged media past its TTL goes when the owner looks, too (best effort, never blocks the page).
+  await cleanupStagedMedia().catch(() => undefined);
   try {
     rows = (await pendingForAdmin()).map((view) => {
       const def = serviceById(view.service);
