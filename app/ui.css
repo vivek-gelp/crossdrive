@@ -1534,6 +1534,7 @@ details.danger[open] {
 .chip-svc.is-soon {
   border-style: dashed;
   color: var(--text-muted);
+}
 
 /* ---------- /stats ---------- */
 .page-stats {
