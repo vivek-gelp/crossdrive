@@ -1,0 +1,236 @@
+/**
+ * The service kit's declarations. A service (GitHub, Slack, ...) is one `ServiceDef`: what it is, how it is
+ * connected, which hosts it may talk to, how to check a credential, and its tools. Every safety rule (label and
+ * provider checks, the account's level read fresh, dryRun, audit, untrusted-content wrapping, truncation, the
+ * guarded fetch) is applied by the registrar (registrar.ts), never by the service module.
+ *
+ * Service modules import only this file and http.ts, so the registry (index.ts) can be imported from anywhere
+ * without an import cycle.
+ */
+import type { z } from "zod";
+import type { ServiceApi } from "./http";
+
+export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Money" | "Data";
+export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Code", "Money", "Data"];
+
+export type ToolLevel = "read" | "write";
+
+/** What a stored account holds for a service, as handed to `verify`, `headers` and the tools. */
+export interface ServiceCreds {
+  /** Secret fields (tokens, API keys). Never logged, audited, echoed or put in an error. */
+  secrets: Record<string, string>;
+  /** Non-secret fields (site URL, e-mail) and values an oauth service stored at connect time (tenant id). */
+  config: Record<string, string>;
+  /** OAuth services: a current access token (the kit refreshes it). */
+  accessToken?: string;
+}
+
+/** One field of a token service's connect form. */
+export interface TokenField {
+  /** Form field name and key in secrets/config: lower camelCase, never "label", "csrf" or "reconnect". */
+  name: string;
+  label: string;
+  /** Secret fields are stored with the account's encrypted secrets and rendered as password inputs. */
+  secret: boolean;
+  placeholder?: string;
+  /** Whole-value check, applied after trimming. */
+  pattern?: RegExp;
+  /** Plain words shown when the value does not match `pattern`. */
+  patternHint?: string;
+  /** One line under the field. */
+  help?: string;
+  optional?: boolean;
+  /** Input type for non-secret fields (default text). */
+  inputType?: "text" | "email" | "url";
+}
+
+/** Plain-words guidance shown on /connect and in docs. */
+export interface ConnectGuide {
+  /** Where the admin creates the token or registers the app. */
+  createUrl: string;
+  /** Short numbered steps. */
+  steps: string[];
+  /** Minimal permissions for the read level. */
+  readPermissions: string[];
+  /** What to add for the write level. */
+  writePermissions: string[];
+}
+
+/** The admin pastes credentials on /connect. No server environment variables: always ready to connect. */
+export interface TokenAuth extends ConnectGuide {
+  kind: "token";
+  fields: TokenField[];
+  /** Request headers that authenticate a call (e.g. `{ Authorization: "Bearer ..." }`). */
+  headers(creds: ServiceCreds): Record<string, string>;
+}
+
+/** OAuth 2.0 authorisation code flow with a registered app (Xero, QuickBooks, ...). */
+export interface OAuthAuth extends ConnectGuide {
+  kind: "oauth";
+  authorizeUrl: string;
+  tokenUrl: string;
+  /** RFC 7009-style revoke endpoint taking the refresh token, when the service has one. */
+  revokeUrl?: string;
+  /** Body of the revoke call: "form" (default, `token` and `token_type_hint`) or "json" (`{"token": ...}`, Intuit). */
+  revokeBody?: "form" | "json";
+  scopes: string[];
+  /** Default " ". */
+  scopeSeparator?: string;
+  /** Send an S256 code challenge (and the verifier at exchange). */
+  pkce: boolean;
+  /** How the client authenticates at the token endpoint. */
+  clientAuth: "basic" | "body";
+  /** Unprefixed keys of the app's client id and secret, read as CROSSDRIVE_<key> (legacy VAULT_<key> too). */
+  env: { clientId: string; clientSecret: string };
+  /** Extra authorise query parameters (e.g. `{ prompt: "consent" }`). */
+  authorizeParams?: Record<string, string>;
+  /** Default: `Authorization: Bearer <accessToken>`. */
+  headers?(creds: ServiceCreds): Record<string, string>;
+  /**
+   * After the code exchange: values to keep in the account's config (a tenant or realm id from the callback query or
+   * a connections call). Runs with an api that may only read.
+   */
+  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string } }): Promise<Record<string, string>>;
+}
+
+export type ServiceAuth = TokenAuth | OAuthAuth;
+
+/**
+ * An endpoint that READS over POST (Notion search and database query, HubSpot CRM search, a GraphQL endpoint for
+ * queries). The read-only client (read tools, plan(), verify) refuses every POST except to an allowed API host AND a
+ * path listed here. List ONLY endpoints that never change data: a listed path is callable by every read tool, on
+ * read-level accounts and in dry runs.
+ */
+export interface ReadOnlyPost {
+  /**
+   * Matched against the full URL pathname (including any base path, e.g. "/v1/search" when apiBase is
+   * "https://api.notion.com/v1"). A string must equal the pathname exactly (no prefix matching); a RegExp is tested
+   * against it, so anchor it (`/^\/v1\/databases\/[0-9a-f-]+\/query$/`) and give it no g or y flag.
+   */
+  path: string | RegExp;
+  /**
+   * A GraphQL endpoint: the body must be one JSON object whose `query` holds only query operations (named or the
+   * `{ ... }` shorthand) and fragments. Any mutation, subscription or unparseable document is refused. Needs a
+   * string path.
+   */
+  graphql?: boolean;
+}
+
+/** What `verify` reports: shown on /connect and in status. */
+export interface ServiceIdentity {
+  /** Login, e-mail or bot name the credential acts as. */
+  identity: string;
+  /** Workspace, organisation or site, when there is one. */
+  detail?: string;
+  /** Scopes or permissions the service reported for the credential, when it does. */
+  scopes?: string[];
+}
+
+/** What a write tool would do, for dryRun and the audit summary. */
+export type Plan = string | { summary: string; details?: Record<string, unknown> };
+
+/** Fields a write tool adds to its audit entry. Ids, titles and targets only: never bodies, content or credentials. */
+export interface AuditFields {
+  /** What was acted on: `owner/repo#12`, `owner/repo@branch:path`, a page id. */
+  target: string;
+  /** One line; defaults to the plan's summary. Capped at 300 characters. */
+  summary?: string;
+}
+
+/** Handed to every tool. */
+export interface ServiceCtx {
+  label: string;
+  /** Non-secret settings and the identity recorded at connect time. */
+  config: Record<string, string>;
+  identity?: string;
+  /**
+   * Guarded client for the service's API hosts. In read tools and in plan() it refuses every method but GET and HEAD,
+   * and POSTs to the service's declared `readOnlyPosts`.
+   */
+  api: ServiceApi;
+}
+
+type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
+
+interface ToolBase<S extends z.ZodRawShape> {
+  /** Must start with `<service id>_` and be unique across the server. */
+  name: string;
+  title: string;
+  description: string;
+  /** Tool-specific arguments. The kit adds `account` (and `dryRun` on write tools); do not declare them. */
+  input: S;
+  /** Advice shown when a result is cut at ~60,000 characters. */
+  pagingHint?: string;
+  idempotent?: boolean;
+}
+
+export interface ReadToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unknown> extends ToolBase<S> {
+  level: "read";
+  run(ctx: ServiceCtx, args: Args<S>): Promise<R>;
+}
+
+export interface WriteToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unknown> extends ToolBase<S> {
+  level: "write";
+  /** Honest annotation: true when the change overwrites or removes something (closing an issue is reversible: false). */
+  destructive?: boolean;
+  /**
+   * Only for a provider-side archive or trash that can be undone: allows HTTP DELETE for this tool. `restore` names
+   * the provider's restore path in words (e.g. "Notion: Trash, Restore page"). Nothing may delete permanently.
+   */
+  deletes?: { semantic: "archive" | "trash"; restore: string };
+  /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun and before every run. */
+  plan(ctx: ServiceCtx, args: Args<S>): Promise<Plan>;
+  run(ctx: ServiceCtx, args: Args<S>): Promise<R>;
+  audit(args: Args<S>, result: R): AuditFields;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyToolDef = ReadToolDef<any, any> | WriteToolDef<any, any>;
+
+export function readTool<S extends z.ZodRawShape, R>(d: Omit<ReadToolDef<S, R>, "level">): ReadToolDef<S, R> {
+  return { ...d, level: "read" };
+}
+
+export function writeTool<S extends z.ZodRawShape, R>(d: Omit<WriteToolDef<S, R>, "level">): WriteToolDef<S, R> {
+  return { ...d, level: "write" };
+}
+
+export interface ServiceDef<Id extends string = string> {
+  /** Also the Account.provider value and the tool-name prefix: lower-case letters and digits. */
+  id: Id;
+  name: string;
+  category: ServiceCategory;
+  /** One line: what connecting it gives the AI client. */
+  blurb: string;
+  beta: boolean;
+  auth: ServiceAuth;
+  /** Base URL relative API paths resolve against (https). */
+  apiBase: string | ((config: Record<string, string>) => string);
+  /** Every host the guarded fetch may reach (https only). */
+  apiHosts: readonly string[] | ((config: Record<string, string>) => string[]);
+  /** Endpoints that read over POST, permitted in the read-only client; see ReadOnlyPost. Omit when every read is a GET. */
+  readOnlyPosts?: readonly ReadOnlyPost[];
+  /** Sent on every request (API version, Accept). The kit adds a generic User-Agent. */
+  defaultHeaders?: Record<string, string>;
+  /**
+   * True for a throttling answer that will not clear within one request (a daily limit). The kit then returns it at
+   * once instead of retrying. Retry-After over 20 s is treated the same way for every service.
+   */
+  longRateLimit?(res: Response): boolean;
+  /** A cheap whoami call proving the credential works. Read-only api. */
+  verify(api: ServiceApi, creds: ServiceCreds): Promise<ServiceIdentity>;
+  /** Token services with a revoke endpoint: revoke the credential at disconnect. Resolves true when confirmed. */
+  revoke?(api: ServiceApi, creds: ServiceCreds): Promise<boolean>;
+  /** Plain words per level for /connect. */
+  levels: { read: string; write: string };
+  /** One or two sentences for the MCP instructions when an account of the service is connected. */
+  instructions: string;
+  /** Docs file under docs/, e.g. "services/github.md". */
+  docs: string;
+  tools: AnyToolDef[];
+}
+
+/** Keeps the id's literal type, so `ServiceProviderId` (index.ts) follows the registry. */
+export function defineService<const Id extends string>(d: ServiceDef<Id>): ServiceDef<Id> {
+  return d;
+}

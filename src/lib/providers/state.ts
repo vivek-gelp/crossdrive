@@ -15,7 +15,8 @@ const USE = "provider-state";
 const TTL_SECONDS = 600;
 
 export interface ProviderState {
-  provider: "microsoft" | "dropbox" | "supabase";
+  /** "microsoft", "dropbox", "supabase", or the id of an oauth-kind service of the service kit. */
+  provider: string;
   label: string;
   /** Admin email that started the flow; the callback must see the same admin session. */
   admin: string;

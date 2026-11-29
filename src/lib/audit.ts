@@ -62,6 +62,10 @@ export interface AuditEntry {
   region?: string;
   /** supabase_execute_sql / supabase_apply_migration: a fingerprint of the statement, never its text. */
   sql?: { sha256: string; length: number; statements: number; keywords: string[] };
+  /** Service kit (src/lib/services): the service id, what was acted on (`owner/repo#12`, a branch, a page id) and a one-line summary. Never bodies, content or credentials. */
+  service?: string;
+  target?: string;
+  summary?: string;
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;

@@ -6,8 +6,11 @@ import {
   groupAccounts,
   LABEL_PATTERN,
   LABEL_RULE,
+  isCoreId,
   mailWord,
-  SERVICES,
+  serviceDef,
+  servicesByCategory,
+  serviceState,
   type ServiceDef,
   type ServiceId,
   type ServiceSetup,
@@ -127,6 +130,11 @@ const LEVEL_CHOICES: Choice[] = [
   { value: "manage", text: "Manage projects", widens: true },
 ];
 
+const KIT_CHOICES: Choice[] = [
+  { value: "read", text: "Read only" },
+  { value: "write", text: "Read and write", widens: true },
+];
+
 const LEVEL_HINT: Record<string, string> = {
   read: "Listings, read-only SQL, logs and advisors.",
   write: "Also runs SQL that changes data. SQL can still drop tables and delete rows.",
@@ -151,7 +159,7 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
 }
 
 function reconnectHref(a: AccountStatus): string {
-  const path = a.provider === "google" ? "/connect/start" : `/connect/${a.provider}/start`;
+  const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : `/connect/service/${a.provider}/start`;
   return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
 }
 
@@ -160,9 +168,17 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
   const access = accessWord(a);
   const mail = mailWord(a);
   const supabase = a.provider === "supabase";
+  const kit = !isCoreId(a.provider);
+  const svc = kit ? serviceDef(a.provider) : undefined;
   const mailSwitch = a.provider === "google" || (a.provider === "microsoft" && a.mailGranted);
   const needsMailGrant = (a.provider === "google" || a.provider === "microsoft") && !a.mailGranted;
-  const who = supabase ? (a.organization ? `${a.organization.name} (${a.organization.slug})` : "Organisation unknown") : a.email;
+  const who = supabase
+    ? a.organization
+      ? `${a.organization.name} (${a.organization.slug})`
+      : "Organisation unknown"
+    : kit
+      ? `${a.identity ?? a.email}${a.detail ? ` (${a.detail})` : ""}`
+      : a.email;
   return (
     <article className="card acct" id={`account-${a.label}`} aria-labelledby={`acct-h-${a.label}`}>
       <header className="acct-head">
@@ -190,6 +206,23 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
       <div className="settings">
         {supabase ? (
           <Switch csrf={csrf} action="mode" label={a.label} legend="Level" current={a.mode} choices={LEVEL_CHOICES} hint={`${LEVEL_HINT[a.mode] ?? ""} No level can delete a project, branch, organisation or backup.`} />
+        ) : kit && svc?.readOnly ? (
+          <div className="setting">
+            <p className="setting-legend">Level: read only</p>
+            <p className="setting-hint">
+              {svc.levels?.read ?? ""} Crossdrive has no write tools for {svc.name}, so nothing there can be changed.
+            </p>
+          </div>
+        ) : kit ? (
+          <Switch
+            csrf={csrf}
+            action="mode"
+            label={a.label}
+            legend="Level"
+            current={a.mode === "write" ? "write" : "read"}
+            choices={KIT_CHOICES}
+            hint={`${(a.mode === "write" ? svc?.levels?.write : svc?.levels?.read) ?? ""} Nothing is ever deleted.`}
+          />
         ) : (
           <Switch
             csrf={csrf}
@@ -220,10 +253,23 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
         )}
       </div>
       <div className="acct-actions">
-        <a className="btn" href={reconnectHref(a)}>
-          {needsMailGrant ? "Grant mail access" : "Reconnect"}
-        </a>
-        <Disconnect csrf={csrf} a={a} what={supabase ? "Projects are not touched." : "Files and mail are not touched."} />
+        {svc?.kind === "token" ? (
+          <details className="danger reconnect">
+            <summary className="btn">Replace token…</summary>
+            <div className="reconnect-body">
+              <TokenForm s={svc} csrf={csrf} reconnectLabel={a.label} />
+            </div>
+          </details>
+        ) : (
+          <a className="btn" href={reconnectHref(a)}>
+            {needsMailGrant ? "Grant mail access" : "Reconnect"}
+          </a>
+        )}
+        <Disconnect
+          csrf={csrf}
+          a={a}
+          what={supabase ? "Projects are not touched." : kit ? `Nothing in ${svc?.name ?? a.provider} is touched. If ${svc?.name ?? "the service"} has no revoke call, also delete the token there.` : "Files and mail are not touched."}
+        />
       </div>
     </article>
   );
@@ -256,11 +302,160 @@ function LabelField({ id, defaultValue, placeholder, list, autoFocus }: { id: st
   );
 }
 
+/** Connect form of a token service: pasted credentials, POSTed with the CSRF token; secrets are password inputs. */
+function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: string; reconnectLabel?: string; primary?: boolean }) {
+  const t = s.token!;
+  const fid = `${reconnectLabel ? `re-${reconnectLabel}` : "connect"}-${s.id}`;
+  return (
+    <form method="post" action={s.startPath} className="connect-form" autoComplete="off">
+      <input type="hidden" name="csrf" value={csrf} />
+      {reconnectLabel ? (
+        <>
+          <input type="hidden" name="label" value={reconnectLabel} />
+          <input type="hidden" name="reconnect" value="1" />
+        </>
+      ) : (
+        <LabelField id={`${fid}-label`} placeholder={s.id === "github" ? "code" : s.id.slice(0, 12)} />
+      )}
+      {t.fields.map((f) => (
+        <label key={f.name} className="field" htmlFor={`${fid}-${f.name}`}>
+          <span>
+            {f.label}
+            {f.optional && <span className="optional"> (optional)</span>}
+          </span>
+          <input
+            id={`${fid}-${f.name}`}
+            name={f.name}
+            type={f.secret ? "password" : (f.inputType ?? "text")}
+            required={!f.optional}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder={f.placeholder}
+            maxLength={4096}
+          />
+          {f.help && <small>{f.help}</small>}
+        </label>
+      ))}
+      <details className="howto">
+        <summary>Where do I get this?</summary>
+        <ol className="howto-steps">
+          {t.steps.map((st) => (
+            <li key={st}>{st}</li>
+          ))}
+        </ol>
+        <p>
+          <a href={t.createUrl} rel="noopener noreferrer" target="_blank">
+            Create it on {s.name}
+          </a>{" "}
+          · <a href={s.guide} rel="noopener">Setup guide</a>
+        </p>
+        <div className="perm-cols">
+          <div>
+            <p className="perm-h">For read only, grant</p>
+            <ul>
+              {t.readPermissions.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="perm-h">To allow writes, also grant</p>
+            <ul>
+              {t.writePermissions.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </details>
+      <div className="connect-submit">
+        <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
+          {reconnectLabel ? `Replace token for ${reconnectLabel}` : `Connect ${s.name}`}
+        </button>
+        <p className="service-note">Stored encrypted on this server only and never shown again. {reconnectLabel ? "The level stays as it is." : s.startsAs}</p>
+      </div>
+    </form>
+  );
+}
+
+function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; primary: boolean; prefill: { label?: string; email?: string }; suggestions: string[] }) {
+  const fid = `connect-${s.id}`;
+  const short = s.id === "google" ? "Google" : s.id === "microsoft" ? "Microsoft" : s.id === "dropbox" ? "Dropbox" : s.id === "supabase" ? "Supabase" : s.name;
+  return (
+    <form method="get" action={s.startPath} className="connect-form">
+      <LabelField
+        id={`${fid}-label`}
+        defaultValue={s.id === "google" ? prefill.label : undefined}
+        placeholder={s.id === "supabase" ? "db-main" : s.id === "google" ? (suggestions[0] ?? "work") : s.id === "dropbox" ? "files" : s.id === "microsoft" ? "office" : s.id.slice(0, 12)}
+        list={s.id === "google" && suggestions.length > 0 ? "label-suggestions" : undefined}
+      />
+      {s.extra === "email" && (
+        <label className="field" htmlFor={`${fid}-email`}>
+          <span>
+            E-mail <span className="optional">(optional)</span>
+          </span>
+          <input id={`${fid}-email`} name="email" type="email" maxLength={254} placeholder="alex@example.com" defaultValue={s.id === "google" ? prefill.email : undefined} />
+          <small>Pre-selects this account on the sign-in screen.</small>
+        </label>
+      )}
+      {s.extra === "org" && (
+        <label className="field" htmlFor={`${fid}-org`}>
+          <span>
+            Organisation slug <span className="optional">(optional)</span>
+          </span>
+          <input id={`${fid}-org`} name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <small>Binds the label to this organisation. Needed when you can see more than one.</small>
+        </label>
+      )}
+      <div className="connect-submit">
+        <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
+          Connect {short}
+        </button>
+        <p className="service-note">{s.startsAs}</p>
+      </div>
+    </form>
+  );
+}
+
+function NeedsSetup({ s, setup }: { s: ServiceDef; setup: ServiceSetup }) {
+  return (
+    <div className="needs-setup">
+      {setup.problem ? (
+        <p>{setup.problem}</p>
+      ) : (
+        <p>
+          This server is missing{" "}
+          {setup.missing.map((m, i) => (
+            <span key={m}>
+              {i > 0 && (i === setup.missing.length - 1 ? " and " : ", ")}
+              <code>{m}</code>
+            </span>
+          ))}
+          . Set {setup.missing.length === 1 ? "it" : "them"} in the hosting settings and redeploy.
+        </p>
+      )}
+      <p>
+        <a href={s.guide} rel="noopener">
+          Setup guide for {s.name}
+        </a>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * One service in the catalogue: name, blurb, Beta badge, state, and its connect form behind <details> (no JavaScript).
+ * `open` keeps the form expanded (the first Google connection, a prefilled label).
+ */
 function ServiceCard({
   s,
   setup,
   count,
   primary,
+  open,
+  csrf,
   prefill,
   suggestions,
 }: {
@@ -268,76 +463,45 @@ function ServiceCard({
   setup: ServiceSetup;
   count: number;
   primary: boolean;
+  open: boolean;
+  csrf: string;
   prefill: { label?: string; email?: string };
   suggestions: string[];
 }) {
-  const fid = `connect-${s.id}`;
+  const state = serviceState(setup, count);
   return (
-    <article className={`card service${setup.ready ? "" : " service-off"}${primary ? " service-primary" : ""}`} id={`service-${s.id}`} aria-labelledby={`${fid}-h`}>
+    <article className={`card service${setup.ready ? "" : " service-off"}${primary ? " service-primary" : ""}`} id={`service-${s.id}`} aria-labelledby={`connect-${s.id}-h`}>
       <header className="service-head">
-        <h3 id={`${fid}-h`}>{s.name}</h3>
+        <h4 id={`connect-${s.id}-h`}>{s.name}</h4>
         {s.beta && <span className="badge">Beta</span>}
-        <span className="service-count">{count === 0 ? "none connected" : `${count} connected`}</span>
+        <span className="service-count">
+          <Status word={state.word} tone={state.tone} />
+        </span>
       </header>
       <p className="service-gives">{s.gives}</p>
-      {setup.ready ? (
-        <form method="get" action={s.startPath} className="connect-form">
-          <LabelField
-            id={`${fid}-label`}
-            defaultValue={s.id === "google" ? prefill.label : undefined}
-            placeholder={s.id === "supabase" ? "db-main" : s.id === "google" ? (suggestions[0] ?? "work") : s.id === "dropbox" ? "files" : "office"}
-            list={s.id === "google" && suggestions.length > 0 ? "label-suggestions" : undefined}
-          />
-          {s.extra === "email" ? (
-            <label className="field" htmlFor={`${fid}-email`}>
-              <span>
-                E-mail <span className="optional">(optional)</span>
-              </span>
-              <input id={`${fid}-email`} name="email" type="email" maxLength={254} placeholder="alex@example.com" defaultValue={s.id === "google" ? prefill.email : undefined} />
-              <small>Pre-selects this account on the sign-in screen.</small>
-            </label>
-          ) : (
-            <label className="field" htmlFor={`${fid}-org`}>
-              <span>
-                Organisation slug <span className="optional">(optional)</span>
-              </span>
-              <input id={`${fid}-org`} name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-              <small>Binds the label to this organisation. Needed when you can see more than one.</small>
-            </label>
-          )}
-          <div className="connect-submit">
-            <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
-              Connect {s.id === "google" ? "Google" : s.id === "microsoft" ? "Microsoft" : s.id === "dropbox" ? "Dropbox" : "Supabase"}
-            </button>
-            <p className="service-note">{s.startsAs}</p>
-          </div>
-        </form>
-      ) : (
-        <div className="needs-setup">
-          <p>
-            <Status word="Needs setup" tone="neutral" />
-          </p>
-          {setup.problem ? (
-            <p>{setup.problem}</p>
-          ) : (
-            <p>
-              This server is missing{" "}
-              {setup.missing.map((m, i) => (
-                <span key={m}>
-                  {i > 0 && (i === setup.missing.length - 1 ? " and " : ", ")}
-                  <code>{m}</code>
-                </span>
-              ))}
-              . Set {setup.missing.length === 1 ? "it" : "them"} in the hosting settings and redeploy.
-            </p>
-          )}
-          <p>
-            <a href={s.guide} rel="noopener">
-              Setup guide for {s.name}
-            </a>
-          </p>
-        </div>
+      {!setup.ready && setup.missing.length > 0 && (
+        <p className="service-missing">
+          Missing:{" "}
+          {setup.missing.map((m, i) => (
+            <span key={m}>
+              {i > 0 && " "}
+              <code>{m}</code>
+            </span>
+          ))}
+        </p>
       )}
+      <details className="service-connect" open={open || undefined}>
+        <summary className="btn btn-quiet">{setup.ready ? (count > 0 ? "Connect another…" : "Connect…") : "How to set up…"}</summary>
+        <div className="service-body">
+          {!setup.ready ? (
+            <NeedsSetup s={s} setup={setup} />
+          ) : s.kind === "token" ? (
+            <TokenForm s={s} csrf={csrf} primary={primary} />
+          ) : (
+            <RedirectForm s={s} primary={primary} prefill={prefill} suggestions={suggestions} />
+          )}
+        </div>
+      </details>
     </article>
   );
 }
@@ -410,13 +574,15 @@ function Overview({ p }: { p: AdminViewProps }) {
         <div className="tile tile-count">
           <p className="tile-label">Connected accounts</p>
           <p className="tile-value">{sum.total}</p>
-          <ul className="tile-list">
-            {sum.byService.map((b) => (
-              <li key={b.id}>
-                <span>{b.name}</span> <b>{b.count}</b>
-              </li>
-            ))}
-          </ul>
+          {sum.byService.length > 0 && (
+            <ul className="tile-list">
+              {sum.byService.map((b) => (
+                <li key={b.id}>
+                  <span>{b.name}</span> <b>{b.count}</b>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="tile">
           <p className="tile-label">Health</p>
@@ -572,19 +738,28 @@ export function AdminView(p: AdminViewProps) {
             ))}
           </p>
         )}
-        <div className="services">
-          {SERVICES.map((s) => (
-            <ServiceCard
-              key={s.id}
-              s={s}
-              setup={p.setups[s.id]}
-              count={count(s.id)}
-              primary={s.id === "google"}
-              prefill={{ label: formLabel, email: formEmail }}
-              suggestions={suggestions}
-            />
-          ))}
-        </div>
+        {servicesByCategory().map((g) => (
+          <section key={g.category} className="svc-cat" aria-labelledby={`cat-${g.category.replace(/\W+/g, "-")}`}>
+            <h3 id={`cat-${g.category.replace(/\W+/g, "-")}`} className="svc-cat-h">
+              {g.category}
+            </h3>
+            <div className="services">
+              {g.services.map((s) => (
+                <ServiceCard
+                  key={s.id}
+                  s={s}
+                  setup={p.setups[s.id] ?? { ready: false, missing: [] }}
+                  count={count(s.id)}
+                  primary={s.id === "google" && none}
+                  open={s.id === "google" && (none || formLabel !== undefined || formEmail !== undefined)}
+                  csrf={csrf}
+                  prefill={{ label: formLabel, email: formEmail }}
+                  suggestions={suggestions}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
       </section>
 
       <section className="stack" id="accounts" aria-labelledby="accounts-h">
@@ -598,16 +773,19 @@ export function AdminView(p: AdminViewProps) {
           <p className="empty">None yet. Connect one above.</p>
         ) : (
           groups.map((g) => (
-            <section key={g.service.id} className="acct-group" aria-labelledby={`group-${g.service.id}`}>
-              <h3 id={`group-${g.service.id}`}>
-                {g.service.name} <span className="group-count">{g.accounts.length}</span>
-              </h3>
+            <details key={g.service.id} className="acct-group" open={g.open || undefined}>
+              <summary>
+                <h3 id={`group-${g.service.id}`}>
+                  {g.service.name} <span className="group-count">{g.accounts.length}</span>
+                  {g.attention && <Status word="Needs attention" tone="warn" />}
+                </h3>
+              </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
                   <AccountCard key={a.label} a={a} csrf={csrf} />
                 ))}
               </div>
-            </section>
+            </details>
           ))
         )}
       </section>

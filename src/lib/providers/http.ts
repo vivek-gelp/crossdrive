@@ -11,6 +11,15 @@ export const MAX_RETRIES = 4;
 export const MAX_RETRY_AFTER_MS = 30_000;
 export const DEFAULT_BACKOFF_MS = [1000, 2000, 4000, 8000];
 
+/** The wait a Retry-After header asks for, uncapped; undefined without a usable header. */
+export function requestedWaitMs(res: Response): number | undefined {
+  const h = res.headers.get("retry-after")?.trim();
+  if (!h) return undefined;
+  if (/^\d+(\.\d+)?$/.test(h)) return Number(h) * 1000;
+  const at = Date.parse(h);
+  return Number.isNaN(at) ? undefined : Math.max(at - Date.now(), 0);
+}
+
 export function retryAfterMs(res: Response, attempt: number): number {
   const h = res.headers.get("retry-after");
   if (h && /^\d+(\.\d+)?$/.test(h.trim())) return Math.min(Number(h) * 1000, MAX_RETRY_AFTER_MS);
@@ -26,12 +35,24 @@ export function retryAfterMs(res: Response, attempt: number): number {
  * unavailability; the request was not applied). Other statuses are returned
  * to the caller untouched. `init` must be replayable (no one-shot streams).
  */
-export async function fetchWithRetry(url: string, init: RequestInit = {}, retries = MAX_RETRIES): Promise<Response> {
+export interface RetryPolicy {
+  /** Statuses that are retried. Default 429, 503, 504. */
+  statuses?: readonly number[];
+  /** When Retry-After asks for longer than this, the response is returned at once instead of waiting. */
+  maxRequestedWaitMs?: number;
+  /** True for a throttling answer that will not clear soon (a daily limit): returned at once, not retried. */
+  giveUp?: (res: Response) => boolean;
+}
+
+export async function fetchWithRetry(url: string, init: RequestInit = {}, retries = MAX_RETRIES, policy: RetryPolicy = {}): Promise<Response> {
   const f = currentProviderFetch();
+  const statuses = policy.statuses ?? [429, 503, 504];
   for (let attempt = 0; ; attempt++) {
     const res = await f(url, init);
-    const retryable = res.status === 429 || res.status === 503 || res.status === 504;
-    if (!retryable || attempt >= retries) return res;
+    if (!statuses.includes(res.status) || attempt >= retries) return res;
+    if (policy.giveUp?.(res)) return res;
+    const asked = requestedWaitMs(res);
+    if (policy.maxRequestedWaitMs !== undefined && asked !== undefined && asked > policy.maxRequestedWaitMs) return res;
     await res.arrayBuffer().catch(() => undefined);
     await providerSleep(retryAfterMs(res, attempt));
   }

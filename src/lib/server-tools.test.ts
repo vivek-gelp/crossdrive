@@ -1,0 +1,69 @@
+/**
+ * Whole-server sanity: the tool list an MCP client sees with every service registered, per connected services and
+ * per token scope, and the reach of the visit-counter middleware.
+ */
+import type { McpServer } from "@modelcontextprotocol/server";
+import { describe, expect, it } from "vitest";
+import { config as middlewareConfig } from "../../middleware";
+import { connectedServiceIds } from "./services/connect";
+import { SERVICES } from "./services/index";
+import { registerServiceTools } from "./services/registrar";
+import type { ServiceDef } from "./services/types";
+import type { Account } from "./store";
+import { registerAllTools, registerReadTools } from "./tools";
+
+function names(register: (s: McpServer) => void): string[] {
+  const out: string[] = [];
+  register({ registerTool: (name: string) => void out.push(name) } as unknown as McpServer);
+  return out;
+}
+
+const defs = SERVICES as readonly ServiceDef[];
+const acct = (label: string, provider: string): Account =>
+  ({ label, email: "", refresh_token: "x", connectedAt: "2026-11-29T00:00:00Z", scopes: [], provider, mode: "read", mail: "off" }) as Account;
+
+describe("tool list with every service registered", () => {
+  it("has unique names and the expected total", () => {
+    const core = names(registerAllTools);
+    const services = names((s) => registerServiceTools(s, { full: true }));
+    const all = [...core, ...services];
+    expect(new Set(all).size).toBe(all.length);
+    expect(services).toHaveLength(defs.reduce((n, d) => n + d.tools.length, 0));
+    for (const d of defs) expect(services.filter((n) => n.startsWith(`${d.id}_`))).toHaveLength(d.tools.length);
+    // Service prefixes never collide with core tool names.
+    for (const n of core) expect(defs.some((d) => n.startsWith(`${d.id}_`))).toBe(false);
+    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks"]);
+  });
+
+  it("registers no service tool without service accounts, and only slack_* with one Slack account", async () => {
+    const googleOnly = await connectedServiceIds([acct("personal", "google"), acct("files", "dropbox"), acct("db", "supabase")]);
+    expect(googleOnly).toEqual([]);
+    expect(names((s) => registerServiceTools(s, { full: true, services: googleOnly }))).toEqual([]);
+
+    const withSlack = await connectedServiceIds([acct("personal", "google"), acct("team", "slack")]);
+    expect(withSlack).toEqual(["slack"]);
+    const tools = names((s) => registerServiceTools(s, { full: true, services: withSlack }));
+    expect(tools.length).toBeGreaterThan(0);
+    expect(tools.every((n) => n.startsWith("slack_"))).toBe(true);
+    expect(tools).toHaveLength(defs.find((d) => d.id === "slack")!.tools.length);
+  });
+
+  it("a read-only MCP token never receives a write tool of any service", () => {
+    const read = new Set([...names((s) => registerReadTools(s)), ...names((s) => registerServiceTools(s, { full: false }))]);
+    for (const d of defs) {
+      for (const t of d.tools) expect(read.has(t.name), `${t.name} (${t.level})`).toBe(t.level === "read");
+    }
+  });
+});
+
+describe("visit-counter middleware", () => {
+  it("matches only the public pages, never the MCP endpoint, admin, OAuth or health routes", () => {
+    const matcher = [...middlewareConfig.matcher];
+    expect(matcher.sort()).toEqual(["/", "/privacy", "/setup", "/terms"]);
+    // Literal paths only: no patterns that could widen the match.
+    for (const m of matcher) expect(m).toMatch(/^\/[a-z]*$/);
+    for (const p of ["/api/mcp", "/connect", "/connect/service/slack", "/oauth/authorize", "/oauth/token", "/health", "/stats", "/api/stats", "/.well-known/oauth-authorization-server"]) {
+      expect(matcher.includes(p), p).toBe(false);
+    }
+  });
+});

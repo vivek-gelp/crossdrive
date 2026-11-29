@@ -28,7 +28,7 @@ import { exportMimeFor, MAX_READ_BYTES, NoTextError, paginate, pickReader, readC
 import { assertGoogleAccount, PROVIDER_NAMES } from "./providers/guards";
 import { registerProviderReadTools, registerProviderWriteTools } from "./providers/register";
 import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./providers/supabase-tools";
-import { accessTokenFor, accountMail, accountMode, accountProvider, gmailGranted, loadAccounts, mailGranted, type Account } from "./store";
+import { accessTokenFor, accountMail, accountMode, accountProvider, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
@@ -57,7 +57,12 @@ function splitGoogle(accounts: Account[], hint: string) {
     .map((x) => ({
       account: x.label,
       provider: accountProvider(x),
-      note: accountProvider(x) === "supabase" ? "Supabase account: not a file store" : `${PROVIDER_NAMES[accountProvider(x)]} account: ${hint}`,
+      note:
+        accountProvider(x) === "supabase"
+          ? "Supabase account: not a file store"
+          : isCoreProvider(accountProvider(x))
+            ? `${PROVIDER_NAMES[accountProvider(x)]} account: ${hint}`
+            : `${PROVIDER_NAMES[accountProvider(x)]} account: not a file store; use the ${accountProvider(x)}_* tools`,
     }));
   return { google, skipped };
 }
@@ -111,7 +116,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Connected drives",
       description:
-        "List connected accounts with provider (google|microsoft|dropbox|supabase), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
+        "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
         "mode (read|write: read-only accounts refuse every write) and mail (off|draft|send). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
           "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
       inputSchema: z.object({}),
@@ -123,6 +128,19 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       const rows = await Promise.all(
         accounts.map(async (a) => {
           const provider = accountProvider(a);
+          if (!isCoreProvider(provider)) {
+            return {
+              label: a.label,
+              email: a.email,
+              provider,
+              gmail: false,
+              mode: accountMode(a),
+              mail: "off",
+              ...(a.service?.identity ? { identity: a.service.identity } : {}),
+              ...(a.service?.detail ? { detail: a.service.detail } : {}),
+              note: `${PROVIDER_NAMES[provider]} account: use the ${provider}_* tools; mode read or write is enforced by the server. Not a file store or mailbox.`,
+            };
+          }
           if (provider === "supabase") {
             return {
               label: a.label,

@@ -175,6 +175,17 @@ records only a SHA-256 of the statement, its length, the number of statements an
 project's name and region. No tool deletes a project, branch, organisation or backup. Read-only MCP tokens only get the
 read-level tools.
 
+## Services: work and money tools (beta)
+
+Services beyond files and mail (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, and read-only Stripe, Xero
+and QuickBooks: 119 tools in all, 31 of them writes) are connected on `/connect` under labels and get their own
+`<service>_*` tools, offered only while an account of that service is connected. Every one follows the same rules,
+enforced by the server: `account` is required and must be a label of that service; labels are `read` (default) or
+`write`, checked fresh on every call; every write tool takes `dryRun` and is audited with a target and summary, never
+content or credentials; nothing deletes; results are wrapped as untrusted content and cut at about 60,000 characters
+with `truncated=true`. Per-service tool tables, setup and token permissions: [docs/services/](services/README.md). None of these services
+has been tested against a live account yet.
+
 ## Conventions
 
 - Errors come back as tool results with `isError` and a plain message, never as silent empty results.

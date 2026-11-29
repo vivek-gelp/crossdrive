@@ -34,6 +34,11 @@ const PAGING_HINTS: Record<string, string> = {
   supabase_types: "Ask for fewer schemas at a time.",
 };
 
+/** Paging advice for tools registered outside this file (the service kit passes each ToolDef's pagingHint). */
+export function registerPagingHint(tool: string, hint: string): void {
+  PAGING_HINTS[tool] = hint;
+}
+
 export function pagingHint(tool: string): string {
   return PAGING_HINTS[tool] ?? "Narrow the request (fewer items, a smaller range) and call again.";
 }

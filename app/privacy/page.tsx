@@ -54,6 +54,12 @@ export default function Privacy() {
           An audit log of actions that change something: time, client, account label, action, file or message ids and
           names, and for mail the recipients and subject. File contents and mail bodies are not logged.
         </li>
+        <li>
+          Visit counts for the public pages: per day and page, views, an estimate of unique visitors, the referring
+          site&apos;s host and any utm_ campaign tags. No cookies, no IP addresses and no third-party scripts; visits
+          sending Do Not Track or Global Privacy Control are never included in unique visitors. Details in{" "}
+          <a href="https://github.com/vivek-gelp/crossdrive/blob/main/docs/stats.md">docs/stats.md</a>.
+        </li>
       </ul>
       <p>Short-lived access tokens are cached in memory and expire within an hour.</p>
 

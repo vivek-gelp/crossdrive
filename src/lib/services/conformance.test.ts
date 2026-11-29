@@ -1,0 +1,284 @@
+/**
+ * Kit conformance: every service in the registry (index.ts) must pass this file unchanged. It finds each service's
+ * `src/lib/services/<id>/testing/conformance.ts` by folder, so adding a service needs no edit here.
+ */
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
+import type { z } from "zod";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readAudit } from "../audit";
+import { buildInstructions } from "../instructions";
+import { setProviderFetch, setProviderSleep } from "../providers/env";
+import { accountStatus } from "../status";
+import { getAccount, setStore, upsertAccount, type Account } from "../store";
+import { memoryStore } from "../testing/fakeDrive";
+import { registerAllTools, registerReadTools } from "../tools";
+import { UNTRUSTED_SERVICE_NOTICE } from "../untrusted";
+import { connectTokenService } from "./connect";
+import { apiForAccount } from "./context";
+import { isDeclaredReadOnlyPost, SERVICES } from "./index";
+import { clearOAuthTokens } from "./oauth";
+import { registerServiceTools } from "./registrar";
+import type { ConformanceFake, ServiceConformance } from "./testing/conformance";
+import type { AnyToolDef, ServiceDef } from "./types";
+
+type Handler = (args: Record<string, unknown>, ctx: ServerContext) => Promise<{ content: { text: string }[]; isError?: boolean }>;
+type Tool = { def: { inputSchema?: z.ZodType; annotations?: Record<string, unknown> }; handler: Handler };
+
+function collect(register: (s: McpServer) => void): { tools: Record<string, Tool>; names: string[] } {
+  const tools: Record<string, Tool> = {};
+  const names: string[] = [];
+  const server = { registerTool: (name: string, def: Tool["def"], handler: Handler) => void (names.push(name), (tools[name] = { def, handler })) } as unknown as McpServer;
+  register(server);
+  return { tools, names };
+}
+
+const CTX = { http: { authInfo: { token: "t", clientId: "test-client", scopes: [], extra: { email: "agent@example.com" } } } } as unknown as ServerContext;
+
+async function call(tools: Record<string, Tool>, name: string, args: Record<string, unknown>) {
+  const t = tools[name];
+  if (!t) throw new Error(`no tool ${name}`);
+  const parsed = t.def.inputSchema ? (t.def.inputSchema.parse(args) as Record<string, unknown>) : args;
+  const r = await t.handler(parsed, CTX);
+  const text = r.content[0]?.text ?? "";
+  return { isError: r.isError === true, text, json: r.isError ? undefined : (JSON.parse(text) as Record<string, unknown>) };
+}
+
+const dir = import.meta.dirname;
+const entries: ServiceConformance[] = [];
+
+beforeAll(async () => {
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const f = join(dir, d.name, "testing", "conformance.ts");
+    if (d.isDirectory() && existsSync(f)) entries.push(((await import(f)) as { conformance: ServiceConformance }).conformance);
+  }
+});
+
+const ids = (SERVICES as readonly ServiceDef[]).map((s) => s.id);
+
+describe("service registry", () => {
+  it("every registered service ships a conformance file, and every conformance file is registered", () => {
+    expect(entries.map((e) => e.service.id).sort()).toEqual([...ids].sort());
+  });
+
+  it("tool names are prefixed and unique across the whole server", () => {
+    const { names } = collect((s) => {
+      registerAllTools(s);
+      registerServiceTools(s, { full: true });
+    });
+    expect(new Set(names).size).toBe(names.length);
+    for (const def of SERVICES as readonly ServiceDef[]) for (const t of def.tools) expect(t.name.startsWith(`${def.id}_`), t.name).toBe(true);
+  });
+
+  it("read-only MCP tokens only ever get read-level service tools", () => {
+    const { names } = collect((s) => {
+      registerReadTools(s);
+      registerServiceTools(s, { full: false });
+    });
+    for (const def of SERVICES as readonly ServiceDef[]) {
+      for (const t of def.tools) expect(names.includes(t.name), t.name).toBe(t.level === "read");
+    }
+  });
+
+  it("registers only the services asked for (the connected ones)", () => {
+    expect(collect((s) => registerServiceTools(s, { full: true, services: [] })).names).toEqual([]);
+  });
+});
+
+const ENV = { VAULT_ENC_KEY: Buffer.alloc(32, 3).toString("base64"), VAULT_JWT_SECRET: Buffer.alloc(32, 7).toString("base64"), VAULT_BASE_URL: "https://crossdrive.example.com" };
+
+describe.each(ids)("service %s", (id) => {
+  let c: ServiceConformance;
+  let def: ServiceDef;
+  let fake: ConformanceFake;
+  let requests: number;
+  let sent: { method: string; url: string }[];
+  let tools: Record<string, Tool>;
+  let secretValues: string[];
+
+  async function seed() {
+    fake = c.fake();
+    requests = 0;
+    sent = [];
+    setProviderFetch(((input: string | URL | Request, init?: RequestInit) => {
+      requests++;
+      sent.push({ method: (init?.method ?? "GET").toUpperCase(), url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url });
+      return fake.fetch(input, init);
+    }) as typeof fetch);
+    setStore(memoryStore());
+    clearOAuthTokens();
+    const secrets: Record<string, string> = {};
+    const config: Record<string, string> = {};
+    if (def.auth.kind === "token") for (const f of def.auth.fields) if (c.form[f.name] !== undefined) (f.secret ? secrets : config)[f.name] = c.form[f.name]!;
+    secretValues = Object.values(secrets);
+    const svc = (label: string, mode: Account["mode"]): Account => ({
+      label,
+      email: "someone@example.com",
+      refresh_token: def.auth.kind === "oauth" ? (c.form.refresh_token ?? "") : "",
+      connectedAt: "2026-11-01T00:00:00Z",
+      scopes: [id],
+      provider: id as Account["provider"],
+      mode,
+      mail: "off",
+      secrets,
+      service: { config, identity: "someone" },
+    });
+    await upsertAccount(svc("svc-write", "write"));
+    await upsertAccount(svc("svc-read", "read"));
+    await upsertAccount({ label: "personal", email: "alex@example.com", refresh_token: "rt-g", connectedAt: "2026-01-01T00:00:00Z", scopes: ["drive"], provider: "google", mode: "write", mail: "draft" });
+    await upsertAccount({ label: "db", email: "a@example.com", refresh_token: "rt-s", connectedAt: "2026-01-01T00:00:00Z", scopes: ["supabase"], provider: "supabase", mode: "write", mail: "off", supabaseOrg: { slug: "acme", name: "Acme" } });
+    requests = 0;
+    sent = [];
+  }
+
+  /** The kit's own OAuth refresh POSTs to the token endpoint; that is credential upkeep, not a call to the service API. */
+  const isTokenRefresh = (r: { method: string; url: string }) => def.auth.kind === "oauth" && r.method === "POST" && r.url.split("?")[0] === def.auth.tokenUrl;
+  /** Requests other than GET/HEAD that are not declared read-only POSTs (or the OAuth token refresh). */
+  const undeclaredWrites = () => sent.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(def, r.method, r.url) && !isTokenRefresh(r));
+
+  const noSecret = (s: string) => {
+    for (const v of secretValues) expect(s.includes(v), "a credential leaked").toBe(false);
+  };
+
+  beforeEach(async () => {
+    Object.assign(process.env, ENV);
+    c = entries.find((e) => e.service.id === id)!;
+    def = c.service;
+    setProviderSleep(async () => undefined);
+    await seed();
+    tools = collect((s) => registerServiceTools(s, { full: true, services: [id] })).tools;
+  });
+
+  afterEach(() => {
+    setProviderFetch(undefined);
+    setProviderSleep(undefined);
+    setStore(undefined);
+    for (const k of Object.keys(ENV)) delete process.env[k];
+  });
+
+  it("has a valid shape, a docs file and a sample for every tool", () => {
+    expect(["Files & mail", "Code", "Work tools", "Money", "Data"]).toContain(def.category);
+    expect(existsSync(join(dir, "..", "..", "..", "docs", def.docs)), `docs/${def.docs}`).toBe(true);
+    expect(Object.keys(c.samples).sort()).toEqual(def.tools.map((t) => t.name).sort());
+  });
+
+  it("states honest annotations and adds dryRun to every write tool", () => {
+    for (const t of def.tools) {
+      const reg = tools[t.name]!;
+      expect(reg.def.annotations?.readOnlyHint, t.name).toBe(t.level === "read");
+      const shape = (reg.def.inputSchema as unknown as { shape: Record<string, unknown> }).shape;
+      expect("account" in shape, t.name).toBe(true);
+      expect("dryRun" in shape, t.name).toBe(t.level === "write");
+    }
+  });
+
+  it("refuses accounts of other providers before any request", async () => {
+    for (const t of def.tools) {
+      for (const other of ["personal", "db"]) {
+        const r = await call(tools, t.name, { ...c.samples[t.name], account: other });
+        expect(r.isError, `${t.name} on ${other}`).toBe(true);
+        expect(r.text).toContain(`"${other}"`);
+      }
+    }
+    expect(requests).toBe(0);
+  });
+
+  it("refuses every write tool on a read-level account before any request, dry run included", async () => {
+    for (const t of def.tools.filter((x): x is Extract<AnyToolDef, { level: "write" }> => x.level === "write")) {
+      for (const dryRun of [false, true]) {
+        const r = await call(tools, t.name, { ...c.samples[t.name], account: "svc-read", dryRun });
+        expect(r.isError, t.name).toBe(true);
+        expect(r.text).toMatch(/read only/);
+      }
+    }
+    expect(requests).toBe(0);
+    expect(await readAudit(10)).toEqual([]);
+  });
+
+  it("runs every read tool without writing, wraps the result as untrusted, keeps credentials out", async () => {
+    for (const t of def.tools.filter((x) => x.level === "read")) {
+      const r = await call(tools, t.name, { ...c.samples[t.name], account: "svc-read" });
+      expect(r.isError, `${t.name}: ${r.text}`).toBe(false);
+      expect(r.json?.notice).toBe(UNTRUSTED_SERVICE_NOTICE);
+      noSecret(r.text);
+    }
+    expect(fake.writes()).toBe(0);
+    expect(undeclaredWrites()).toEqual([]);
+  });
+
+  it("dry runs every write tool without writing or auditing", async () => {
+    for (const t of def.tools.filter((x) => x.level === "write")) {
+      const r = await call(tools, t.name, { ...c.samples[t.name], account: "svc-write", dryRun: true });
+      expect(r.isError, `${t.name}: ${r.text}`).toBe(false);
+      expect(r.json?.dryRun).toBe(true);
+      expect(typeof r.json?.wouldDo).toBe("string");
+      noSecret(r.text);
+    }
+    expect(fake.writes()).toBe(0);
+    expect(undeclaredWrites()).toEqual([]);
+    expect(await readAudit(10)).toEqual([]);
+  });
+
+  it("audits every executed write once, with service and target, and no credential or body", async () => {
+    for (const t of def.tools.filter((x) => x.level === "write")) {
+      await seed();
+      const r = await call(tools, t.name, { ...c.samples[t.name], account: "svc-write" });
+      expect(r.isError, `${t.name}: ${r.text}`).toBe(false);
+      expect(r.json?.done).toBe(true);
+      noSecret(r.text);
+      expect(fake.writes(), t.name).toBeGreaterThan(0);
+      const audit = await readAudit(10);
+      expect(audit, t.name).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ tool: t.name, account: "svc-write", service: id, actor: "agent@example.com" });
+      expect(typeof audit[0]!.target).toBe("string");
+      const stored = JSON.stringify(audit[0]);
+      noSecret(stored);
+      for (const [k, v] of Object.entries(c.samples[t.name]!)) {
+        if (["body", "content", "text", "description", "message"].includes(k) && typeof v === "string" && v.length > 12) expect(stored.includes(v), `${t.name}: ${k} in audit`).toBe(false);
+      }
+    }
+  });
+
+  it("only ever reaches the service's API hosts", async () => {
+    for (const t of def.tools) await call(tools, t.name, { ...c.samples[t.name], account: "svc-write", ...(t.level === "write" ? { dryRun: true } : {}) });
+    const allowed = typeof def.apiHosts === "function" ? def.apiHosts((await getAccount("svc-write")).service?.config ?? {}) : def.apiHosts;
+    for (const h of fake.hosts()) expect(allowed).toContain(h);
+  });
+
+  it("guarded fetch: no DELETE, no other host, no plain http, read-only views refuse writes", async () => {
+    const account = await getAccount("svc-write");
+    const api = apiForAccount(def, account, { readOnly: false });
+    const base = typeof def.apiBase === "function" ? def.apiBase(account.service?.config ?? {}) : def.apiBase;
+    await expect(api.request("DELETE", "/anything")).rejects.toThrow(/DELETE is not allowed/);
+    await expect(api.get("https://evil.example.com/x")).rejects.toThrow(/refusing a request/);
+    await expect(api.get(base.replace(/^https:/, "http:") + "/x")).rejects.toThrow(/refusing a request/);
+    await expect(api.readOnlyView().post("/anything", {})).rejects.toThrow(/may only read/);
+    const host = new URL(base).host;
+    await expect(api.readOnlyView().post(`https://${host}/__crossdrive_undeclared__`, {})).rejects.toThrow(/may only read/);
+    await expect(api.readOnlyView().put(`https://${host}/__crossdrive_undeclared__`, {})).rejects.toThrow(/may only read/);
+    for (const e of def.readOnlyPosts ?? []) {
+      if (!e.graphql || typeof e.path !== "string") continue;
+      for (const query of ["mutation { x }", "query A { a } mutation B { b }", "subscription { s }"]) {
+        await expect(api.readOnlyView().post(`https://${host}${e.path}`, { query })).rejects.toThrow(/GraphQL request was refused/);
+      }
+    }
+    expect(requests).toBe(0);
+  });
+
+  it("connects from the /connect form at level read with mail off, and status checks it", async () => {
+    if (def.auth.kind !== "token") return;
+    const label = await connectTokenService(def, new URLSearchParams({ label: "fresh", ...c.form }), "owner@example.com");
+    const a = await getAccount(label);
+    expect(a).toMatchObject({ provider: id, mode: "read", mail: "off", refresh_token: "" });
+    expect(a.secrets).toBeDefined();
+    const st = await accountStatus("fresh");
+    expect(st.accounts[0]?.token.ok, st.accounts[0]?.token.error).toBe(true);
+    noSecret(JSON.stringify(st));
+    noSecret(JSON.stringify(await readAudit(10)));
+  });
+
+  it("is named in the MCP instructions when connected", () => {
+    expect(buildInstructions([{ label: "svc-write", provider: id as Account["provider"], mode: "write" }], { full: true })).toContain(`${id}_*`);
+  });
+});

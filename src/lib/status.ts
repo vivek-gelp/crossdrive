@@ -1,5 +1,6 @@
 import { allowedEmails, env, envName, googleClient, googleClientIdProblem, googleClientSecretProblem, resolveBaseUrl, type EnvSource } from "./config";
 import { checkSupabaseToken } from "./providers/supabase-auth";
+import { checkServiceAccount } from "./services/connect";
 import { checkProviderToken } from "./providers/tokens";
 import {
   accountMail,
@@ -8,6 +9,7 @@ import {
   accountScopes,
   getStore,
   gmailGranted,
+  isCoreProvider,
   mailGranted,
   loadAccounts,
   refreshAccessTokenFor,
@@ -45,6 +47,9 @@ export interface AccountStatus {
   storage: StoreKind;
   /** Supabase only: the organisation the label is bound to. */
   organization?: { slug: string; name: string };
+  /** Kit services only: who the credential acts as and the workspace/org, as verify() reported at connect time. */
+  identity?: string;
+  detail?: string;
 }
 
 /** Live token check for one provider: resolve with the new access token's lifetime, or throw. */
@@ -64,7 +69,7 @@ export function registerTokenChecker(provider: AccountStatus["provider"], fn: To
 
 async function checkToken(a: Account): Promise<TokenHealth> {
   const checkedAt = new Date().toISOString();
-  const fn = checkers.get(accountProvider(a));
+  const fn = checkers.get(accountProvider(a)) ?? (isCoreProvider(accountProvider(a)) ? undefined : checkServiceAccount);
   if (!fn) return { ok: false, error: `no token check available for provider ${accountProvider(a)}`, checkedAt };
   try {
     const { expiresInSec } = await fn(a);
@@ -179,6 +184,8 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         mailGranted: mailGranted(a),
         storage,
         ...(a.supabaseOrg ? { organization: { slug: a.supabaseOrg.slug, name: a.supabaseOrg.name } } : {}),
+        ...(a.service?.identity ? { identity: a.service.identity } : {}),
+        ...(a.service?.detail ? { detail: a.service.detail } : {}),
       };
     }),
   );

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AdminView, SignedOutView, type AdminViewProps } from "../../app/connect/view";
 import { allServiceSetups } from "./connect-dashboard";
+import { SERVICES as KIT_SERVICES } from "./services/index";
 import type { AccountStatus } from "./status";
 
 function account(label: string, email: string): AccountStatus {
@@ -73,7 +74,52 @@ describe("/connect view", () => {
     expect(html).toContain("docs/setup-supabase-orgs.md");
     expect(html).not.toContain('action="/connect/microsoft/start"');
     expect(html).not.toContain('action="/connect/dropbox/start"');
-    expect(t.match(/Beta/g)?.length).toBe(3);
+    expect(t.match(/Beta/g)?.length).toBe(3 + KIT_SERVICES.filter((s) => s.beta).length);
+  });
+
+  it("services without write tools show no level switch, and OAuth services list their missing variables on the card", () => {
+    const readOnly = KIT_SERVICES.filter((d) => !d.tools.some((t) => t.level === "write"));
+    expect(readOnly.map((d) => d.id)).toEqual(expect.arrayContaining(["stripe"]));
+    const accts = readOnly.map((d, i): AccountStatus => ({ ...account(`ro-${i}`, ""), provider: d.id as AccountStatus["provider"], mode: "read", mail: "off", gmail: false, mailGranted: false }));
+    const html = render({ accounts: accts });
+    for (const a of accts) {
+      const card = html.slice(html.indexOf(`id="account-${a.label}"`), html.indexOf("</article>", html.indexOf(`id="account-${a.label}"`)));
+      expect(card).toContain("Level: read only");
+      expect(card).not.toContain('value="write"');
+    }
+    const empty = render({});
+    for (const d of KIT_SERVICES.filter((x) => x.auth.kind === "oauth")) {
+      const card = empty.slice(empty.indexOf(`id="service-${d.id}"`), empty.indexOf("</article>", empty.indexOf(`id="service-${d.id}"`)));
+      expect(card).toContain("Needs setup");
+      expect(card).toContain(`CROSSDRIVE_${d.id.toUpperCase()}_CLIENT_ID`);
+      expect(card).not.toContain("Connect…</summary>");
+    }
+  });
+
+  it("token services: a password form posting to the generic route, with steps and minimal permissions", () => {
+    const html = render({});
+    expect(html).toContain('action="/connect/service/github"');
+    const input = /<input id="connect-github-token"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(input).toContain('type="password"');
+    expect(input).toMatch(/autocomplete="off"/i);
+    const t = text(html);
+    expect(t).toContain("Where do I get this?");
+    expect(t).toContain("Contents: Read");
+    expect(t).toContain("Stored encrypted on this server only");
+    expect(t).toContain("Ready to connect");
+    expect(html.indexOf('id="cat-Code"')).toBeGreaterThan(html.indexOf('id="cat-Files-mail"'));
+  });
+
+  it("kit account card: identity, level switch, token replacement form, no mail", () => {
+    const gh: AccountStatus = { ...account("code", "octocat"), provider: "github", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "octocat", detail: "Octo Cat" };
+    const html = render({ accounts: [gh] });
+    const t = text(html);
+    expect(t).toContain("octocat (Octo Cat)");
+    expect(html).toMatch(/class="seg-btn seg-widen" name="value">Read and write/);
+    expect(t).toContain("Replace token for code");
+    expect(html).toContain('name="reconnect" value="1"');
+    expect(html).not.toContain("legend>Mail<");
+    expect(t).toContain("GitHub 1");
   });
 
   it("signed out: explains the two steps", () => {

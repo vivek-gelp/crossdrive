@@ -1,5 +1,94 @@
 # Changelog
 
+## Unreleased
+
+## 1.3.0 (2026-11-29)
+
+Nine work and money services (beta), a first-party visit counter and a new home page. **None of the new services has
+been tested against a live account yet**; their tests run against fakes of each API.
+
+- **Services kit (beta).** A shared framework for connecting work tools under labels, next to files and mail. A
+  service is declared once (`src/lib/services/<id>/`, one line in `src/lib/services/index.ts`) and the server applies
+  every rule to every tool: the label must belong to that service, the label's level (`read`, the default, or `write`)
+  is read fresh before any request, write tools get `dryRun` and an audit entry (service, target, summary; never
+  content or credentials), results are wrapped as untrusted content and truncated, and all requests go through one
+  guarded client (https to the service's hosts only, no redirects elsewhere, no HTTP DELETE, timeouts, `Retry-After`,
+  credentials redacted from errors). A conformance test runs these checks against every registered service. Token
+  services are connected by pasting a credential on `/connect` (verified first, stored encrypted, never shown again);
+  oauth services get generic start and callback routes and refresh-token rotation. Tools of a service are offered only
+  while one of its accounts is connected, and the MCP instructions name those labels and levels.
+- **GitHub (beta).** Fine-grained or classic personal access token. Read: `github_repos`, `github_repo`,
+  `github_tree`, `github_file`, `github_search`, `github_issues`, `github_issue`, `github_pulls`, `github_pull`,
+  `github_commits`, `github_workflow_runs`. Write: `github_issue_create`, `github_issue_update`, `github_comment`,
+  `github_branch_create`, `github_file_put` (never on the default branch), `github_pull_create` (draft by default).
+  Nothing merges, deletes, force-pushes or touches settings, secrets or releases. See `docs/services/github.md`.
+- **Slack (beta).** Token of a small app you create per workspace. Read: `slack_conversations`,
+  `slack_conversation`, `slack_history`, `slack_thread`, `slack_search`, `slack_users`, `slack_permalink`,
+  `slack_files`, `slack_pins`. Write: `slack_message_post`, `slack_message_schedule`, `slack_reaction_add`; broadcast
+  mentions need `allowBroadcast=true`. No editing or deleting messages, no channel or member management. See
+  `docs/services/slack.md`.
+- **Notion (beta).** Internal integration secret. Read: `notion_search`, `notion_page`, `notion_page_content`,
+  `notion_database`, `notion_query`, `notion_comments`, `notion_users`. Write: `notion_page_create`,
+  `notion_blocks_append`, `notion_page_update`, `notion_comment`, `notion_page_trash` and `notion_page_restore`
+  (Notion's own trash, restorable for 30 days). No schema, sharing or settings changes. See `docs/services/notion.md`.
+- **Linear (beta).** Personal API key. Read: `linear_teams`, `linear_projects`, `linear_project`, `linear_cycles`,
+  `linear_issues`, `linear_my_issues`, `linear_issue`, `linear_users`, `linear_initiatives`. Write:
+  `linear_issue_create`, `linear_issue_update`, `linear_comment`, `linear_project_update_create`. Nothing is deleted,
+  archived or cancelled. See `docs/services/linear.md`.
+- **Jira & Confluence (beta).** Atlassian Cloud site, account e-mail and API token. Read: `atlassian_jira_projects`,
+  `atlassian_jira_search`, `atlassian_jira_issue`, `atlassian_jira_users`, `atlassian_confluence_spaces`,
+  `atlassian_confluence_search`, `atlassian_confluence_page`, `atlassian_confluence_children`,
+  `atlassian_confluence_comments`. Write: `atlassian_jira_issue_create`, `atlassian_jira_issue_update`,
+  `atlassian_jira_comment`, `atlassian_jira_transition`, `atlassian_confluence_page_create`,
+  `atlassian_confluence_page_update`, `atlassian_confluence_comment`. No deletes, attachments, permissions or Data
+  Center. See `docs/services/atlassian.md`.
+- **HubSpot (beta).** Private app token per portal. Read: `hubspot_records`, `hubspot_record`, `hubspot_engagements`,
+  `hubspot_pipelines`, `hubspot_owners`, `hubspot_properties`. Write: `hubspot_record_create`,
+  `hubspot_record_update`, `hubspot_note_create`, `hubspot_task_create`, `hubspot_association_create`. No archiving,
+  merges, marketing or settings. See `docs/services/hubspot.md`.
+- **Stripe (beta, read only).** Restricted API key. `stripe_account`, `stripe_balance`, `stripe_balance_transactions`,
+  `stripe_payouts`, `stripe_customers`, `stripe_invoices`, `stripe_subscriptions`, `stripe_charges`,
+  `stripe_payment_intents`, `stripe_refunds`, `stripe_disputes`, `stripe_products`, `stripe_prices`,
+  `stripe_revenue_summary`. Nothing can charge, refund, pay out or change anything. See `docs/services/stripe.md`.
+- **Xero (beta, read only).** Sign-in with your own Xero app (`CROSSDRIVE_XERO_CLIENT_ID`,
+  `CROSSDRIVE_XERO_CLIENT_SECRET`; redirect URI `<base>/connect/service/xero/callback`), one label per organisation,
+  Xero's `.read` scopes only. `xero_organisation`, `xero_accounts`, `xero_contacts`, `xero_invoices`, `xero_bills`,
+  `xero_invoice`, `xero_payments`, `xero_bank_accounts`, `xero_bank_transactions`, `xero_credit_notes`, `xero_report`.
+  See `docs/services/xero.md`.
+- **QuickBooks Online (beta, read only).** Sign-in with your own Intuit app (`CROSSDRIVE_QUICKBOOKS_CLIENT_ID`,
+  `CROSSDRIVE_QUICKBOOKS_CLIENT_SECRET`; redirect URI `<base>/connect/service/quickbooks/callback`), one label per
+  company. Works with sandbox companies until you have Intuit production keys (app assessment). `quickbooks_company`,
+  `quickbooks_accounts`, `quickbooks_customers`, `quickbooks_vendors`, `quickbooks_invoices`, `quickbooks_bills`,
+  `quickbooks_transaction`, `quickbooks_payments`, `quickbooks_bill_payments`, `quickbooks_purchases`,
+  `quickbooks_items`, `quickbooks_report`. Intuit has no read-only scope, so read only rests on Crossdrive: no write
+  tools and a GET-only client. See `docs/services/quickbooks.md`.
+- **Read-only POST endpoints.** A service may declare the few endpoints that read over POST (`readOnlyPosts`: a search,
+  a database query, a GraphQL endpoint). Read tools and dry runs may call only those; a GraphQL body must hold query
+  operations only, mutations are refused. See `docs/services/README.md`.
+- **`/connect` catalogue.** The service menu is a compact catalogue grouped by category (Files & mail, Work tools,
+  Code, Money, Data): each service is a small card with its state (connected count, Ready to connect, or Needs setup
+  with the missing variable names) and its connect form opens in place. Token forms use password inputs, show where to
+  create the token and the minimal permissions per level. Read-only services (Stripe, Xero, QuickBooks) show no level
+  switch. The overview counts only services that have accounts; connected-account groups are collapsible and start
+  folded when more than eight accounts are connected, except groups that need attention.
+- **Visit stats.** First-party counter for the public pages (no cookies, no third-party requests, no IP stored; daily
+  salted HyperLogLog for unique visitors), admin-only `/stats` and `/api/stats`, daily compaction cron at
+  `/api/stats/compact` (00:47 UTC, `vercel.json`; protected by `CRON_SECRET` when set). Recorded by a Node-runtime
+  `middleware.ts` on `/`, `/setup`, `/privacy` and `/terms` only. On with the Supabase store only. See `docs/stats.md`.
+- **New home page and pitch.** "One connector for all your accounts": what the AI can and cannot do, the supported
+  services with their state, and the same message at the top of the README and in the site metadata.
+- **Kit fixes.** A refresh-token compare-and-set conflict is no longer mistaken for a save: when another instance
+  rotated first its token is kept, this call still uses its own access token, and the newly issued refresh token stays
+  in memory as a fallback; a store that keeps failing makes the refresh fail loudly. Supabase organisations had the
+  same flaw and share the fix (`src/lib/providers/rotation.ts`). QuickBooks revokes with the JSON body Intuit
+  documents. Throttling answers are not retried when `Retry-After` asks for more than 20 seconds or the service marks
+  a daily limit (Xero); 529 "overloaded" (Notion) is retried like 503.
+- New routes: `POST /connect/service/<id>` (token services; admin session, CSRF and Origin checks as on
+  `/connect/action`), `GET /connect/service/<id>/start` and `/callback` (OAuth services), `/stats`, `/api/stats`,
+  `/api/stats/compact`. New variables: `CROSSDRIVE_XERO_CLIENT_ID`, `CROSSDRIVE_XERO_CLIENT_SECRET`,
+  `CROSSDRIVE_QUICKBOOKS_CLIENT_ID`, `CROSSDRIVE_QUICKBOOKS_CLIENT_SECRET` (optional) and `CRON_SECRET` (optional).
+  Audit entries gain `service`, `target` and `summary`.
+
 ## 1.2.0 (2026-11-29)
 
 - **Redesigned `/connect`.** The admin page opens with an overview in plain words: accounts connected in total and per

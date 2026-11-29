@@ -12,7 +12,7 @@ export function docsUrl(file: string): string {
   return `${REPO_URL}/blob/main/docs/${file}`;
 }
 export const DESCRIPTION =
-  "A self-hosted MCP server that gives your AI one safe connection to every Google Drive and Gmail account you own, plus OneDrive and Dropbox in beta.";
+  "A self-hosted MCP server: one connector for all your accounts. Google Drive and Gmail today, more services in beta or in progress. Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.";
 
 export interface IconFile {
   path: string;

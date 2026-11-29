@@ -1,15 +1,24 @@
 import { docsUrl } from "./brand";
 import { env, envName, googleClientProblem, type EnvSource } from "./config";
+import { SERVICES as KIT_SERVICES } from "./services/index";
+import { SERVICE_CATEGORIES, type ConnectGuide, type ServiceCategory, type ServiceDef as KitServiceDef, type TokenField } from "./services/types";
 import type { AccountStatus } from "./status";
 
 /**
- * View model for /connect: the list of services that can be connected, whether the server is set up for each, plain
- * status words for every account and the summary at the top of the page. Pure (env passed in), so it is unit-tested
- * directly. Adding a service is one entry in SERVICES.
+ * View model for /connect: the catalogue of services that can be connected (the four core providers, then every
+ * service of the kit's registry, src/lib/services/index.ts), whether the server is set up for each, plain status
+ * words for every account and the summary at the top of the page. Pure (env passed in), so it is unit-tested
+ * directly. A kit service appears here by being in the registry; nothing in this file or the view names it.
  */
 
 export type ServiceId = AccountStatus["provider"];
 export type Tone = "ok" | "warn" | "err" | "neutral";
+export { SERVICE_CATEGORIES, type ServiceCategory };
+
+/** A token service's connect form, as the view renders it (no regexes, no functions). */
+export interface TokenForm extends ConnectGuide {
+  fields: Pick<TokenField, "name" | "label" | "secret" | "placeholder" | "help" | "optional" | "inputType">[];
+}
 
 export interface ServiceDef {
   id: ServiceId;
@@ -17,10 +26,22 @@ export interface ServiceDef {
   /** One line: what connecting it gives the AI client. */
   gives: string;
   beta: boolean;
-  /** GET route that starts the provider's consent. */
+  category: ServiceCategory;
+  /**
+   * "redirect": a GET to startPath opens the provider's consent (core providers and oauth kit services).
+   * "token": a POST to startPath with the pasted fields (token kit services).
+   */
+  kind: "redirect" | "token";
+  /** GET route that starts the provider's consent, or the POST route of a token form. */
   startPath: string;
-  /** Second, optional field of the connect form. */
-  extra: "email" | "org";
+  /** Second, optional field of a redirect connect form. */
+  extra: "email" | "org" | "none";
+  /** Token services: fields and the where-do-I-get-this guidance. */
+  token?: TokenForm;
+  /** Kit services: what each level allows, in plain words. */
+  levels?: { read: string; write: string };
+  /** Kit services without write tools (Stripe, Xero, QuickBooks): no level switch, always read only. */
+  readOnly?: boolean;
   /** What a new connection is allowed to do. */
   startsAs: string;
   /** Variables the server needs before Connect can work (display names). */
@@ -31,12 +52,14 @@ export interface ServiceDef {
 const plain = (name: string) => ({ name, value: (src: EnvSource) => src[name] });
 const prefixed = (key: string) => ({ name: envName(key), value: (src: EnvSource) => env(key, src) });
 
-export const SERVICES: readonly ServiceDef[] = [
+const CORE_SERVICES: readonly ServiceDef[] = [
   {
     id: "google",
     name: "Google Drive & Gmail",
     gives: "Find, read and organise Drive files; search, read and draft Gmail.",
     beta: false,
+    category: "Files & mail",
+    kind: "redirect",
     startPath: "/connect/start",
     extra: "email",
     startsAs: "New accounts can read and edit files; mail starts as drafts only.",
@@ -48,6 +71,8 @@ export const SERVICES: readonly ServiceDef[] = [
     name: "Microsoft OneDrive & Outlook",
     gives: "OneDrive files and Outlook mail, with the same rules as Google.",
     beta: true,
+    category: "Files & mail",
+    kind: "redirect",
     startPath: "/connect/microsoft/start",
     extra: "email",
     startsAs: "New accounts can read and edit files; mail starts as drafts only.",
@@ -59,6 +84,8 @@ export const SERVICES: readonly ServiceDef[] = [
     name: "Dropbox",
     gives: "Find, read and organise Dropbox files.",
     beta: true,
+    category: "Files & mail",
+    kind: "redirect",
     startPath: "/connect/dropbox/start",
     extra: "email",
     startsAs: "New accounts can read and edit files.",
@@ -70,6 +97,8 @@ export const SERVICES: readonly ServiceDef[] = [
     name: "Supabase",
     gives: "List projects, run read-only SQL, read logs and advisors of one organisation.",
     beta: true,
+    category: "Data",
+    kind: "redirect",
     startPath: "/connect/supabase/start",
     extra: "org",
     startsAs: "New organisations start read only.",
@@ -77,6 +106,40 @@ export const SERVICES: readonly ServiceDef[] = [
     guide: docsUrl("setup-supabase-orgs.md"),
   },
 ];
+
+/** A kit ServiceDef as a catalogue entry. */
+export function kitEntry(k: KitServiceDef): ServiceDef {
+  const readOnly = !k.tools.some((t) => t.level === "write");
+  const startsAs = readOnly ? "Read only: this service has no write tools." : "New accounts start read only; allow writes on the account's card.";
+  const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels: k.levels, readOnly, guide: docsUrl(k.docs), startsAs };
+  const a = k.auth;
+  if (a.kind === "oauth") {
+    const { clientId, clientSecret } = a.env;
+    return { ...base, kind: "redirect", startPath: `/connect/service/${k.id}/start`, extra: "none", envVars: [prefixed(clientId), prefixed(clientSecret)] };
+  }
+  return {
+    ...base,
+    kind: "token",
+    startPath: `/connect/service/${k.id}`,
+    extra: "none",
+    envVars: [],
+    token: {
+      fields: a.fields.map((f) => ({ name: f.name, label: f.label, secret: f.secret, placeholder: f.placeholder, help: f.help, optional: f.optional, inputType: f.inputType })),
+      createUrl: a.createUrl,
+      steps: a.steps,
+      readPermissions: a.readPermissions,
+      writePermissions: a.writePermissions,
+    },
+  };
+}
+
+/** Every service on /connect: the core four, then the kit registry in its order. */
+export const SERVICES: readonly ServiceDef[] = [...CORE_SERVICES, ...(KIT_SERVICES as readonly KitServiceDef[]).map(kitEntry)];
+
+/** Services grouped by category, in category order; empty categories left out. */
+export function servicesByCategory(list: readonly ServiceDef[] = SERVICES): { category: ServiceCategory; services: ServiceDef[] }[] {
+  return SERVICE_CATEGORIES.map((category) => ({ category, services: list.filter((s) => s.category === category) })).filter((g) => g.services.length > 0);
+}
 
 export function serviceDef(id: ServiceId): ServiceDef {
   return SERVICES.find((s) => s.id === id)!;
@@ -120,6 +183,12 @@ export function accountHealth(a: AccountStatus): Word & { detail?: string } {
   return { word: "Working", tone: "ok" };
 }
 
+const CORE_IDS = new Set(["google", "microsoft", "dropbox", "supabase"]);
+/** Core provider (Google, Microsoft, Dropbox, Supabase) rather than a kit service. */
+export function isCoreId(id: string): boolean {
+  return CORE_IDS.has(id);
+}
+
 /** What the AI client may do with the account's files (or, on Supabase, the organisation). */
 export function accessWord(a: Pick<AccountStatus, "provider" | "mode">): Word {
   if (a.provider === "supabase") {
@@ -127,6 +196,7 @@ export function accessWord(a: Pick<AccountStatus, "provider" | "mode">): Word {
     if (a.mode === "write") return { word: "SQL writes allowed", tone: "warn" };
     return { word: "Read only", tone: "neutral" };
   }
+  if (!isCoreId(a.provider)) return a.mode === "write" ? { word: "Read and write", tone: "warn" } : { word: "Read only", tone: "neutral" };
   return a.mode === "read" ? { word: "Read only", tone: "neutral" } : { word: "Read and edit", tone: "neutral" };
 }
 
@@ -152,6 +222,7 @@ export function accountAttention(a: AccountStatus): string[] {
 
 export interface DashboardSummary {
   total: number;
+  /** Services that have accounts, in catalogue order. */
   byService: { id: ServiceId; name: string; count: number; ready: boolean }[];
   /** Plain sentences, most important first. Empty when everything works. */
   attention: string[];
@@ -173,14 +244,29 @@ export function dashboardSummary(accounts: AccountStatus[], setups: Record<Servi
   for (const a of accounts) attention.push(...accountAttention(a));
   return {
     total: accounts.length,
-    byService: SERVICES.map((s) => ({ id: s.id, name: s.name, count: accounts.filter((a) => a.provider === s.id).length, ready: setups[s.id].ready })),
+    byService: SERVICES.map((s) => ({ id: s.id, name: s.name, count: accounts.filter((a) => a.provider === s.id).length, ready: setups[s.id]?.ready ?? false })).filter((b) => b.count > 0),
     attention,
     healthy: attention.length === 0,
-    notSetUp: SERVICES.filter((s) => s.id !== "google" && !setups[s.id].ready).map((s) => s.name),
+    notSetUp: SERVICES.filter((s) => s.id !== "google" && setups[s.id]?.ready === false).map((s) => s.name),
   };
 }
 
+/** Above this many accounts, account groups start collapsed (groups with something to fix stay open). */
+export const COLLAPSE_ABOVE = 8;
+
 /** Accounts grouped by service in SERVICES order; services without accounts are left out. */
-export function groupAccounts(accounts: AccountStatus[]): { service: ServiceDef; accounts: AccountStatus[] }[] {
-  return SERVICES.map((service) => ({ service, accounts: accounts.filter((a) => a.provider === service.id) })).filter((g) => g.accounts.length > 0);
+export function groupAccounts(accounts: AccountStatus[]): { service: ServiceDef; accounts: AccountStatus[]; attention: boolean; open: boolean }[] {
+  const many = accounts.length > COLLAPSE_ABOVE;
+  return SERVICES.map((service) => {
+    const list = accounts.filter((a) => a.provider === service.id);
+    const attention = list.some((a) => accountAttention(a).length > 0);
+    return { service, accounts: list, attention, open: !many || attention };
+  }).filter((g) => g.accounts.length > 0);
+}
+
+/** Catalogue state of one service, in words. */
+export function serviceState(setup: ServiceSetup | undefined, count: number): Word {
+  if (count > 0) return { word: `${count} connected`, tone: "ok" };
+  if (!setup?.ready) return { word: "Needs setup", tone: "neutral" };
+  return { word: "Ready to connect", tone: "neutral" };
 }
