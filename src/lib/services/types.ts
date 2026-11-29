@@ -9,6 +9,7 @@
  */
 import type { z } from "zod";
 import type { ServiceApi } from "./http";
+import type { ServiceRpc } from "./rpc";
 
 export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Social & messaging" | "Money" | "Data";
 export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Social & messaging", "Code", "Money", "Data"];
@@ -108,7 +109,44 @@ export interface OAuthAuth extends ConnectGuide {
   onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string } }): Promise<Record<string, string>>;
 }
 
-export type ServiceAuth = TokenAuth | OAuthAuth;
+/**
+ * A sign-in that takes several steps on the service's own admin pages (Telegram user accounts: phone, login code,
+ * two-step password). The card links to `startPath` with `?label=`; those pages store the account through the kit
+ * (connect.ts `storeConnectedService`). Off by default: the card shows Needs setup until `CROSSDRIVE_<enableEnv>` is
+ * exactly "1".
+ */
+export interface StepsAuth extends ConnectGuide {
+  kind: "steps";
+  /** Admin page that runs the sign-in, e.g. "/connect/telegramuser". */
+  startPath: string;
+  /** Unprefixed flag key, read as CROSSDRIVE_<key> (legacy VAULT_<key>); the service is offered only when it is "1". */
+  enableEnv: string;
+}
+
+export type ServiceAuth = TokenAuth | OAuthAuth | StepsAuth;
+
+/** One connection of a non-HTTP service (see RpcTransport). Operation names and params are the service's own. */
+export interface RpcConnection {
+  call(method: string, params: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+/**
+ * For services that do not speak HTTP (Telegram user accounts over MTProto). The kit opens one connection per tool
+ * call (lazily, on the first operation), hands tools a guarded `ctx.rpc` (rpc.ts) and closes it when the call ends.
+ * Every operation is declared here by name: read tools, plan() and verify() can call `read` operations only; a write
+ * tool's run() also `write` ones; `revoke` operations only the kit's disconnect path. The service still declares
+ * `apiHosts: []`, so its HTTP client refuses every request.
+ */
+export interface RpcTransport {
+  /** Protocol name for messages, e.g. "MTProto". */
+  name: string;
+  read: readonly string[];
+  write: readonly string[];
+  revoke?: readonly string[];
+  /** The real connection (the guarded module in the service's folder). Tests replace it with setRpcOpener(). */
+  open(creds: ServiceCreds): Promise<RpcConnection>;
+}
 
 /**
  * An endpoint that READS over POST (Notion search and database query, HubSpot CRM search, a GraphQL endpoint for
@@ -163,6 +201,8 @@ export interface ServiceCtx {
    * and POSTs to the service's declared `readOnlyPosts`.
    */
   api: ServiceApi;
+  /** Transport services only (ServiceDef.transport): the guarded connection, read-only in read tools and plan(). */
+  rpc?: ServiceRpc;
 }
 
 type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
@@ -238,10 +278,23 @@ export interface ServiceDef<Id extends string = string> {
    * once instead of retrying. Retry-After over 20 s is treated the same way for every service.
    */
   longRateLimit?(res: Response): boolean;
-  /** A cheap whoami call proving the credential works. Read-only api. */
-  verify(api: ServiceApi, creds: ServiceCreds): Promise<ServiceIdentity>;
-  /** Token services with a revoke endpoint: revoke the credential at disconnect. Resolves true when confirmed. */
-  revoke?(api: ServiceApi, creds: ServiceCreds): Promise<boolean>;
+  /** A cheap whoami call proving the credential works. Read-only api (and, for transport services, read-only rpc). */
+  verify(api: ServiceApi, creds: ServiceCreds, rpc?: ServiceRpc): Promise<ServiceIdentity>;
+  /**
+   * Revoke the credential at disconnect, where the service can. Resolves true when confirmed. Transport services get
+   * an rpc that may call their `revoke` operations (and `read` ones).
+   */
+  revoke?(api: ServiceApi, creds: ServiceCreds, rpc?: ServiceRpc): Promise<boolean>;
+  /** Services that do not speak HTTP: see RpcTransport. `apiHosts` must then be []. */
+  transport?: RpcTransport;
+  /**
+   * A hard cap on `publishes` write tools per account, whatever the level: at most `perHour` runs in any rolling hour
+   * and one per `minIntervalSec`. The kit counts runs in the store and checks before plan() (dry runs and queueing
+   * included) and again right before run(); a run is counted when it starts, so a failed send still counts.
+   */
+  sendLimit?: { perHour: number; minIntervalSec: number };
+  /** A plain warning shown on the /connect card (risks the owner must know before connecting). */
+  warning?: string;
   /**
    * Telegram-style APIs that answer 429 with the wait in the JSON body rather than a Retry-After header: the wait in
    * seconds, read from the parsed body. The kit then honours it like Retry-After (up to 20 s; longer fails at once).

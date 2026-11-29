@@ -176,7 +176,7 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
 }
 
 function reconnectHref(a: AccountStatus): string {
-  const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : `/connect/service/${a.provider}/start`;
+  const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : serviceDef(a.provider).startPath;
   return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
 }
 
@@ -496,6 +496,7 @@ function ServiceCard({
         </span>
       </header>
       <p className="service-gives">{s.gives}</p>
+      {s.warning && <p className="service-warning notice notice-warn">{s.warning}</p>}
       {!setup.ready && setup.missing.length > 0 && (
         <p className="service-missing">
           Missing:{" "}

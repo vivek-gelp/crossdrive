@@ -48,6 +48,8 @@ export interface ServiceDef {
   readOnly?: boolean;
   /** What a new connection is allowed to do. */
   startsAs: string;
+  /** Kit services: a plain warning shown on the card before connecting. */
+  warning?: string;
   /** Variables the server needs before Connect can work (display names). */
   envVars: { name: string; value: (src: EnvSource) => string | undefined }[];
   guide: string;
@@ -120,9 +122,15 @@ export function kitEntry(k: KitServiceDef): ServiceDef {
   const raiseTo = k.defaultRaiseTo ?? (publishes ? "approve" : "write");
   const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels, raiseTo, publishes, readOnly, guide: docsUrl(k.docs), startsAs };
   const a = k.auth;
+  if (k.warning) Object.assign(base, { warning: k.warning });
   if (a.kind === "oauth") {
     const { clientId, clientSecret } = a.env;
     return { ...base, kind: "redirect", startPath: `/connect/service/${k.id}/start`, extra: "none", envVars: [prefixed(clientId), prefixed(clientSecret)] };
+  }
+  if (a.kind === "steps") {
+    // Opt-in flag: offered only when the variable is exactly "1".
+    const flag = { name: `${envName(a.enableEnv)}=1`, value: (src: EnvSource) => (env(a.enableEnv, src)?.trim() === "1" ? "1" : undefined) };
+    return { ...base, kind: "redirect", startPath: a.startPath, extra: "none", envVars: [flag] };
   }
   return {
     ...base,

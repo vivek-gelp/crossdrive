@@ -28,6 +28,7 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
   let token = creds.accessToken;
   const headers = async (): Promise<Record<string, string>> => {
     if (auth.kind === "token") return auth.headers(creds);
+    if (auth.kind === "steps") return {};
     if (!token && opts.accessToken) {
       token = await opts.accessToken();
       secretValues.push(token);

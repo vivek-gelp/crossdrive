@@ -9,13 +9,15 @@
  */
 import { connectedAccountRecord } from "../accounts";
 import { appendAudit } from "../audit";
-import { isValidLabel, LABEL_RE } from "../config";
+import { encKey, isValidLabel, LABEL_RE } from "../config";
+import { decryptJson, encryptJson } from "../crypto";
 import { assertLabelFree } from "../providers/connect";
 import { issueProviderState, verifyProviderState } from "../providers/state";
-import { loadAccounts, upsertAccount, type Account, type AccountProvider } from "../store";
+import { getStore, loadAccounts, upsertAccount, type Account, type AccountProvider } from "../store";
 import { apiFor, apiForAccount, credsOf } from "./context";
 import { redact } from "./http";
 import { serviceById } from "./index";
+import { rpcFor } from "./rpc";
 import { clearOAuthTokens, exchangeCode, isOAuthService, oauthAuthorizeUrl, refreshOAuthToken, revokeOAuthToken, type OAuthService } from "./oauth";
 import type { ServiceCreds, ServiceDef, ServiceIdentity, TokenAuth } from "./types";
 
@@ -56,14 +58,84 @@ export async function connectTokenService(def: ServiceDef, form: URLSearchParams
   const creds = readTokenFields(def.auth, form);
   const secrets = Object.values(creds.secrets);
   let who: ServiceIdentity;
+  const rpc = rpcFor(def, creds, "read");
   try {
-    who = await def.verify(apiFor(def, creds, { readOnly: true }), creds);
+    who = await def.verify(apiFor(def, creds, { readOnly: true }), creds, rpc);
   } catch (e) {
     throw new Error(redact(`${def.name} did not accept these credentials: ${e instanceof Error ? e.message : String(e)}. Nothing was stored.`, secrets));
+  } finally {
+    await rpc?.close();
   }
   await upsertAccount(serviceRecord(def, label, creds, who, "", existing));
   await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}` }).catch(() => undefined);
   return label;
+}
+
+/**
+ * Store an account a multi-step sign-in (StepsAuth) has verified: the same record and audit entry as a token connect
+ * (level "read", mail "off"; a reconnect keeps the level). `creds.secrets` are stored encrypted with the account.
+ */
+export async function storeConnectedService(def: ServiceDef, label: string, creds: ServiceCreds, who: ServiceIdentity, admin: string, reconnect: boolean): Promise<string> {
+  if (def.auth.kind !== "steps") throw new Error(`${def.name} is not connected through its own sign-in pages.`);
+  if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}.`);
+  const existing = await assertLabelFree(label, def.id as AccountProvider);
+  if (existing && !reconnect) throw new Error(`"${label}" is already connected. Use Reconnect on its card, or pick another label.`);
+  await upsertAccount(serviceRecord(def, label, creds, who, "", existing));
+  await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}` }).catch(() => undefined);
+  return label;
+}
+
+/** Before the first step of a multi-step sign-in: the label is valid and free (or this is a reconnect of it). */
+export async function assertConnectableLabel(def: ServiceDef, label: string, reconnect: boolean): Promise<void> {
+  if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}: lower-case letters, digits and hyphens, starting with a letter.`);
+  const existing = await assertLabelFree(label, def.id as AccountProvider);
+  if (existing && !reconnect) throw new Error(`"${label}" is already connected. Use Reconnect on its card, or pick another label.`);
+  if (!existing && reconnect) throw new Error(`"${label}" is not connected; connect it as a new account.`);
+}
+
+/** Where an unfinished multi-step sign-in waits: one encrypted row per service and label. */
+const PENDING_PREFIX = "connect-pending/";
+export const PENDING_CONNECT_TTL_MS = 10 * 60_000;
+
+function pendingPath(def: ServiceDef, label: string): string {
+  if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}.`);
+  return `${PENDING_PREFIX}${def.id}/${label}`;
+}
+
+/**
+ * Keep the state between two steps of a sign-in (StepsAuth), encrypted with the accounts key, for at most 10 minutes,
+ * bound to the admin who started it. The state may hold secrets (an api hash, a partial session); never log it.
+ */
+export async function savePendingConnect(def: ServiceDef, label: string, admin: string, state: Record<string, string>, now = new Date()): Promise<void> {
+  const row = { admin, state, expiresAt: new Date(now.getTime() + PENDING_CONNECT_TTL_MS).toISOString() };
+  await getStore().write(pendingPath(def, label), encryptJson(row, encKey()));
+}
+
+/** The pending state, or an error saying to start again (missing, expired, or started by another admin). */
+export async function readPendingConnect(def: ServiceDef, label: string, admin: string, now = new Date()): Promise<Record<string, string>> {
+  const text = await getStore().read(pendingPath(def, label));
+  const again = "start again from /connect";
+  if (!text) throw new Error(`No sign-in for "${label}" is waiting; ${again}.`);
+  let row: { admin: string; state: Record<string, string>; expiresAt: string };
+  try {
+    row = decryptJson(text, encKey());
+  } catch {
+    throw new Error(`The waiting sign-in for "${label}" could not be read; ${again}.`);
+  }
+  if (Date.parse(row.expiresAt) <= now.getTime()) {
+    await clearPendingConnect(def, label);
+    throw new Error(`The sign-in for "${label}" expired (after 10 minutes); ${again}.`);
+  }
+  if (row.admin !== admin) throw new Error(`This sign-in was started by a different admin session; ${again}.`);
+  return row.state;
+}
+
+/** Remove the pending row (Crossdrive's own bookkeeping, never a user's data). */
+export async function clearPendingConnect(def: ServiceDef, label: string): Promise<void> {
+  const store = getStore();
+  const path = pendingPath(def, label);
+  if (store.remove) await store.remove(path);
+  else await store.write(path, "");
 }
 
 /** URL of an oauth service's authorise screen for `label`. */
@@ -119,7 +191,12 @@ export async function checkServiceAccount(account: Account): Promise<{ expiresIn
   const def = requireService(account.provider ?? "");
   let expiresInSec: number | undefined;
   if (isOAuthService(def)) expiresInSec = (await refreshOAuthToken(def as OAuthService, account)).expiresInSec;
-  await def.verify(apiForAccount(def, account, { readOnly: true }), credsOf(account));
+  const rpc = rpcFor(def, credsOf(account), "read", accountSecretValues(account));
+  try {
+    await def.verify(apiForAccount(def, account, { readOnly: true }), credsOf(account), rpc);
+  } finally {
+    await rpc?.close();
+  }
   return expiresInSec === undefined ? {} : { expiresInSec };
 }
 
@@ -131,7 +208,16 @@ export async function revokeServiceAccount(account: Account): Promise<boolean> {
   if (isOAuthService(def)) return account.refresh_token ? revokeOAuthToken(def, account.refresh_token) : false;
   if (!def.revoke) return false;
   // The revoke call itself may need a write method (DELETE of a token grant is the service's revoke endpoint, not data).
-  return def.revoke(apiFor(def, credsOf(account), { readOnly: false, allowDelete: true }), credsOf(account));
+  const rpc = rpcFor(def, credsOf(account), "revoke", accountSecretValues(account));
+  try {
+    return await def.revoke(apiFor(def, credsOf(account), { readOnly: false, allowDelete: true }), credsOf(account), rpc);
+  } finally {
+    await rpc?.close();
+  }
+}
+
+function accountSecretValues(account: Account): string[] {
+  return [...Object.values(account.secrets ?? {}), account.refresh_token].filter(Boolean);
 }
 
 /** Labels of connected accounts per service id (for registering only the tools of connected services). */

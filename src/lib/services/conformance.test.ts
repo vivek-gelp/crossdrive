@@ -21,6 +21,7 @@ import { isDeclaredReadOnlyPost, SERVICES } from "./index";
 import { clearOAuthTokens } from "./oauth";
 import { approveItem, listOutbox, OUTBOX_TTL_MS, rejectItem } from "./outbox";
 import { registerServiceTools } from "./registrar";
+import { rpcFor, setRpcOpener } from "./rpc";
 import type { ConformanceFake, ServiceConformance } from "./testing/conformance";
 import type { AnyToolDef, ServiceDef } from "./types";
 
@@ -107,11 +108,32 @@ describe.each(ids)("service %s", (id) => {
       sent.push({ method: (init?.method ?? "GET").toUpperCase(), url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url });
       return fake.fetch(input, init);
     }) as typeof fetch);
+    // Transport services: every operation counts as a request; "rpc:<op>" in sent.
+    const rpc = fake.rpc;
+    setRpcOpener(
+      rpc
+        ? async (service, creds) => {
+            const conn = await rpc(service, creds);
+            return {
+              call: (method, params) => {
+                requests++;
+                sent.push({ method: "RPC", url: `rpc:${method}` });
+                return conn.call(method, params);
+              },
+              close: () => conn.close(),
+            };
+          }
+        : undefined,
+    );
     setStore(memoryStore());
     clearOAuthTokens();
     const secrets: Record<string, string> = {};
     const config: Record<string, string> = {};
     if (def.auth.kind === "token") for (const f of def.auth.fields) if (c.form[f.name] !== undefined) (f.secret ? secrets : config)[f.name] = c.form[f.name]!;
+    if (c.account) {
+      Object.assign(secrets, c.account.secrets);
+      Object.assign(config, c.account.config);
+    }
     secretValues = Object.values(secrets);
     const svc = (label: string, mode: Account["mode"]): Account => ({
       label,
@@ -137,7 +159,8 @@ describe.each(ids)("service %s", (id) => {
   /** The kit's own OAuth refresh POSTs to the token endpoint; that is credential upkeep, not a call to the service API. */
   const isTokenRefresh = (r: { method: string; url: string }) => def.auth.kind === "oauth" && r.method === "POST" && r.url.split("?")[0] === def.auth.tokenUrl;
   /** Requests other than GET/HEAD that are not declared read-only POSTs (or the OAuth token refresh). */
-  const undeclaredWrites = () => sent.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(def, r.method, r.url) && !isTokenRefresh(r));
+  const isReadOperation = (r: { method: string; url: string }) => r.method === "RPC" && (def.transport?.read ?? []).includes(r.url.slice(4));
+  const undeclaredWrites = () => sent.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(def, r.method, r.url) && !isTokenRefresh(r) && !isReadOperation(r));
 
   const noSecret = (s: string) => {
     for (const v of secretValues) expect(s.includes(v), "a credential leaked").toBe(false);
@@ -154,6 +177,7 @@ describe.each(ids)("service %s", (id) => {
 
   afterEach(() => {
     setProviderFetch(undefined);
+    setRpcOpener(undefined);
     setProviderSleep(undefined);
     setStore(undefined);
     for (const k of Object.keys(ENV)) delete process.env[k];
@@ -163,6 +187,7 @@ describe.each(ids)("service %s", (id) => {
     expect(["Files & mail", "Code", "Work tools", "Social & messaging", "Money", "Data"]).toContain(def.category);
     expect(existsSync(join(dir, "..", "..", "..", "docs", def.docs)), `docs/${def.docs}`).toBe(true);
     expect(Object.keys(c.samples).sort()).toEqual(def.tools.map((t) => t.name).sort());
+    if (def.transport) expect(typeof c.fake().rpc, "a transport service's fake supplies rpc").toBe("function");
   });
 
   it("states honest annotations and adds dryRun to every write tool", () => {
@@ -345,7 +370,24 @@ describe.each(ids)("service %s", (id) => {
     for (const h of fake.hosts()) expect(allowed).toContain(h);
   });
 
+  it("guarded transport: undeclared operations refused, read-only views refuse writes, revoke only at disconnect, no HTTP at all", async () => {
+    if (!def.transport) return;
+    const t = def.transport;
+    const account = await getAccount("svc-write");
+    const creds = { secrets: { ...account.secrets }, config: { ...account.service?.config } };
+    const api = apiForAccount(def, account, { readOnly: false });
+    await expect(api.get("https://example.com/x")).rejects.toThrow(/refusing a request/);
+    const write = rpcFor(def, creds, "write")!;
+    await expect(write.call("__crossdrive_undeclared__", {})).rejects.toThrow(/not declared/);
+    for (const op of t.write) await expect(write.readOnlyView().call(op, {})).rejects.toThrow(/may only read/);
+    for (const op of t.revoke ?? []) await expect(write.call(op, {})).rejects.toThrow(/only used when the owner disconnects/);
+    await expect(rpcFor(def, creds, "read")!.call(t.write[0] ?? "__none__", {})).rejects.toThrow(/may only read|not declared/);
+    await write.close();
+    expect(requests).toBe(0);
+  });
+
   it("guarded fetch: no DELETE, no other host, no plain http, read-only views refuse writes", async () => {
+    if (def.transport) return;
     const account = await getAccount("svc-write");
     const api = apiForAccount(def, account, { readOnly: false });
     const base = typeof def.apiBase === "function" ? def.apiBase(account.service?.config ?? {}) : def.apiBase;
