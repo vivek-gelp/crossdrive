@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Every drive you own. One safe connection for your AI.</strong></p>
+<p align="center"><strong>Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it.</strong></p>
 
 <p align="center">
   <a href="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml"><img src="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -15,16 +15,36 @@
   <a href="https://mcpservers.org/servers/vivek-gelp/crossdrive"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
 </p>
 
-Crossdrive is a guarded file-and-mail layer between an AI client and your Google Drive and Gmail accounts (OneDrive
-and Dropbox in beta), run as a remote [MCP](https://modelcontextprotocol.io) server you host yourself. Every account
-sits under a label you choose, so a request always names `work:/Contracts` or `personal:/Taxes` and nothing is ever
-done "in whichever account". The rules are enforced by the server, not by the chat app: each account can be read-only,
-each Gmail account has its own mail mode (off, draft or send), delete means trash, writes can be dry-run first and
-undone, every write is audited, and unknown arguments are refused. It also works between accounts: copy files and
-folder trees from one account to another, or move them with the source trashed only after the copy is verified; find
-duplicates across accounts; and search every account at once, with any account that failed named in the result. It
-speaks plain MCP rather than belonging to one AI vendor, and your tokens stay in your own Vercel storage. So far only
-the Claude desktop app has been verified as a client.
+Crossdrive gives an AI assistant safe access to all your accounts: one self-hosted [MCP](https://modelcontextprotocol.io)
+server, one connector, every Google Drive and Gmail account you own (Outlook, OneDrive and Dropbox in beta), each under a
+label you choose. Connecting many accounts is the hook. The lasting reason to use it is that the server, not the chat
+app, decides what the AI may do with them.
+
+### What makes it safe
+
+Each rule is enforced in code before any provider is called, not requested in a prompt.
+
+- **Trash is the only delete.** No tool permanently deletes a file or a message, and none can be added.
+- **Read-only accounts.** Mark an account read-only and every write to it is refused, including as the source of a cross-account copy.
+- **Mail mode per account.** Off, draft or send. New accounts start at draft, so the AI can prepare a message and you send it.
+- **Recipient allowlist.** Set `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` and mail goes only to those addresses or domains; the AI cannot extend the list.
+- **Dry runs.** Most write tools accept `dryRun`, and `batch` and `transfer` preview by default. Sending mail has no dry run: that is what draft mode is for.
+- **Undo.** Moves, renames, trashes and untrashes can be reversed from the audit log. Copies, shares and sent mail cannot.
+- **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Never file contents, mail bodies or tokens.
+
+### Who it is for
+
+People with personal and work accounts, and especially people who run several companies or clients (founders,
+consultants, agencies), where acting in the wrong account or sending or deleting something unreviewed is expensive.
+Every request names its account (`work:/Contracts`, `personal:/Taxes`), so nothing happens "in whichever account".
+
+### Why self-hosted
+
+You run Crossdrive on your own server. Your sign-ins and refresh tokens (encrypted with AES-256-GCM) stay in your own
+storage, not with a third-party broker, and you use your own Google and Microsoft app registrations, so nobody else
+holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
+app has been verified as a client. More work tools (GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot, accounting)
+are in progress.
 
 ## Do you need this?
 

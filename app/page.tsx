@@ -5,58 +5,35 @@ export const dynamic = "force-dynamic";
 
 const GITHUB = "https://github.com/vivek-gelp/crossdrive";
 
-const WHAT = [
+const PROOF = [
   {
-    title: "Every account under a label",
-    body: "Connect your Google accounts and give each a label. Every request names its account, as in work:/Finance/2026 or personal:/Taxes, so nothing is ever done in whichever account happens to be connected.",
+    title: "Safe by rule",
+    body: "Read-only accounts, mail off, draft or send per account, a recipient allowlist, trash-only delete, dry runs, undo and an audit log. The server enforces each one, so a confused assistant cannot talk its way past them.",
   },
   {
-    title: "Between accounts",
-    body: "Copy or move files and whole folder trees from one account to another, with the source trashed only after a move is verified. Find duplicates across accounts, and search every account at once with any account that failed named. Between Google Drive, OneDrive and Dropbox this is beta and not yet tested against live accounts.",
+    title: "Every account in one place",
+    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. OneDrive, Outlook and Dropbox are in beta.",
   },
   {
-    title: "Mail mode per account",
-    body: "Each Gmail account is set to off, draft or send on its own, so a work account can stay draft-only while another may send. New accounts start at draft. Search, read, label and save attachments to the right folder.",
-  },
-  {
-    title: "Not tied to one AI app",
-    body: "It is a remote MCP server with OAuth, meant for any client that can add one, and your tokens stay in your own storage. So far only the Claude desktop app has been verified as a client; Claude Code, ChatGPT and others are untested.",
+    title: "Runs on your own server",
+    body: "Your sign-ins and encrypted tokens stay in storage you own, with your own Google and Microsoft app. No third-party broker sits in between, and nobody else holds keys to your mail and files.",
   },
 ];
 
-const NEED = [
-  "Your AI assistant does not let you connect several accounts. Claude is rolling out support for more than one Gmail and Drive account slowly, so many people do not have it yet; ChatGPT and other assistants may not offer it at all. Crossdrive works today, in any MCP client.",
-  "You want to connect more than three accounts. There is no fixed limit: connect every Google account you use, each under its own label, plus OneDrive or Dropbox (beta, not yet tested on live accounts).",
-  "You want rules per account, enforced on the server: read-only accounts, mail off, draft or send per account, trash-only delete, dry run, undo and an audit log.",
-  "You want to work between accounts: copy or move files and folder trees, find duplicates across accounts, one search that names any account that failed.",
-  "You want your own hosting, not tied to one AI vendor: tokens in your own storage, and any MCP client can connect (only the Claude desktop app verified so far).",
+const CAN = [
+  "Read and search every connected account, all at once",
+  "Draft mail and replies for you to review",
+  "Move, rename and copy files, with a dry run first",
+  "Copy or move folders between accounts",
+  "Send mail only from an account you set to send",
 ];
 
-const SAFETY = [
-  {
-    title: "Trash only",
-    body: "There is no permanent-delete call in the code. Deleting means moving to the provider's trash, where you can restore it.",
-  },
-  {
-    title: "Read-only accounts",
-    body: "Mark any account read-only and the server rejects every write to it, whatever the assistant asks for. Copying out of it streams the files, so not even a temporary permission is added.",
-  },
-  {
-    title: "Dry run, then undo",
-    body: "Most writes can be previewed with a dry run first. Moves, renames and trashes are logged with an id that undo can roll back.",
-  },
-  {
-    title: "Audit log",
-    body: "Each write is recorded with time, client, account, action and file ids; mail entries add recipients and subject. File contents and mail bodies are not logged.",
-  },
-  {
-    title: "Per-client consent",
-    body: "No client gets a token until you sign in and approve it. Clients that should only look can be given read-only access.",
-  },
-  {
-    title: "Content is data",
-    body: "Text inside files and emails is returned as untrusted data. Instructions found in a document never become tool calls on their own.",
-  },
+const CANNOT = [
+  "Permanently delete a file or a message",
+  "Write to an account you marked read-only",
+  "Send from an account set to draft or off",
+  "Send to an address outside your allowlist",
+  "Change anything without an audit entry",
 ];
 
 export default function Home() {
@@ -64,21 +41,63 @@ export default function Home() {
   return (
     <div className="stack" style={{ gap: 40 }}>
       <section className="hero">
-        <h1>Every drive you own. One safe connection for your AI.</h1>
+        <p className="eyebrow">Safe access to all your accounts</p>
+        <h1>Your AI can read everything and draft anything. It can&apos;t delete, and it can&apos;t send unless you allow it.</h1>
         <p className="sub">
-          A guarded file-and-mail layer you host yourself. Every account sits under its own label, the server enforces
-          the rules for each one, and files can be copied, moved and searched between accounts. Google Drive and
-          Gmail, with OneDrive and Dropbox in beta.
+          Crossdrive is an open-source MCP server you host yourself. It gives your AI assistant one connector to every
+          Google Drive and Gmail account you own, and the server, not the chat app, enforces the rules for each one.
         </p>
         <div className="row" style={{ marginTop: 24 }}>
           <Link href="/setup" className="btn btn-primary">
             Set up this instance
           </Link>
+          <Link href="/connect" className="btn">
+            Connect accounts
+          </Link>
           <a href={GITHUB} className="btn" rel="noopener">
             View on GitHub
           </a>
         </div>
+      </section>
 
+      <section>
+        <div className="grid grid-3">
+          {PROOF.map((f) => (
+            <div className="card" key={f.title}>
+              <h3>{f.title}</h3>
+              <p>{f.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2>What your AI can and cannot do</h2>
+        <div className="grid">
+          <div className="card cando">
+            <h3>Can</h3>
+            <ul>
+              {CAN.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="card cando cannot">
+            <h3>Cannot</h3>
+            <ul>
+              {CANNOT.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <p className="muted">
+          New accounts start at draft mail. Reversing moves, renames and trashes is built in; copies and sent mail
+          cannot be undone.
+        </p>
+      </section>
+
+      <section className="hero" style={{ padding: 0 }}>
         <div className="demo" role="img" aria-label="Example: an assistant previews and then runs a copy of an invoices folder from one drive to another">
           <div className="demo-bar">
             <i style={{ background: "var(--teal)" }} />
@@ -114,54 +133,22 @@ export default function Home() {
       </section>
 
       <section className="card stack">
-        <h2 style={{ margin: 0 }}>Do you need this?</h2>
-        <p style={{ margin: 0 }}>You need Crossdrive if any of these is true:</p>
-        <ul style={{ margin: 0 }}>
-          {NEED.map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-        </ul>
+        <h2 style={{ margin: 0 }}>Who it is for</h2>
         <p style={{ margin: 0 }}>
-          If your assistant already lets you connect all your accounts, and you only need to read and draft across a
-          few of them, the built-in connector is simpler: it needs no setup.
+          People with personal and work accounts, and especially anyone who runs several companies or clients:
+          founders, consultants and agencies. For them, acting in the wrong account, or an unreviewed send or delete,
+          is costly. More work tools (GitHub, Slack, Notion, Linear, Jira, Stripe, HubSpot, accounting) are in
+          progress.
         </p>
       </section>
 
       <section>
-        <h2>What it does</h2>
-        <div className="grid">
-          {WHAT.map((f) => (
-            <div className="card" key={f.title}>
-              <h3>{f.title}</h3>
-              <p>{f.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section>
-        <h2>Safety is in the code</h2>
-        <p className="muted">
-          These rules are enforced by the server, not by a prompt. An assistant that misreads a request still cannot
-          get past them.
-        </p>
-        <div className="grid">
-          {SAFETY.map((f) => (
-            <div className="card" key={f.title}>
-              <h3>{f.title}</h3>
-              <p>{f.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section>
-        <h2>Your instance, your keys</h2>
+        <h2>Why self-hosted</h2>
         <ul>
           <li>You deploy it to your own Vercel account.</li>
           <li>It signs in to Google with your own Google Cloud project and OAuth client.</li>
           <li>Refresh tokens are encrypted at rest (AES-256-GCM) in storage you own.</li>
-          <li>No third-party service sits between your assistant and your files. The code is MIT licensed.</li>
+          <li>No third-party broker holds your tokens or sits between your assistant and your files. The code is MIT licensed.</li>
         </ul>
       </section>
 
