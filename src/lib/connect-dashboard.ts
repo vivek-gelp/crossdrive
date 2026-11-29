@@ -36,7 +36,9 @@ export interface ServiceDef {
   /** GET route that starts the provider's consent, or the POST route of a token form. */
   startPath: string;
   /** Second, optional field of a redirect connect form. */
-  extra: "email" | "org" | "none";
+  extra: "email" | "org" | "target" | "none";
+  /** extra "target": the kit OAuth service's connectTarget field. */
+  target?: { label: string; placeholder: string; help: string; pattern: string };
   /** Token services: fields and the where-do-I-get-this guidance. */
   token?: TokenForm;
   /** Kit services: what each level allows, in plain words. */
@@ -126,7 +128,15 @@ export function kitEntry(k: KitServiceDef): ServiceDef {
   if (k.warning) Object.assign(base, { warning: k.warning });
   if (a.kind === "oauth") {
     const { clientId, clientSecret } = a.env;
-    return { ...base, kind: "redirect", startPath: `/connect/service/${k.id}/start`, extra: "none", envVars: [prefixed(clientId), prefixed(clientSecret)] };
+    const t = a.connectTarget;
+    return {
+      ...base,
+      kind: "redirect",
+      startPath: `/connect/service/${k.id}/start`,
+      extra: t ? "target" : "none",
+      ...(t ? { target: { label: t.label, placeholder: t.placeholder, help: t.help, pattern: t.pattern.source.replace(/^\^|\$$/g, "") } } : {}),
+      envVars: [prefixed(clientId), prefixed(clientSecret)],
+    };
   }
   if (a.kind === "steps") {
     // Opt-in flag: offered only when the variable is exactly "1".
@@ -193,8 +203,20 @@ export interface Word {
 }
 
 /** Overall state of one account, in words a non-developer understands. */
-export function accountHealth(a: AccountStatus): Word & { detail?: string } {
+/** Days until a sign-in that cannot renew itself must be redone (OAuthAuth.trackReconnect), or undefined. */
+export function reconnectDays(a: Pick<AccountStatus, "reconnectBy">, now = Date.now()): number | undefined {
+  if (!a.reconnectBy) return undefined;
+  const t = Date.parse(a.reconnectBy);
+  return Number.isFinite(t) ? Math.floor((t - now) / 86_400_000) : undefined;
+}
+
+export const RECONNECT_WARN_DAYS = 10;
+
+export function accountHealth(a: AccountStatus, now = Date.now()): Word & { detail?: string } {
   if (!a.token.ok) return { word: "Needs reconnecting", tone: "err", detail: a.token.error };
+  const days = reconnectDays(a, now);
+  if (days !== undefined && days < 0) return { word: "Needs reconnecting", tone: "err", detail: `The sign-in expired on ${a.reconnectBy!.slice(0, 10)}. Reconnect it; nothing is sent until then.` };
+  if (days !== undefined && days < RECONNECT_WARN_DAYS) return { word: "Needs attention", tone: "warn", detail: `Reconnect in ${days === 0 ? "less than a day" : days === 1 ? "1 day" : `${days} days`} (by ${a.reconnectBy!.slice(0, 10)}): this sign-in cannot renew itself, and scheduled posts fail once it runs out.` };
   if (a.provider === "supabase" && !a.organization) return { word: "Needs reconnecting", tone: "warn", detail: "The organisation is not recorded; reconnect to bind it." };
   return { word: "Working", tone: "ok" };
 }

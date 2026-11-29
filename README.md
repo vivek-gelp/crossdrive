@@ -22,7 +22,7 @@ Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that
 account you have, each under a label you choose: Google Drive and Gmail today; in beta, Outlook, OneDrive, Dropbox,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
 Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
-YouTube and Postiz). Scheduling and wide platform coverage come through a self-hosted Postiz, with Crossdrive's approval
+YouTube, LinkedIn and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
@@ -52,7 +52,7 @@ storage, not with a third-party broker, and you use your own Google and Microsof
 holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
 app has been verified as a client. Work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
 Stripe, Xero, QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
-YouTube, Postiz) are in beta.
+YouTube, LinkedIn, Postiz) are in beta.
 
 ## Do you need this?
 
@@ -274,6 +274,9 @@ Outbox until you approve them:
   photos, carousels and reels by URL, reply, hide.
 - **YouTube** (sign-in with your Google OAuth client): channel, videos, playlists, comments and analytics; edit details,
   schedule, playlists, reply. No uploads.
+- **LinkedIn** (sign-in with your own Community-Management-only LinkedIn app, one label per page or your profile): the
+  page and its posts, reaction and comment counts, share statistics; post text, link cards, images or a PDF from Google
+  Drive (uploaded straight to LinkedIn), change a post's text, reshare. No deleting, comments or messages.
 - **Postiz** (your self-hosted Postiz, API key per organisation): channels, customers, posts with their state, errors
   and URLs, posting rules, free slots, media and analytics; cross-post to several channels in one call, scheduled at
   least 5 minutes ahead (never "now"), drafts, schedule or unschedule a draft, import media by URL. Postiz then

@@ -172,8 +172,9 @@ export class ServiceApi {
     for (let hop = 0; ; hop++) {
       if (streamed && hop > 0) throw new ServiceHttpError(`${this.o.service.name} ${method} ${this.shown(u)}: refused to follow a redirect with an upload body`, 0);
       this.check(method, u, textBody);
-      if (!this.o.readOnly && method !== "GET" && method !== "HEAD") this.o.onWriteAttempt?.();
+      // Credentials first: an expired sign-in fails here, before anything could have reached the service.
       const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...this.o.defaultHeaders, ...(await this.o.headers()), ...init.headers };
+      if (!this.o.readOnly && method !== "GET" && method !== "HEAD") this.o.onWriteAttempt?.();
       const inBody = this.o.retryAfterInBody;
       const policy: RetryPolicy = {
         statuses: RETRY_STATUSES,

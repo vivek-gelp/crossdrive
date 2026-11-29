@@ -264,6 +264,8 @@ describe("outbox and the outbox tool", () => {
     expect(html).toContain("Approve for");
     expect(html).toContain("The scheduling timer has stopped");
     expect(html).not.toContain("Reject all");
+    expect(html).toContain("approved by");
+    expect(html.match(/Scheduled<\/span>/g)?.length ?? 0).toBe(1);
     // Cancel through the action route.
     const [row] = await listOutbox("direct");
     const form = new URLSearchParams({ csrf: csrfToken(session, process.env.VAULT_JWT_SECRET!), action: "reject", label: "direct", id: row!.id });

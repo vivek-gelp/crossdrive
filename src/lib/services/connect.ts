@@ -177,13 +177,18 @@ export async function clearPendingConnect(def: ServiceDef, label: string): Promi
   else await store.write(path, "");
 }
 
-/** URL of an oauth service's authorise screen for `label`. */
-export async function oauthStartUrl(def: ServiceDef, label: string, admin: string, reconnect: boolean): Promise<string> {
+/** URL of an oauth service's authorise screen for `label`; `target` is the owner's OAuthAuth.connectTarget choice. */
+export async function oauthStartUrl(def: ServiceDef, label: string, admin: string, reconnect: boolean, target?: string): Promise<string> {
   if (!isOAuthService(def)) throw new Error(`${def.name} is connected with a token on /connect.`);
   if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}.`);
   const existing = await assertLabelFree(label, def.id as AccountProvider);
   if (existing && !reconnect) throw new Error(`"${label}" is already connected. Use Reconnect on its card, or pick another label.`);
-  const { state, challenge } = await issueProviderState({ provider: def.id, label, admin });
+  const ct = def.auth.connectTarget;
+  let chosen = (target ?? "").trim();
+  if (chosen && !ct) throw new Error(`${def.name} takes no extra choice at connect.`);
+  if (ct && chosen && (chosen.length > 120 || !ct.pattern.test(chosen))) throw new Error(`${ct.label} does not look right: ${ct.patternHint}`);
+  if (ct && !chosen && reconnect) chosen = existing?.service?.config?.target ?? "";
+  const { state, challenge } = await issueProviderState({ provider: def.id, label, admin, ...(chosen ? { target: chosen } : {}) });
   return oauthAuthorizeUrl(def, state, challenge);
 }
 
@@ -200,15 +205,15 @@ export async function oauthCallback(def: ServiceDef, params: URLSearchParams, ad
   if (!code) throw new Error(`Missing code from ${def.name}`);
   const existing = await assertLabelFree(st.label, def.id as AccountProvider);
   const tokens = await exchangeCode(def, code, st.verifier);
-  if (!tokens.refresh_token) throw new Error(`${def.name} returned no refresh token.`);
-  const refreshToken = tokens.refresh_token;
+  if (!tokens.refresh_token && !def.auth.allowNoRefreshToken) throw new Error(`${def.name} returned no refresh token.`);
+  const refreshToken = tokens.refresh_token ?? "";
   const fail = async (msg: string): Promise<never> => {
-    await revokeOAuthToken(def, refreshToken).catch(() => false);
-    throw new Error(redact(`${msg} Nothing was connected.`, [refreshToken, tokens.access_token]));
+    if (refreshToken) await revokeOAuthToken(def, refreshToken).catch(() => false);
+    throw new Error(redact(`${msg} Nothing was connected.`, [refreshToken, tokens.access_token].filter(Boolean)));
   };
   const creds: ServiceCreds = { secrets: {}, config: {}, accessToken: tokens.access_token };
   try {
-    if (def.auth.onConnect) creds.config = await def.auth.onConnect(apiFor(def, creds, { readOnly: true }), { params, tokens });
+    if (def.auth.onConnect) creds.config = await def.auth.onConnect(apiFor(def, creds, { readOnly: true }), { params, tokens, ...(st.target ? { target: st.target } : {}) });
   } catch (e) {
     return fail(`${def.name}: ${e instanceof Error ? e.message : String(e)}.`);
   }
@@ -219,10 +224,20 @@ export async function oauthCallback(def: ServiceDef, params: URLSearchParams, ad
     return fail(`${def.name} did not accept the new authorisation: ${e instanceof Error ? e.message : String(e)}.`);
   }
   if (tokens.scope) who = { ...who, scopes: tokens.scope.split(/[\s,]+/).filter(Boolean) };
-  await upsertAccount(serviceRecord(def, st.label, { secrets: {}, config: creds.config }, who, refreshToken, existing));
+  const config = { ...creds.config, ...(st.target ? { target: st.target } : {}), ...reconnectConfig(def, tokens) };
+  // Without a refresh token (allowNoRefreshToken) the access token itself is kept, encrypted with the account.
+  const secrets: Record<string, string> = refreshToken ? {} : { accessToken: tokens.access_token };
+  await upsertAccount(serviceRecord(def, st.label, { secrets, config }, who, refreshToken, existing));
   await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: st.label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}` }).catch(() => undefined);
   clearOAuthTokens(st.label);
   return st.label;
+}
+
+/** OAuthAuth.trackReconnect: when the owner must sign in again (refresh token's lifetime, else the access token's). */
+function reconnectConfig(def: OAuthService, t: { refresh_token?: string; expires_in?: number; refresh_token_expires_in?: number }, now = Date.now()): Record<string, string> {
+  if (!def.auth.trackReconnect) return {};
+  const sec = t.refresh_token ? t.refresh_token_expires_in : t.expires_in;
+  return typeof sec === "number" && sec > 0 ? { reconnectBy: new Date(now + sec * 1000).toISOString() } : {};
 }
 
 /** Live check for status and /connect: the credential still works (an oauth grant refreshes). */
@@ -230,6 +245,7 @@ export async function checkServiceAccount(account: Account): Promise<{ expiresIn
   const def = requireService(account.provider ?? "");
   let expiresInSec: number | undefined;
   if (isOAuthService(def)) expiresInSec = (await refreshOAuthToken(def as OAuthService, account)).expiresInSec;
+
   const rpc = rpcFor(def, credsOf(account), "read", accountSecretValues(account));
   try {
     await def.verify(apiForAccount(def, account, { readOnly: true }), credsOf(account), rpc);

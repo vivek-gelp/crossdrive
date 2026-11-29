@@ -223,6 +223,42 @@ contacts. WhatsApp free-form replies need the 24-hour customer service window re
 it only approved templates can be sent, and Meta charges per delivered template message. Arguments and limits per
 tool: the service's page in [docs/services/](services/README.md).
 
+### LinkedIn (beta)
+
+One label per author: a company page the signed-in member administers, or the member's own profile (chosen at connect
+time). Every tool refuses other authors' posts. See [services/linkedin.md](services/linkedin.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `linkedin_author` | read | The bound page (name, vanity name, URN, followers) or profile |
+| `linkedin_pages` | read | Pages the member administers, and which one the label is bound to |
+| `linkedin_posts` | read | The page's recent posts (pages only; `limit`, `start`) |
+| `linkedin_post` | read | One post by the bound author |
+| `linkedin_post_social` | read | Reaction counts by type and comment counts of one post |
+| `linkedin_page_stats` | read | Organic share statistics per day or month (last 12 months) |
+| `linkedin_post_create` | write, publishes, `sendAt` | Text, a link card, 1–20 images or one PDF from Google Drive (uploaded to LinkedIn) |
+| `linkedin_post_update` | write, publishes, `sendAt` | Replace a post's text |
+| `linkedin_reshare` | write, publishes, `sendAt` | Reshare a public post with optional text |
+
+### Scheduled sending: `sendAt` (beta)
+
+Publishing write tools without their own scheduling accept `sendAt` (ISO 8601 with an explicit offset, 2 minutes to 60
+days ahead). The call is checked now and stored; on "Ask me first" the owner approves it for its time on `/outbox`; on
+"Can act directly" it is scheduled at once. It goes out on the first dispatcher tick at or after the time. Needs
+`CRON_SECRET`, a timer and the Supabase store, else it is refused. The `outbox` tool lists scheduled items (state
+`scheduled`, `missed`, `scheduledFor`); no tool approves, cancels or sends now. Tools that keep their own scheduling
+argument and take no `sendAt`: `facebook_post_create`, `facebook_post_update`, `youtube_video_privacy_set`,
+`slack_message_post`, `slack_message_schedule`, `postiz_post_schedule`, `postiz_post_reschedule`. See
+[scheduling.md](scheduling.md).
+
+### Media from Google Drive (beta)
+
+`instagram_photo_publish`, `instagram_carousel_publish`, `instagram_reel_publish`, `telegram_photo_send`,
+`telegram_document_send`, `whatsapp_media_send` and `facebook_post_create` take, besides an https URL, a Drive file
+`{"account": "<google label>", "fileId": "..."}`: checked at preview and approval, copied to a random public link only
+when sent, removed after 24 hours (Supabase store only). `linkedin_post_create` uploads Drive files straight to
+LinkedIn. `whatsapp_template_send` header media still takes a URL only.
+
 ## Conventions
 
 - Errors come back as tool results with `isError` and a plain message, never as silent empty results.

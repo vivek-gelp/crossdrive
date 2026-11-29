@@ -105,9 +105,25 @@ export interface OAuthAuth extends ConnectGuide {
   headers?(creds: ServiceCreds): Record<string, string>;
   /**
    * After the code exchange: values to keep in the account's config (a tenant or realm id from the callback query or
-   * a connections call). Runs with an api that may only read.
+   * a connections call). Runs with an api that may only read. `target` is the owner's choice from `connectTarget`
+   * (absent when none was given), carried through the signed state.
    */
-  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string } }): Promise<Record<string, string>>;
+  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string }; target?: string }): Promise<Record<string, string>>;
+  /**
+   * One extra, non-secret choice the owner makes before the sign-in (which LinkedIn page a label posts as), shown as a
+   * field on /connect and passed to `onConnect` as `target`. A reconnect without one reuses the stored config.target.
+   */
+  connectTarget?: { label: string; placeholder: string; help: string; pattern: RegExp; patternHint: string };
+  /**
+   * Services whose apps may not get a refresh token (LinkedIn without programmatic refresh): store the access token
+   * itself, encrypted with the account, until it expires; the card then counts down to the reconnect.
+   */
+  allowNoRefreshToken?: boolean;
+  /**
+   * Record config.reconnectBy at connect time (the refresh token's lifetime, or the access token's when there is no
+   * refresh token), so status and /connect can say "reconnect in N days" and flag it under 10 days.
+   */
+  trackReconnect?: boolean;
 }
 
 /**

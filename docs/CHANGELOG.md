@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 1.6.0 (2026-11-30)
+
+Approve now, post at a set time; Google Drive files as media; LinkedIn. **None of this has been tested against live
+accounts or a live timer**: the tests run against fakes built from current documentation.
+
+- **Scheduled sending (kit).** Every publishing service tool without its own scheduling takes `sendAt` (ISO 8601 with
+  an explicit offset, 2 minutes to 60 days ahead). On "Ask me first" the item waits on `/outbox`; approving moves it to
+  **Scheduled** without sending. On "Can act directly" it is scheduled at once. `POST /api/cron/dispatch` (bearer
+  `CRON_SECRET`; 404 without it) sends due items oldest first, each behind a single-use marker so overlapping ticks
+  cannot double-send, re-reading the account and re-checking first, within 40 s per tick. Items more than
+  `CROSSDRIVE_SCHEDULE_GRACE_HOURS` (default 6) late, or still unapproved at their time, become **missed** (Send now /
+  Cancel). Scheduled items do not expire. Without `CRON_SECRET`, or on the Blob store, `sendAt` is refused. Tools that
+  keep their own scheduling (`nativeSchedule`): Facebook post create/update, YouTube privacy, Slack, Postiz. The
+  `outbox` tool lists scheduled items without content; no tool approves, cancels or sends now. Timer health on
+  `/setup` (off / on / stalled), a stalled banner on `/outbox`, `scheduler` in `/health`. Timer recipes in
+  `deploy/scheduler/` (n8n workflow, Supabase pg_cron, crontab) and `docs/scheduling.md`; `vercel.json` adds a daily
+  dispatcher call as a safety net only.
+- **Media from Google Drive.** Instagram photo/carousel/reel, Telegram photo/document, WhatsApp media and Facebook post
+  photos take, besides an https URL, a Drive file `{account, fileId}`. It is checked at preview and approval and
+  copied, only when sent, to a random public link in the store's Supabase Storage (bucket `crossdrive-media`), removed
+  after 24 hours or at once if the send fails. Type allowlist, `CROSSDRIVE_MEDIA_MAX_MB` (default 50). Audit: file id
+  and size. Refused on the Blob store. `whatsapp_template_send` header media still takes a URL only.
+- **LinkedIn (beta).** One label per page or for your own profile, chosen at connect (`page:<vanity>` or `me`), through
+  your own app with only the Community Management API product (`CROSSDRIVE_LINKEDIN_CLIENT_ID` / `_SECRET`, redirect
+  `/connect/service/linkedin/callback`). Read: `linkedin_author`, `linkedin_pages`, `linkedin_posts`, `linkedin_post`,
+  `linkedin_post_social`, `linkedin_page_stats`. Write (publishing, with `sendAt`): `linkedin_post_create` (text, link
+  card, 1–20 images or one PDF from Drive, uploaded straight to LinkedIn), `linkedin_post_update`, `linkedin_reshare`.
+  Pinned `LinkedIn-Version: 202611` with a test that fails at 10 months. 60-day sign-ins: the card counts down to the
+  reconnect. See `docs/services/linkedin.md`.
+- **Kit:** `OAuthAuth.connectTarget` (one non-secret choice carried in the signed state to `onConnect`),
+  `allowNoRefreshToken` and `trackReconnect`; `ServiceApi` streams upload bodies (sent once, never retried) and
+  resolves credentials before marking a write as attempted, so an expired sign-in reads as "failed, not sent".
+
 ## 1.5.0 (2026-11-29)
 
 Postiz behind Crossdrive, company grouping, a deploy kit for Postiz and a privacy page that covers every service.

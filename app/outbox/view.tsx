@@ -208,24 +208,25 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
       </dl>
       <p className="ob-meta">
         Requested by <b>{it.requestedBy}</b>
-        {it.client && it.client !== it.requestedBy ? <> (client {it.client})</> : null} · {ago(it.createdAt, now)} ({when(it.createdAt)}) · expires {until(it.expiresAt, now)} ·{" "}
-        <code>{it.tool}</code>
+        {it.client && it.client !== it.requestedBy ? <> (client {it.client})</> : null} · {ago(it.createdAt, now)} ({when(it.createdAt)})
+        {view.state === "scheduled" ? (
+          <>
+            {" "}
+            · approved by <b>{it.approvedBy ?? it.requestedBy}</b>
+          </>
+        ) : (
+          <> · expires {until(it.expiresAt, now)}</>
+        )}{" "}
+        · <code>{it.tool}</code>
       </p>
       <div className="ob-actions">
-        {view.state === "scheduled" ? (
-          <span className="status status-ok">
-            <span className="status-mark" aria-hidden="true">
-              ◷
-            </span>
-            Scheduled
-          </span>
-        ) : view.state === "missed" ? (
-          <span className="status status-err">
-            <span className="status-mark" aria-hidden="true">
-              ✕
-            </span>
-            Missed its time, not sent
-          </span>
+        {view.state === "scheduled" ? null : view.state === "missed" ? (
+          <form method="post" action="/outbox/action">
+            <Hidden csrf={csrf} action="send-now" label={it.label} id={it.id} />
+            <button type="submit" className="btn btn-primary">
+              Send now
+            </button>
+          </form>
         ) : view.state === "unknown" ? (
           <details className="danger">
             <summary className="btn">Send again anyway…</summary>

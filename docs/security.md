@@ -137,6 +137,35 @@ instead of being run; nothing reaches the service until the owner approves the i
 - **Secrets in URLs.** Telegram's Bot API takes the bot token in the URL path. The kit inserts it (`pathSecret`) and
   shows the path as `/bot[redacted]/<method>` in every error; it never reaches results, the audit log or the outbox.
 
+### Scheduled sending and the dispatcher (beta)
+
+- `sendAt` adds no power: the call is checked (`plan()`) at call time like any write; on "Ask me first" it waits for
+  the owner's approval, which moves it to scheduled without sending; on "Can act directly" it is stored as scheduled.
+  No MCP tool approves, cancels, sends now or changes a level (checked by `server-tools.test.ts`).
+- The dispatcher `POST /api/cron/dispatch` exists only when `CRON_SECRET` is set (404 otherwise) and needs
+  `Authorization: Bearer <CRON_SECRET>` (compared in constant time). It takes no input: it can only send items the
+  owner (or a "Can act directly" level) already approved, at or after their time. Answers carry ids and counts only.
+- Before each send the dispatcher re-reads the account (gone, another service, back at Read only: nothing is sent),
+  runs `plan()` again and audits with the approver as actor, the requester, the approval id and the planned time.
+  A single-use marker per item (`createIfAbsent`) keeps overlapping ticks from sending twice. Items more than
+  `CROSSDRIVE_SCHEDULE_GRACE_HOURS` (default 6) late are marked missed, never sent late without the owner.
+- Scheduled items hold post text and are encrypted at rest like every outbox item.
+- Leaked `CRON_SECRET`: someone could make approved items go out on time (not early, not twice, nothing new). Rotate it
+  in Vercel and in the timer.
+
+### Media staging (beta)
+
+- A Google Drive file used as media for a platform that fetches by link is copied, **only when the item is sent**,
+  into a public bucket (`crossdrive-media`) of the Supabase project the store uses, at a random 128-bit name. Anyone
+  holding that link can download the file until it is removed after 24 hours (the dispatcher tick and opening
+  `/outbox` remove old copies; a failed send removes its copy at once). Do not use Drive media for anything that must
+  not become briefly public; the approval card says so.
+- Only Google Drive (through the existing Drive client, with the account's own token) is read, only the store's
+  Supabase Storage is written; no arbitrary URL is fetched. Type allowlist (images, MP4/MOV, PDF), size cap
+  `CROSSDRIVE_MEDIA_MAX_MB` (default 50), checked again while streaming. On Blob, Drive references are refused.
+- LinkedIn uploads go straight from Drive to LinkedIn's own upload host (`www.linkedin.com`), never through the bucket.
+- The audit log records file id and size, never the link.
+
 ### WhatsApp webhook (public route, beta)
 
 `/api/hooks/whatsapp/<label>` is the only public route that accepts data from outside. It exists only for a WhatsApp

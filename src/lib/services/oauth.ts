@@ -62,6 +62,8 @@ export interface OAuthTokens {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
+  /** LinkedIn: seconds until the refresh token itself expires (it is not extended by refreshing). */
+  refresh_token_expires_in?: number;
   scope?: string;
 }
 
@@ -130,8 +132,23 @@ export function clearOAuthTokens(label?: string) {
 
 const isGrantError = (e: unknown) => e instanceof ProviderError && (e.status === 400 || e.status === 401 || e.status === 403);
 
+/** Account plus the message used when its sign-in has run out. */
+export function reconnectMessage(def: ServiceDef, label: string, at?: string): string {
+  return `${def.name} sign-in for ${label} ${at ? `expired on ${at.slice(0, 10)}` : "has no usable token"}; reconnect ${def.name} on /connect (Reconnect on the ${label} card). Nothing was sent.`;
+}
+
 async function doRefresh(def: OAuthService, label: string): Promise<{ token: string; expiresInSec: number }> {
-  const stored = (await getAccount(label, { fresh: true })).refresh_token;
+  const account = await getAccount(label, { fresh: true });
+  const stored = account.refresh_token;
+  if (!stored && def.auth.allowNoRefreshToken) {
+    // No refresh token (allowNoRefreshToken): the stored access token works until it expires, then only a reconnect helps.
+    const token = account.secrets?.accessToken ?? "";
+    const by = account.service?.config?.reconnectBy;
+    const left = by ? Date.parse(by) - Date.now() : NaN;
+    if (!token || !(left > 60_000)) throw new Error(reconnectMessage(def, label, by));
+    cache.set(label, { token, exp: Date.parse(by!) });
+    return { token, expiresInSec: Math.floor(left / 1000) };
+  }
   const candidates = [...new Set([stored, unsaved.get(label)].filter((x): x is string => !!x))];
   let t: OAuthTokens | undefined;
   let used = "";
