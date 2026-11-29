@@ -29,6 +29,7 @@ Each rule is enforced in code before any provider is called, not requested in a 
 - **Read-only accounts.** Mark an account read-only and every write to it is refused, including as the source of a cross-account copy.
 - **Mail mode per account.** Off, draft or send. New accounts start at draft, so the AI can prepare a message and you send it.
 - **Recipient allowlist.** Set `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` and mail goes only to those addresses or domains; the AI cannot extend the list.
+- **Ask me first.** Set a service label (Slack, Telegram, GitHub, ...) to Ask me first and the AI's messages and changes wait in your Outbox, shown exactly as they would be sent, until you approve them. No tool can approve for you.
 - **Dry runs.** Most write tools accept `dryRun`, and `batch` and `transfer` preview by default. Sending mail has no dry run: that is what draft mode is for.
 - **Undo.** Moves, renames, trashes and untrashes can be reversed from the audit log. Copies, shares and sent mail cannot.
 - **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Never file contents, mail bodies or tokens.

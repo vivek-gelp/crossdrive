@@ -66,6 +66,12 @@ export interface AuditEntry {
   service?: string;
   target?: string;
   summary?: string;
+  /**
+   * Service kit approval queue (src/lib/services/outbox.ts): the outbox item's id, on the executed write (actor = the
+   * admin who approved) and on outbox_reject / outbox_expired entries; requestedBy is the MCP actor that queued it.
+   */
+  approvalId?: string;
+  requestedBy?: string;
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;

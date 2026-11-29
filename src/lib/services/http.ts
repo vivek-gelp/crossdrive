@@ -41,6 +41,10 @@ export interface ServiceApiOptions {
   allowDelete: boolean;
   /** POST endpoints the read-only client may call. */
   readOnlyPosts?: readonly ReadOnlyPost[];
+  /** TokenAuth.pathSecret: path segment(s) holding the credential, inserted before every relative path. */
+  pathSecret?: string;
+  /** ServiceDef.retryAfterInBody: the wait (seconds) a 429 body asks for. */
+  retryAfterInBody?: (body: unknown) => number | undefined;
   timeoutMs?: number;
 }
 
@@ -72,7 +76,7 @@ async function errorDetail(res: Response): Promise<string> {
   const text = await res.text().catch(() => "");
   try {
     const j = JSON.parse(text) as Record<string, unknown>;
-    const parts = [j.message, j.error_description, j.error, (j.errors as unknown[] | undefined)?.map((e) => (typeof e === "string" ? e : (e as { message?: string })?.message)).filter(Boolean).join("; ")].filter(
+    const parts = [j.message, j.description, j.error_description, j.error, (j.errors as unknown[] | undefined)?.map((e) => (typeof e === "string" ? e : (e as { message?: string })?.message)).filter(Boolean).join("; ")].filter(
       (x): x is string => typeof x === "string" && x.length > 0,
     );
     return [...new Set(parts)].join(": ").slice(0, 300);
@@ -86,6 +90,15 @@ export const RETRY_STATUSES = [429, 503, 504, 529] as const;
 /** A Retry-After longer than this means a long limit: fail with the service's message instead of waiting. */
 export const MAX_REQUESTED_WAIT_MS = 20_000;
 
+async function bodyWait(res: Response, read: (body: unknown) => number | undefined): Promise<number | undefined> {
+  try {
+    const sec = read(JSON.parse(await res.text()));
+    return typeof sec === "number" && Number.isFinite(sec) && sec >= 0 ? sec * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class ServiceApi {
   readonly readOnly: boolean;
   constructor(private readonly o: ServiceApiOptions) {
@@ -97,14 +110,33 @@ export class ServiceApi {
     return new ServiceApi({ ...this.o, readOnly: true });
   }
 
+  /** The pathname without the path secret (what readOnlyPosts match and what messages show). */
+  private logicalPath(u: URL): string {
+    const seg = this.secretSegment();
+    if (seg && u.pathname.includes(seg)) return u.pathname.split(seg).join("").replace(/\/{2,}/g, "/") || "/";
+    return u.pathname;
+  }
+
+  private secretSegment(): string | undefined {
+    const s = this.o.pathSecret?.replace(/^\/+|\/+$/g, "");
+    return s ? `/${s}` : undefined;
+  }
+
+  /** Every path printed in a message goes through here: the secret segment is shown as [redacted]. */
+  private shown(u: URL): string {
+    const seg = this.secretSegment();
+    const out = redact(u.pathname, this.o.secrets);
+    return seg && out.includes(seg) ? out.split(seg).join("/[redacted]") : out;
+  }
+
   private check(method: string, u: URL, body?: string): void {
     if (!hostAllowed(u, this.o.hosts)) throw new Error(`${this.o.service.name}: refusing a request to ${u.protocol}//${u.hostname} (allowed: https to ${this.o.hosts.join(", ")}).`);
     if (method === "DELETE" && !this.o.allowDelete) {
       throw new Error(`${this.o.service.name}: HTTP DELETE is not allowed (nothing in Crossdrive deletes permanently; only a declared, reversible archive or trash may use it).`);
     }
     if (!this.o.readOnly || method === "GET" || method === "HEAD") return;
-    const entry = method === "POST" ? matchReadOnlyPost(this.o.readOnlyPosts, u.pathname) : undefined;
-    if (!entry) throw new Error(`${this.o.service.name}: this step may only read; a ${method} request to ${u.pathname} was refused and nothing was changed.`);
+    const entry = method === "POST" ? matchReadOnlyPost(this.o.readOnlyPosts, this.logicalPath(u)) : undefined;
+    if (!entry) throw new Error(`${this.o.service.name}: this step may only read; a ${method} request to ${this.shown(u)} was refused and nothing was changed.`);
     if (entry.graphql) {
       try {
         assertGraphqlReadBody(body);
@@ -115,7 +147,8 @@ export class ServiceApi {
   }
 
   url(pathOrUrl: string, query?: RequestOpts["query"]): URL {
-    const u = /^[a-z][a-z0-9+.-]*:/i.test(pathOrUrl) ? new URL(pathOrUrl) : new URL(`${this.o.baseUrl.replace(/\/+$/, "")}/${pathOrUrl.replace(/^\/+/, "")}`);
+    const seg = this.secretSegment() ?? "";
+    const u = /^[a-z][a-z0-9+.-]*:/i.test(pathOrUrl) ? new URL(pathOrUrl) : new URL(`${this.o.baseUrl.replace(/\/+$/, "")}${seg}/${pathOrUrl.replace(/^\/+/, "")}`);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) u.searchParams.set(k, String(v));
     return u;
   }
@@ -127,16 +160,22 @@ export class ServiceApi {
     for (let hop = 0; ; hop++) {
       this.check(method, u, init.body);
       const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...this.o.defaultHeaders, ...(await this.o.headers()), ...init.headers };
-      const policy: RetryPolicy = { statuses: RETRY_STATUSES, maxRequestedWaitMs: MAX_REQUESTED_WAIT_MS, giveUp: this.o.longRateLimit };
+      const inBody = this.o.retryAfterInBody;
+      const policy: RetryPolicy = {
+        statuses: RETRY_STATUSES,
+        maxRequestedWaitMs: MAX_REQUESTED_WAIT_MS,
+        giveUp: this.o.longRateLimit,
+        ...(inBody ? { bodyWaitMs: async (r: Response) => bodyWait(r, inBody) } : {}),
+      };
       const res = await fetchWithRetry(u.toString(), { method, headers, body: init.body, redirect: "manual", signal: AbortSignal.timeout(this.o.timeoutMs ?? SERVICE_TIMEOUT_MS) }, undefined, policy).catch((e: unknown) => {
         const why = e instanceof Error ? (e.name === "TimeoutError" ? "timed out" : e.message) : String(e);
-        throw new ServiceHttpError(redact(`${this.o.service.name} ${method} ${u.pathname} failed: ${why}`, this.o.secrets), 0);
+        throw new ServiceHttpError(redact(`${this.o.service.name} ${method} ${this.shown(u)} failed: ${why}`, this.o.secrets), 0);
       });
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
         await res.arrayBuffer().catch(() => undefined);
-        if (hop >= MAX_REDIRECTS) throw new ServiceHttpError(`${this.o.service.name} ${method} ${u.pathname}: too many redirects`, res.status);
+        if (hop >= MAX_REDIRECTS) throw new ServiceHttpError(`${this.o.service.name} ${method} ${this.shown(u)}: too many redirects`, res.status);
         const next = new URL(res.headers.get("location")!, u);
-        if (!hostAllowed(next, this.o.hosts)) throw new ServiceHttpError(`${this.o.service.name} ${method} ${u.pathname}: refused a redirect to ${next.hostname}`, res.status);
+        if (!hostAllowed(next, this.o.hosts)) throw new ServiceHttpError(`${this.o.service.name} ${method} ${this.shown(u)}: refused a redirect to ${next.hostname}`, res.status);
         u = next;
         continue;
       }
@@ -172,7 +211,7 @@ export class ServiceApi {
     const res = await this.fetch(u.toString(), { method, headers, body });
     if (!res.ok) {
       const detail = await errorDetail(res);
-      throw new ServiceHttpError(redact(`${this.o.service.name} ${method.toUpperCase()} ${u.pathname} failed (${res.status}${res.statusText ? ` ${res.statusText}` : ""}${detail ? `: ${detail}` : ""})`, this.o.secrets), res.status);
+      throw new ServiceHttpError(redact(`${this.o.service.name} ${method.toUpperCase()} ${this.shown(u)} failed (${res.status}${res.statusText ? ` ${res.statusText}` : ""}${detail ? `: ${detail}` : ""})`, this.o.secrets), res.status);
     }
     return res;
   }

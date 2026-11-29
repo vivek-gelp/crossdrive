@@ -59,7 +59,7 @@ function Mark({ size = 28 }: { size?: number }) {
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  // Only the signed-in owner sees the link to /stats; the page itself checks the session again.
+  // Only the signed-in owner sees the links to /outbox and /stats; the pages check the session again.
   const admin = (await adminEmail()) !== null;
   return (
     <html lang="en" className={display.variable}>
@@ -72,6 +72,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <nav className="nav" aria-label="Main">
             <Link href="/setup">Setup</Link>
             <Link href="/connect">Connect</Link>
+            {admin && <Link href="/outbox">Outbox</Link>}
             {admin && <Link href="/stats">Stats</Link>}
             <a href={GITHUB} rel="noopener">
               GitHub

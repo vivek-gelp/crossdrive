@@ -11,7 +11,7 @@ import { readAudit } from "../audit";
 import { buildInstructions } from "../instructions";
 import { setProviderFetch, setProviderSleep } from "../providers/env";
 import { accountStatus } from "../status";
-import { getAccount, setStore, upsertAccount, type Account } from "../store";
+import { getAccount, getStore, setStore, upsertAccount, type Account } from "../store";
 import { memoryStore } from "../testing/fakeDrive";
 import { registerAllTools, registerReadTools } from "../tools";
 import { UNTRUSTED_SERVICE_NOTICE } from "../untrusted";
@@ -19,6 +19,7 @@ import { connectTokenService } from "./connect";
 import { apiForAccount } from "./context";
 import { isDeclaredReadOnlyPost, SERVICES } from "./index";
 import { clearOAuthTokens } from "./oauth";
+import { approveItem, listOutbox, OUTBOX_TTL_MS, rejectItem } from "./outbox";
 import { registerServiceTools } from "./registrar";
 import type { ConformanceFake, ServiceConformance } from "./testing/conformance";
 import type { AnyToolDef, ServiceDef } from "./types";
@@ -126,6 +127,7 @@ describe.each(ids)("service %s", (id) => {
     });
     await upsertAccount(svc("svc-write", "write"));
     await upsertAccount(svc("svc-read", "read"));
+    await upsertAccount(svc("svc-approve", "approve"));
     await upsertAccount({ label: "personal", email: "alex@example.com", refresh_token: "rt-g", connectedAt: "2026-01-01T00:00:00Z", scopes: ["drive"], provider: "google", mode: "write", mail: "draft" });
     await upsertAccount({ label: "db", email: "a@example.com", refresh_token: "rt-s", connectedAt: "2026-01-01T00:00:00Z", scopes: ["supabase"], provider: "supabase", mode: "write", mail: "off", supabaseOrg: { slug: "acme", name: "Acme" } });
     requests = 0;
@@ -158,7 +160,7 @@ describe.each(ids)("service %s", (id) => {
   });
 
   it("has a valid shape, a docs file and a sample for every tool", () => {
-    expect(["Files & mail", "Code", "Work tools", "Money", "Data"]).toContain(def.category);
+    expect(["Files & mail", "Code", "Work tools", "Social & messaging", "Money", "Data"]).toContain(def.category);
     expect(existsSync(join(dir, "..", "..", "..", "docs", def.docs)), `docs/${def.docs}`).toBe(true);
     expect(Object.keys(c.samples).sort()).toEqual(def.tools.map((t) => t.name).sort());
   });
@@ -237,6 +239,103 @@ describe.each(ids)("service %s", (id) => {
       for (const [k, v] of Object.entries(c.samples[t.name]!)) {
         if (["body", "content", "text", "description", "message"].includes(k) && typeof v === "string" && v.length > 12) expect(stored.includes(v), `${t.name}: ${k} in audit`).toBe(false);
       }
+    }
+  });
+
+  const writeTools = () => def.tools.filter((x): x is Extract<AnyToolDef, { level: "write" }> => x.level === "write");
+  const OWNER = "owner@example.com";
+
+  /** Queue one call of `t` on the approve-level account; returns its approval id. */
+  async function queue(t: AnyToolDef): Promise<string> {
+    const r = await call(tools, t.name, { ...c.samples[t.name], account: "svc-approve" });
+    expect(r.isError, `${t.name}: ${r.text}`).toBe(false);
+    expect(r.json?.queued, t.name).toBe(true);
+    expect(typeof r.json?.approvalId).toBe("string");
+    expect(typeof r.json?.wouldDo).toBe("string");
+    expect(typeof r.json?.expiresAt).toBe("string");
+    noSecret(r.text);
+    return r.json!.approvalId as string;
+  }
+
+  /** Writes a direct run of `t` on the write-level account makes against a fresh fake. */
+  async function directWrites(t: AnyToolDef): Promise<number> {
+    await seed();
+    const r = await call(tools, t.name, { ...c.samples[t.name], account: "svc-write" });
+    expect(r.isError, `${t.name}: ${r.text}`).toBe(false);
+    const n = fake.writes();
+    await seed();
+    return n;
+  }
+
+  it("approve level: every write tool is checked and queued, nothing reaches the service, nothing is audited as done", async () => {
+    for (const t of writeTools()) {
+      await seed();
+      const id = await queue(t);
+      expect(fake.writes(), t.name).toBe(0);
+      expect(undeclaredWrites()).toEqual([]);
+      const rows = await listOutbox("svc-approve");
+      expect(rows.map((r) => r.id)).toEqual([id]);
+      expect(rows[0]).toMatchObject({ service: def.id, tool: t.name, state: "pending" });
+      expect((await readAudit(10)).filter((e) => e.tool === t.name)).toEqual([]);
+      const dry = await call(tools, t.name, { ...c.samples[t.name], account: "svc-approve", dryRun: true });
+      expect(dry.json?.dryRun, t.name).toBe(true);
+      expect(await listOutbox("svc-approve")).toHaveLength(1);
+    }
+  });
+
+  it("approve level: stored items are encrypted (no argument text, no credential in the store)", async () => {
+    for (const t of writeTools()) {
+      await seed();
+      await queue(t);
+      const [row] = await listOutbox("svc-approve");
+      const stored = (await getStore().read(row!.path)) ?? "";
+      expect(stored.length).toBeGreaterThan(0);
+      expect(() => JSON.parse(stored), "stored as plain JSON").toThrow();
+      for (const v of Object.values(c.samples[t.name]!)) if (typeof v === "string" && v.length >= 8) expect(stored.includes(v), `${t.name}: argument in clear`).toBe(false);
+      expect(stored.includes(t.name)).toBe(false);
+      noSecret(stored);
+    }
+  });
+
+  it("approve level: approving runs the call exactly once and audits it with the admin, the requester and the approval id", async () => {
+    for (const t of writeTools()) {
+      const expected = await directWrites(t);
+      const id = await queue(t);
+      const done = await approveItem("svc-approve", id, OWNER);
+      expect(done.auditId).toBeTruthy();
+      expect(fake.writes(), t.name).toBe(expected);
+      const audit = (await readAudit(10)).filter((e) => e.tool === t.name);
+      expect(audit, t.name).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ account: "svc-approve", service: def.id, actor: OWNER, requestedBy: "agent@example.com", approvalId: id });
+      noSecret(JSON.stringify(audit[0]));
+      expect(await listOutbox("svc-approve")).toEqual([]);
+      await expect(approveItem("svc-approve", id, OWNER)).rejects.toThrow(/no longer waiting/);
+      expect(fake.writes(), `${t.name} sent twice`).toBe(expected);
+    }
+  });
+
+  it("approve level: rejecting sends nothing, and a rejected item cannot be approved", async () => {
+    for (const t of writeTools()) {
+      await seed();
+      const id = await queue(t);
+      await rejectItem("svc-approve", id, OWNER);
+      await expect(approveItem("svc-approve", id, OWNER)).rejects.toThrow(/no longer waiting/);
+      expect(fake.writes(), t.name).toBe(0);
+      expect(undeclaredWrites()).toEqual([]);
+      expect(await listOutbox("svc-approve")).toEqual([]);
+      expect((await readAudit(10)).map((e) => e.tool)).toEqual(["outbox_reject"]);
+    }
+  });
+
+  it("approve level: an expired item cannot be approved", async () => {
+    for (const t of writeTools()) {
+      await seed();
+      const id = await queue(t);
+      const later = new Date(Date.now() + OUTBOX_TTL_MS + 60_000);
+      await expect(approveItem("svc-approve", id, OWNER, later)).rejects.toThrow(/expired/);
+      expect(fake.writes(), t.name).toBe(0);
+      expect(await listOutbox("svc-approve")).toEqual([]);
+      expect((await readAudit(10)).map((e) => e.tool)).toEqual(["outbox_expired"]);
     }
   });
 

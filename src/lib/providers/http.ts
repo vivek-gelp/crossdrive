@@ -42,6 +42,8 @@ export interface RetryPolicy {
   maxRequestedWaitMs?: number;
   /** True for a throttling answer that will not clear soon (a daily limit): returned at once, not retried. */
   giveUp?: (res: Response) => boolean;
+  /** When there is no Retry-After header: the wait (ms) the response body asks for (given a clone). */
+  bodyWaitMs?: (res: Response) => Promise<number | undefined>;
 }
 
 export async function fetchWithRetry(url: string, init: RequestInit = {}, retries = MAX_RETRIES, policy: RetryPolicy = {}): Promise<Response> {
@@ -51,10 +53,11 @@ export async function fetchWithRetry(url: string, init: RequestInit = {}, retrie
     const res = await f(url, init);
     if (!statuses.includes(res.status) || attempt >= retries) return res;
     if (policy.giveUp?.(res)) return res;
-    const asked = requestedWaitMs(res);
+    const header = requestedWaitMs(res);
+    const asked = header ?? (policy.bodyWaitMs ? await policy.bodyWaitMs(res.clone()) : undefined);
     if (policy.maxRequestedWaitMs !== undefined && asked !== undefined && asked > policy.maxRequestedWaitMs) return res;
     await res.arrayBuffer().catch(() => undefined);
-    await providerSleep(retryAfterMs(res, attempt));
+    await providerSleep(header === undefined && asked !== undefined ? Math.min(asked, MAX_RETRY_AFTER_MS) : retryAfterMs(res, attempt));
   }
 }
 

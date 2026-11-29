@@ -28,11 +28,13 @@ describe("tool list with every service registered", () => {
     const services = names((s) => registerServiceTools(s, { full: true }));
     const all = [...core, ...services];
     expect(new Set(all).size).toBe(all.length);
-    expect(services).toHaveLength(defs.reduce((n, d) => n + d.tools.length, 0));
+    // Every service tool, plus the one kit-level outbox tool.
+    expect(services).toHaveLength(defs.reduce((n, d) => n + d.tools.length, 0) + 1);
+    expect(services).toContain("outbox");
     for (const d of defs) expect(services.filter((n) => n.startsWith(`${d.id}_`))).toHaveLength(d.tools.length);
     // Service prefixes never collide with core tool names.
     for (const n of core) expect(defs.some((d) => n.startsWith(`${d.id}_`))).toBe(false);
-    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks"]);
+    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks", "telegram"]);
   });
 
   it("registers no service tool without service accounts, and only slack_* with one Slack account", async () => {
@@ -44,8 +46,8 @@ describe("tool list with every service registered", () => {
     expect(withSlack).toEqual(["slack"]);
     const tools = names((s) => registerServiceTools(s, { full: true, services: withSlack }));
     expect(tools.length).toBeGreaterThan(0);
-    expect(tools.every((n) => n.startsWith("slack_"))).toBe(true);
-    expect(tools).toHaveLength(defs.find((d) => d.id === "slack")!.tools.length);
+    expect(tools.filter((n) => n !== "outbox").every((n) => n.startsWith("slack_"))).toBe(true);
+    expect(tools).toHaveLength(defs.find((d) => d.id === "slack")!.tools.length + 1);
   });
 
   it("a read-only MCP token never receives a write tool of any service", () => {

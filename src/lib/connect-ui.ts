@@ -46,8 +46,8 @@ export function adminNotConnected(adminEmail: string | null | undefined, account
   return !accounts.some((a) => a.email.trim().toLowerCase() === me);
 }
 
-export function modeText(mode: "read" | "write" | "manage"): string {
-  return mode === "manage" ? "read + write + manage" : mode === "write" ? "read + write" : "read-only";
+export function modeText(mode: "read" | "approve" | "write" | "manage"): string {
+  return mode === "manage" ? "read + write + manage" : mode === "write" ? "read + write" : mode === "approve" ? "writes wait for your approval" : "read-only";
 }
 
 export function mailText(provider: string, mail: "off" | "draft" | "send"): string {
@@ -60,7 +60,7 @@ export function mailText(provider: string, mail: "off" | "draft" | "send"): stri
 /** Success banner text after a provider callback redirected back with `connected=<label>`. */
 export function connectedMessage(
   label: string,
-  account: { email: string; provider: string; mode: "read" | "write" | "manage"; mail: "off" | "draft" | "send"; organization?: { slug: string; name: string } } | undefined,
+  account: { email: string; provider: string; mode: "read" | "approve" | "write" | "manage"; mail: "off" | "draft" | "send"; organization?: { slug: string; name: string } } | undefined,
 ): string {
   if (!account) return `Connected ${label}.`;
   if (account.provider === "supabase") {

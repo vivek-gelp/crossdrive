@@ -24,7 +24,7 @@ function describeAccount(a: AccountInfo): string {
   const parts: string[] = [];
   const provider = accountProvider(a);
   if (provider === "supabase") return `${a.label} (Supabase organisation${a.supabaseOrg ? ` ${a.supabaseOrg.slug}` : ""}, beta, level ${accountMode(a)})`;
-  if (!isCoreProvider(provider)) return `${a.label} (${provider}, ${accountMode(a) === "write" ? "read and write" : "read only"})`;
+  if (!isCoreProvider(provider)) return `${a.label} (${provider}, ${accountMode(a) === "write" ? "read and write" : accountMode(a) === "approve" ? "writes wait for the owner's approval" : "read only"})`;
   if (provider !== "google") parts.push(`${PROVIDER_LABEL[provider]}, beta`);
   if (accountMode(a) === "read") parts.push("read-only");
   const mail = accountMail(a);

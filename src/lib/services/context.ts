@@ -47,6 +47,8 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
     allowDelete: opts.allowDelete === true,
     readOnlyPosts: def.readOnlyPosts,
     longRateLimit: def.longRateLimit,
+    ...(auth.kind === "token" && auth.pathSecret ? { pathSecret: auth.pathSecret(creds) } : {}),
+    ...(def.retryAfterInBody ? { retryAfterInBody: def.retryAfterInBody } : {}),
   });
 }
 

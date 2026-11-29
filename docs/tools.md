@@ -175,16 +175,31 @@ records only a SHA-256 of the statement, its length, the number of statements an
 project's name and region. No tool deletes a project, branch, organisation or backup. Read-only MCP tokens only get the
 read-level tools.
 
-## Services: work and money tools (beta)
+## Services: work, money, social and messaging tools (beta)
 
-Services beyond files and mail (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, and read-only Stripe, Xero
-and QuickBooks: 119 tools in all, 31 of them writes) are connected on `/connect` under labels and get their own
-`<service>_*` tools, offered only while an account of that service is connected. Every one follows the same rules,
-enforced by the server: `account` is required and must be a label of that service; labels are `read` (default) or
-`write`, checked fresh on every call; every write tool takes `dryRun` and is audited with a target and summary, never
+Services beyond files and mail (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, Telegram bots, and
+read-only Stripe, Xero and QuickBooks: 128 tools in all, 36 of them writes, plus `outbox`) are connected on `/connect`
+under labels and get their own `<service>_*` tools, offered only while an account of that service is connected. Every
+one follows the same rules, enforced by the server: `account` is required and must be a label of that service; labels
+are `read` (default), `approve` ("Ask me first": write calls are checked and queued for the owner's approval on
+`/outbox`; the result is `queued: true` with an `approvalId`) or `write` (direct), checked fresh on every call; every write tool takes `dryRun` and is audited with a target and summary, never
 content or credentials; nothing deletes; results are wrapped as untrusted content and cut at about 60,000 characters
 with `truncated=true`. Per-service tool tables, setup and token permissions: [docs/services/](services/README.md). None of these services
 has been tested against a live account yet.
+
+### outbox (read)
+
+Registered whenever an account of any kit service is connected, also for read-only tokens.
+
+| Argument | Type | Default | Meaning |
+|---|---|---|---|
+| `account` | label | all | Only this account |
+| `recent` | 0–200 | 30 | How many recent audit entries to search for decided items |
+
+Returns `items`: `approvalId`, `account`, `service`, `tool`, `summary` (the one-line plan, never the text or the
+arguments), `state` (`pending`, `failed`, `approved`, `rejected`, `expired`), `createdAt`/`expiresAt` or `decidedAt`,
+`requestedBy`, `error` for failed items and `auditId` for approved ones. There is no tool that approves, rejects or
+changes a level: the owner does that on `/outbox` and `/connect`.
 
 ## Conventions
 

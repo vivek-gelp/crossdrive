@@ -10,10 +10,18 @@
 import type { z } from "zod";
 import type { ServiceApi } from "./http";
 
-export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Money" | "Data";
-export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Code", "Money", "Data"];
+export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Social & messaging" | "Money" | "Data";
+export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Social & messaging", "Code", "Money", "Data"];
 
 export type ToolLevel = "read" | "write";
+
+/**
+ * The level of a kit account, widening left to right: "read" (the default) runs read tools only; "approve" accepts write
+ * tools, runs their plan() and queues them in the outbox (outbox.ts) until the owner approves on /outbox; "write" runs
+ * them directly.
+ */
+export type ServiceLevel = "read" | "approve" | "write";
+export const SERVICE_LEVELS: readonly ServiceLevel[] = ["read", "approve", "write"];
 
 /** What a stored account holds for a service, as handed to `verify`, `headers` and the tools. */
 export interface ServiceCreds {
@@ -60,8 +68,15 @@ export interface ConnectGuide {
 export interface TokenAuth extends ConnectGuide {
   kind: "token";
   fields: TokenField[];
-  /** Request headers that authenticate a call (e.g. `{ Authorization: "Bearer ..." }`). */
+  /** Request headers that authenticate a call (e.g. `{ Authorization: "Bearer ..." }`). Return {} when pathSecret carries it. */
   headers(creds: ServiceCreds): Record<string, string>;
+  /**
+   * APIs that take the credential in the URL path (Telegram: `https://api.telegram.org/bot<token>/getMe`): the path
+   * segment(s) to insert between apiBase and every relative path, e.g. `(c) => `bot${c.secrets.token}``. The value must
+   * consist of secret fields only; it is redacted from every error, and readOnlyPosts match the pathname without it.
+   * Tools never see it: they call `ctx.api.get("getMe")`.
+   */
+  pathSecret?(creds: ServiceCreds): string;
 }
 
 /** OAuth 2.0 authorisation code flow with a registered app (Xero, QuickBooks, ...). */
@@ -178,7 +193,13 @@ export interface WriteToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unkno
    * the provider's restore path in words (e.g. "Notion: Trash, Restore page"). Nothing may delete permanently.
    */
   deletes?: { semantic: "archive" | "trash"; restore: string };
-  /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun and before every run. */
+  /**
+   * True when the tool sends or publishes something other people will see (a message, a post, a pin). On a
+   * write-level account it still runs directly; the kit then tells the AI client and the owner that "approve" is the
+   * recommended level. Every write tool, publishing or not, is queued on an approve-level account.
+   */
+  publishes?: boolean;
+  /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun, at queueing, at approval and before every run. */
   plan(ctx: ServiceCtx, args: Args<S>): Promise<Plan>;
   run(ctx: ServiceCtx, args: Args<S>): Promise<R>;
   audit(args: Args<S>, result: R): AuditFields;
@@ -221,8 +242,15 @@ export interface ServiceDef<Id extends string = string> {
   verify(api: ServiceApi, creds: ServiceCreds): Promise<ServiceIdentity>;
   /** Token services with a revoke endpoint: revoke the credential at disconnect. Resolves true when confirmed. */
   revoke?(api: ServiceApi, creds: ServiceCreds): Promise<boolean>;
-  /** Plain words per level for /connect. */
-  levels: { read: string; write: string };
+  /**
+   * Telegram-style APIs that answer 429 with the wait in the JSON body rather than a Retry-After header: the wait in
+   * seconds, read from the parsed body. The kit then honours it like Retry-After (up to 20 s; longer fails at once).
+   */
+  retryAfterInBody?(body: unknown): number | undefined;
+  /** Plain words per level for /connect. `approve` is optional; the kit words it from `write` when absent. */
+  levels: { read: string; write: string; approve?: string };
+  /** The level /connect suggests when the owner widens access: "approve" for services that publish. Default "write". */
+  defaultRaiseTo?: Exclude<ServiceLevel, "read">;
   /** One or two sentences for the MCP instructions when an account of the service is connected. */
   instructions: string;
   /** Docs file under docs/, e.g. "services/github.md". */

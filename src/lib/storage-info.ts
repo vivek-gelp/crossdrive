@@ -65,7 +65,12 @@ export const STORE_COSTS: { what: string; reads: string; writes: string }[] = [
   { what: "audit tool (default 50 entries)", reads: "up to 50", writes: "2+ listings" },
   { what: "status tool", reads: "1+", writes: "2 listings" },
   { what: "Signing in an AI client (OAuth)", reads: "0–1", writes: "3 (single-use markers)" },
-  { what: "Opening /connect, connecting an account", reads: "1", writes: "0–1" },
+  { what: "Opening /connect, connecting an account", reads: "1", writes: "1–2 (the outbox count listing; the new account)" },
+  { what: "Service write on an Ask me first account (queued for approval)", reads: "1", writes: "2 (a listing of the account's outbox and the encrypted item)" },
+  { what: "Opening /outbox", reads: "1 per waiting item", writes: "1 listing (+1 audit entry per expired item removed)" },
+  { what: "Approving one outbox item", reads: "2 (the item, the account) + what the tool reads", writes: "3 (listing, single-use marker, audit entry) + a free removal" },
+  { what: "Rejecting one outbox item", reads: "0", writes: "3 (listing, single-use marker, audit entry) + a free removal" },
+  { what: "outbox tool", reads: "1 per waiting item + up to 30 audit entries", writes: "2+ listings" },
 ];
 
 export const MOVE_TO_SUPABASE: string[] = [

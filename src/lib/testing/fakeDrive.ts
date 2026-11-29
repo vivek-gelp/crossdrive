@@ -69,6 +69,7 @@ export function memoryStore(): TextStore {
     write: async (p, t) => void data.set(p, t),
     listPaths: async (prefix) => [...data.keys()].filter((k) => k.startsWith(prefix)).sort(),
     remove: async (p) => void data.delete(p),
+    createIfAbsent: async (p, t) => (data.has(p) ? false : (data.set(p, t), true)),
   };
 }
 

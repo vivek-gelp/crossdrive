@@ -81,6 +81,8 @@ interface Choice {
   text: string;
   /** Gives the AI client more power than the option before it. */
   widens?: boolean;
+  /** A short tag under the button text ("recommended"). */
+  tag?: string;
 }
 
 /**
@@ -100,6 +102,7 @@ function Switch({ csrf, action, label, legend, hint, current, choices }: { csrf:
             return (
               <button key={c.value} type="submit" name="value" value={c.value} aria-pressed={on} className={`seg-btn${on ? " seg-on" : ""}${c.widens && !on ? " seg-widen" : ""}`}>
                 {c.text}
+                {c.tag && <span className="seg-tag">{c.tag}</span>}
                 {c.widens && !on && <span className="visually-hidden"> (gives more access)</span>}
               </button>
             );
@@ -130,10 +133,24 @@ const LEVEL_CHOICES: Choice[] = [
   { value: "manage", text: "Manage projects", widens: true },
 ];
 
-const KIT_CHOICES: Choice[] = [
-  { value: "read", text: "Read only" },
-  { value: "write", text: "Read and write", widens: true },
-];
+/** Kit services: three levels. The suggested way to widen ("approve" for services that publish) carries a tag. */
+function kitChoices(raiseTo: "approve" | "write" | undefined): Choice[] {
+  return [
+    { value: "read", text: "Read only" },
+    { value: "approve", text: "Ask me first", widens: true, ...(raiseTo === "approve" ? { tag: "recommended" } : {}) },
+    { value: "write", text: "Can act directly", widens: true },
+  ];
+}
+
+function kitHint(svc: ServiceDef | undefined, mode: string): string {
+  const levels = svc?.levels;
+  if (mode === "write") {
+    const warn = svc?.publishes ? ` Messages and posts go out without you seeing them first; "Ask me first" is recommended.` : "";
+    return `Can act directly: ${levels?.write ?? ""}${warn} Nothing is ever deleted.`;
+  }
+  if (mode === "approve") return `Ask me first: ${levels?.approve ?? ""} Items you do not approve expire after 7 days. Nothing is ever deleted.`;
+  return `Read only: ${levels?.read ?? ""} Nothing is ever deleted.`;
+}
 
 const LEVEL_HINT: Record<string, string> = {
   read: "Listings, read-only SQL, logs and advisors.",
@@ -219,9 +236,9 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
             action="mode"
             label={a.label}
             legend="Level"
-            current={a.mode === "write" ? "write" : "read"}
-            choices={KIT_CHOICES}
-            hint={`${(a.mode === "write" ? svc?.levels?.write : svc?.levels?.read) ?? ""} Nothing is ever deleted.`}
+            current={a.mode === "write" ? "write" : a.mode === "approve" ? "approve" : "read"}
+            choices={kitChoices(svc?.raiseTo)}
+            hint={kitHint(svc, a.mode)}
           />
         ) : (
           <Switch
@@ -559,6 +576,8 @@ export interface AdminViewProps {
   notice: string | null;
   error: string | null;
   prefill: { label?: string; email?: string };
+  /** Outbox items waiting for approval (or null when the count could not be read). */
+  waiting: number | null;
 }
 
 function Overview({ p }: { p: AdminViewProps }) {
@@ -571,6 +590,16 @@ function Overview({ p }: { p: AdminViewProps }) {
         Overview
       </h2>
       <div className="tiles">
+        {(p.waiting === null || p.waiting > 0 || p.accounts.some((a) => a.mode === "approve")) && (
+          <a className={`tile tile-link${p.waiting ? " tile-wait" : ""}`} href="/outbox">
+            <p className="tile-label">Waiting for you</p>
+            <p className="tile-value">{p.waiting ?? "?"}</p>
+            <p className="tile-note">
+              {p.waiting === null ? "Could not read the outbox." : p.waiting === 0 ? "Nothing to approve." : p.waiting === 1 ? "1 item is waiting for your approval." : `${p.waiting} items are waiting for your approval.`}{" "}
+              <span className="tile-cta">Open the outbox →</span>
+            </p>
+          </a>
+        )}
         <div className="tile tile-count">
           <p className="tile-label">Connected accounts</p>
           <p className="tile-value">{sum.total}</p>

@@ -53,6 +53,7 @@ export const slackMessagePost = writeTool({
   description:
     "Post a message to a channel or DM (conversation id from slack_conversations), or reply in a thread with threadTs. It appears as the token's user (user token) or as the app (bot token). @channel/@here/@everyone and user-group mentions are refused unless allowBroadcast=true. Messages cannot be edited or deleted through Crossdrive; prefer slack_message_schedule when the person may want to cancel.",
   input: { channel: channelArg, text, format, threadTs, allowBroadcast },
+  publishes: true,
   async plan({ api }, a) {
     const t = await checkTarget(api, a);
     return {
@@ -77,6 +78,7 @@ export const slackMessageSchedule = writeTool({
   description:
     `Schedule a message for a later time (at least 1 minute, at most ${MAX_SCHEDULE_DAYS} days ahead), so the person can still change or cancel it in Slack before it is sent. Needs a user token (xoxp-): a bot's scheduled messages are not shown to anyone in Slack. Same broadcast rule as slack_message_post.`,
   input: { channel: channelArg, text, postAt: timeArg.describe("When to send: ISO 8601 with time zone (2026-12-01T09:00:00+05:30) or Unix seconds"), format, threadTs, allowBroadcast },
+  publishes: true,
   async plan({ api, identity }, a) {
     if (kindFromIdentity(identity) === "bot") {
       throw new Error("slack_message_schedule needs a user token (xoxp-): a message scheduled with a bot token does not appear in anyone's Slack, so nobody could cancel it there. Use slack_message_post, or connect a user token. Nothing was scheduled.");

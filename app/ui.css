@@ -1623,3 +1623,192 @@ details.danger[open] {
 .stats-top table {
   margin: 0;
 }
+
+/* ---- level switch tag, outbox tile ------------------------------------------ */
+
+.seg-tag {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.tile-link {
+  color: inherit;
+  text-decoration: none;
+  grid-column: 1 / -1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 16px;
+}
+
+.tile-link .tile-value {
+  line-height: 1;
+}
+
+.tile-link:hover {
+  border-color: var(--text-muted);
+}
+
+.tile-link:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.tile-wait {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+.tile-cta {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---- /outbox ----------------------------------------------------------------- */
+
+.ob-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ob-group-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.ob-group-head h2 code {
+  font-size: 1.1rem;
+}
+
+.ob-group-head h2 .muted {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.ob-list {
+  display: grid;
+  gap: var(--gap);
+}
+
+.ob-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ob-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ob-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.ob-summary {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ob-args {
+  margin: 0;
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ob-arg {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) 1fr;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.ob-arg:first-child {
+  border-top: 0;
+}
+
+.ob-arg dt {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.ob-arg dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.ob-text {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  color: var(--text);
+  line-height: 1.5;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+.ob-short {
+  overflow-wrap: anywhere;
+}
+
+.ob-url {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.ob-meta {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ob-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-actions form {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .ob-arg {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

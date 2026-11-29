@@ -36,6 +36,7 @@ const base: AdminViewProps = {
   notice: null,
   error: null,
   prefill: {},
+  waiting: 0,
 };
 
 const render = (p: Partial<AdminViewProps>) => renderToStaticMarkup(createElement(AdminView, { ...base, ...p }));
@@ -115,11 +116,35 @@ describe("/connect view", () => {
     const html = render({ accounts: [gh] });
     const t = text(html);
     expect(t).toContain("octocat (Octo Cat)");
-    expect(html).toMatch(/class="seg-btn seg-widen" name="value">Read and write/);
+    expect(html).toMatch(/class="seg-btn seg-widen" name="value">Ask me first/);
+    expect(html).toMatch(/class="seg-btn seg-widen" name="value">Can act directly/);
     expect(t).toContain("Replace token for code");
     expect(html).toContain('name="reconnect" value="1"');
     expect(html).not.toContain("legend>Mail<");
     expect(t).toContain("GitHub 1");
+  });
+
+  it("kit card: three levels; a publishing service recommends Ask me first and warns at Can act directly", () => {
+    const tgAcct: AccountStatus = { ...account("news", "@bot"), provider: "telegram", mode: "write", mail: "off", mailGranted: false, gmail: false, identity: "@bot" };
+    const html = render({ accounts: [tgAcct] });
+    const t = text(html);
+    expect(html).toMatch(/value="approve" aria-pressed="false" class="seg-btn seg-widen" name="value">Ask me first<span class="seg-tag">recommended<\/span>/);
+    expect(html).toMatch(/value="write" aria-pressed="true" class="seg-btn seg-on"/);
+    expect(t).toContain("go out without you seeing them first");
+    const ask = text(render({ accounts: [{ ...tgAcct, mode: "approve" }] }));
+    expect(ask).toContain("Ask me first: The AI prepares");
+    expect(ask).toContain("expire after 7 days");
+    const gh = render({ accounts: [{ ...tgAcct, label: "code", provider: "github", mode: "read" }] });
+    expect(gh).not.toContain("recommended</span>");
+  });
+
+  it("overview: the waiting tile links to /outbox when something waits or an account asks first", () => {
+    expect(render({ waiting: 0 })).not.toContain('href="/outbox"');
+    const html = render({ waiting: 3 });
+    expect(html).toContain('class="tile tile-link tile-wait" href="/outbox"');
+    expect(text(html)).toContain("3 items are waiting for your approval.");
+    const tgAcct: AccountStatus = { ...account("news", "@bot"), provider: "telegram", mode: "approve", mail: "off", mailGranted: false, gmail: false };
+    expect(text(render({ waiting: 0, accounts: [tgAcct] }))).toContain("Nothing to approve.");
   });
 
   it("signed out: explains the two steps", () => {

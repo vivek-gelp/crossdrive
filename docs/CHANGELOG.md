@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Ask me first: an approval queue for every service (beta).** Kit service labels get a third level between Read
+  only and Can act directly: `approve` ("Ask me first: the AI prepares, you approve"). A write tool on such a label
+  runs its checks and is queued instead of run; the result is `queued: true` with an `approvalId`. The new admin page
+  `/outbox` (in the menu when signed in; `/connect` shows "Waiting for you") lists the items per account with the full
+  preview as escaped text (media URLs as text, never loaded), who asked and when, and Approve and send / Reject /
+  Reject all. Approval re-reads the account, re-runs the checks, sends once (single-use marker) and audits with the
+  admin as actor, `requestedBy` and `approvalId`; a failure keeps the item with the error. Items are encrypted at rest
+  (they hold message text), expire after 7 days, at most 50 per label and 200 KB each. No MCP tool approves, rejects
+  or changes a level; the new read tool `outbox` lists waiting and recently decided items without their text. The
+  conformance test now queues, approves, rejects and expires every write tool of every service. Store costs are in
+  the `/setup` table.
+- **Publishing tools.** Write tools can be marked `publishes` (Slack's post and schedule are); their descriptions and
+  the `/connect` card recommend Ask me first. New kit options for service authors: `publishes`, `defaultRaiseTo`,
+  `levels.approve`, `mediaUrlArg`, a token in the URL path (`pathSecret`, redacted in every error) and
+  `retryAfterInBody`. A new catalogue category, Social & messaging.
+- **Telegram bots (beta).** One label per bot, connected with the token from @BotFather. Read: `telegram_me`,
+  `telegram_chat`, `telegram_updates` (never confirms updates, refuses while a webhook is set), `telegram_chat_admins`.
+  Write (all publishing; Ask me first suggested): `telegram_message_send`, `telegram_photo_send` and
+  `telegram_document_send` (by an https URL Telegram fetches itself), `telegram_message_edit`, `telegram_message_pin`.
+  Nothing deletes messages, bans members, changes chat settings or manages webhooks. See `docs/services/telegram.md`.
+
 ## 1.3.0 (2026-11-29)
 
 Nine work and money services (beta), a first-party visit counter and a new home page. **None of the new services has
