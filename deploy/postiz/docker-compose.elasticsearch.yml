@@ -1,0 +1,43 @@
+# The official layout's Temporal visibility on Elasticsearch, as an alternative to the lean default (PostgreSQL
+# visibility). Needs roughly 0.5 to 1 GB more memory (estimate; the official file caps the JVM heap at 256 MB).
+# Use it only on a fresh install (switching later starts Temporal's visibility from empty):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.elasticsearch.yml   (in .env), then ./install.sh
+# Values copied from github.com/gitroomhq/postiz-docker-compose docker-compose.yaml.
+
+services:
+  temporal-elasticsearch:
+    image: elasticsearch:${ELASTICSEARCH_VERSION:-7.17.27}
+    container_name: temporal-elasticsearch
+    restart: unless-stopped
+    mem_limit: ${ELASTICSEARCH_MEM_LIMIT:-768m}
+    environment:
+      - cluster.routing.allocation.disk.threshold_enabled=true
+      - cluster.routing.allocation.disk.watermark.low=512mb
+      - cluster.routing.allocation.disk.watermark.high=256mb
+      - cluster.routing.allocation.disk.watermark.flood_stage=128mb
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms256m -Xmx256m
+      - xpack.security.enabled=false
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS \"http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s\" || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    volumes:
+      - temporal-elasticsearch-data:/usr/share/elasticsearch/data
+
+  temporal:
+    mem_limit: ${TEMPORAL_MEM_LIMIT:-512m}
+    environment:
+      - ENABLE_ES=true
+      - ES_SEEDS=temporal-elasticsearch
+      - ES_VERSION=v7
+    depends_on:
+      temporal-elasticsearch:
+        condition: service_healthy
+
+volumes:
+  temporal-elasticsearch-data:

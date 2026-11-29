@@ -22,6 +22,7 @@ tested against live accounts**; the tests run against fakes of each API.
 | Facebook Pages | Social & messaging | System user token with the Page assigned, one label per Page | Posts (now or scheduled), edit scheduled posts, reply to and like comments, hide comments (Ask me first recommended) | [facebook.md](facebook.md) |
 | Instagram | Social & messaging | System user token reaching an Instagram professional account, one label per account | Publish photos, carousels and reels by URL, reply to and hide comments (Ask me first recommended) | [instagram.md](instagram.md) |
 | YouTube | Social & messaging | Sign-in with your Google OAuth client (`CROSSDRIVE_YOUTUBE_CLIENT_ID` / `_SECRET`, the same values as `GOOGLE_CLIENT_ID` / `_SECRET`, plus one redirect URI) | Video details, privacy and schedule, playlists, comments and replies, hold comments; no uploads (Ask me first recommended) | [youtube.md](youtube.md) |
+| Postiz | Social & messaging | Your self-hosted Postiz address and an API key, one label per Postiz organisation ([deploy kit](../../deploy/postiz/README.md)) | Cross-posts scheduled at least 5 minutes ahead (never "now"), drafts, schedule or unschedule a draft, media import by URL; Postiz publishes on time (Ask me first recommended) | [postiz.md](postiz.md) |
 
 ## What every service guarantees
 

@@ -21,8 +21,9 @@ choice. Self-hosted MCP server, open source.
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
 account you have, each under a label you choose: Google Drive and Gmail today; in beta, Outlook, OneDrive, Dropbox,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
-Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram and
-YouTube). The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
+Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
+YouTube and Postiz). Scheduling and wide platform coverage come through a self-hosted Postiz, with Crossdrive's approval
+in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
 ### What makes it safe
@@ -51,7 +52,7 @@ storage, not with a third-party broker, and you use your own Google and Microsof
 holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
 app has been verified as a client. Work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
 Stripe, Xero, QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
-YouTube) are in beta.
+YouTube, Postiz) are in beta.
 
 ## Do you need this?
 
@@ -273,6 +274,11 @@ Outbox until you approve them:
   photos, carousels and reels by URL, reply, hide.
 - **YouTube** (sign-in with your Google OAuth client): channel, videos, playlists, comments and analytics; edit details,
   schedule, playlists, reply. No uploads.
+- **Postiz** (your self-hosted Postiz, API key per organisation): channels, customers, posts with their state, errors
+  and URLs, posting rules, free slots, media and analytics; cross-post to several channels in one call, scheduled at
+  least 5 minutes ahead (never "now"), drafts, schedule or unschedule a draft, import media by URL. Postiz then
+  publishes to LinkedIn, Instagram, X, TikTok and the rest through your own developer apps. Deploy kit for a small
+  server: [deploy/postiz/](deploy/postiz/README.md).
 
 Every service gets the same server-enforced safety kit: labels start read only, writes need level `approve` (queued for you) or `write`, every write
 has a dry run and an audit entry, nothing deletes, and content comes back as untrusted data. **None of these services
