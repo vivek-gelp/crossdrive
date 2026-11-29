@@ -13,6 +13,7 @@ import { stripe } from "./stripe/service";
 import { xero } from "./xero/service";
 import { quickbooks } from "./quickbooks/service";
 import { telegram } from "./telegram/service";
+import { youtube } from "./youtube/service";
 import { matchReadOnlyPost } from "./readonly-post";
 import type { ServiceDef } from "./types";
 
@@ -27,6 +28,7 @@ export const SERVICES = [
   xero,
   quickbooks,
   telegram,
+  youtube,
   // Add one line per service above this comment, e.g. `slack,` (imported from "./slack/service").
 ] as const satisfies readonly ServiceDef[];
 
