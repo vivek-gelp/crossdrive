@@ -46,6 +46,22 @@ async function requireAccounts(): Promise<Account[]> {
   return accounts;
 }
 
+/**
+ * Fan-out over "all accounts" for a Google Drive tool: OneDrive / Dropbox / Supabase accounts are left out and reported under
+ * `skipped` with a note, instead of failing the whole call. `hint` names the tool to use for them.
+ */
+function splitGoogle(accounts: Account[], hint: string) {
+  const google = accounts.filter((x) => accountProvider(x) === "google");
+  const skipped = accounts
+    .filter((x) => accountProvider(x) !== "google")
+    .map((x) => ({
+      account: x.label,
+      provider: accountProvider(x),
+      note: accountProvider(x) === "supabase" ? "Supabase account: not a file store" : `${PROVIDER_NAMES[accountProvider(x)]} account: ${hint}`,
+    }));
+  return { google, skipped };
+}
+
 // ---- schemas ---------------------------------------------------------------
 
 const optLabel = label.optional().describe("Account label; omit for all accounts");
@@ -211,14 +227,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       if (a.account && targets.length === 0) throw new Error(`Account "${a.account}" is not connected`);
       if (a.account) assertGoogleAccount(targets[0]!);
       // find is Google Drive search; OneDrive / Dropbox accounts are skipped with a note instead of failing the fan-out.
-      const google = targets.filter((x) => accountProvider(x) === "google");
-      const skipped = targets
-        .filter((x) => accountProvider(x) !== "google")
-        .map((x) => ({
-          account: x.label,
-          provider: accountProvider(x),
-          note: accountProvider(x) === "supabase" ? "Supabase account: not a file store" : `${PROVIDER_NAMES[accountProvider(x)]} account: search it with cloud_find`,
-        }));
+      const { google, skipped } = splitGoogle(targets, "search it with cloud_find");
       if (google.length === 0) return { results: [], accounts: [], errors: [], partial: false, hasMore: false, skipped };
       const found = await findAcross(
         google.map((x) => x.label),
@@ -324,15 +333,16 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     "inbox",
     {
       title: "Inbox",
-      description: `Everything in each drive's ${inboxFolder()} folder plus loose files in My Drive root.`,
+      description: `Everything in each Google drive's ${inboxFolder()} folder plus loose files in My Drive root. Without account, OneDrive and Dropbox accounts are listed under skipped.`,
       inputSchema: z.object({ account: optLabel }),
       annotations: { readOnlyHint: true },
     },
     wrap(async (a) => {
       const accounts = await requireAccounts();
-      const targets = a.account ? accounts.filter((x) => x.label === a.account) : accounts;
+      // A named account goes through ctxFor's guard (clear error for OneDrive / Dropbox); the default fan-out skips those.
+      const { google, skipped } = a.account ? { google: accounts.filter((x) => x.label === a.account), skipped: [] } : splitGoogle(accounts, "list it with cloud_list");
       const out = await Promise.all(
-        targets.map(async (acc) => {
+        google.map(async (acc) => {
           const c = await ctxFor(acc.label);
           const root = await c.drive.listChildren(c.rootId);
           const inboxName = inboxFolder();
@@ -342,7 +352,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
           return { account: acc.label, inbox, looseInRoot: loose };
         }),
       );
-      return { accounts: out };
+      return skipped.length ? { accounts: out, skipped } : { accounts: out };
     }),
   );
 
@@ -383,7 +393,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
         `Files smaller than minSize bytes are ignored (files without a size are kept). Groups are sorted by wasted bytes (size x extra copies); each has files (path, modifiedTime, owner) and suggestedKeep ` +
         `(shortest path, then oldest). totals cover every group found; at most ${MAX_GROUPS} groups are returned (truncated=true) and the scan reads at most ${MAX_SCAN_PAGES} pages of 1000 files (scanTruncated=true). ` +
         "acrossAccounts=true instead finds files with the same md5 and size owned by two or more connected accounts (failing accounts are listed in errors). " +
-        "In that mode accounts picks the accounts (default all), and path / paths (each label:/folder) or account+folderId restrict that account to one folder and everything below it; " +
+        "In that mode accounts picks the accounts (default all Google accounts; OneDrive and Dropbox accounts are listed under skipped), and path / paths (each label:/folder) or account+folderId restrict that account to one folder and everything below it; " +
         `accounts without such a scope are scanned whole. Groups (largest first) come limit at a time (default ${DEFAULT_CROSS_LIMIT}, max ${MAX_CROSS_LIMIT}); ` +
         "page has totalGroups, returned and hasMore, and page.cursor continues with the same arguments, so results are never cut silently.",
       inputSchema: z.object({
@@ -393,7 +403,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
         folderId: z.string().optional(),
         minSize: z.number().int().min(0).default(1).describe("Ignore files smaller than this many bytes"),
         acrossAccounts: z.boolean().optional().describe("Find the same file (md5 + size) in two or more connected accounts"),
-        accounts: z.array(label).min(2).optional().describe("acrossAccounts: the accounts to compare (default all connected)"),
+        accounts: z.array(label).min(2).optional().describe("acrossAccounts: the Google accounts to compare (default all connected Google accounts)"),
         paths: z.array(pathArg).optional().describe("acrossAccounts: several label:/folder scopes, at most one per account"),
         limit: z.number().int().min(1).max(MAX_CROSS_LIMIT).optional().describe(`acrossAccounts: groups per page (default ${DEFAULT_CROSS_LIMIT})`),
         cursor: z.string().optional().describe("acrossAccounts: page.cursor from the previous call (same other arguments)"),
@@ -402,8 +412,11 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     },
     wrap(async (a) => {
       if (a.acrossAccounts) {
-        const connected = (await requireAccounts()).map((x) => x.label);
-        const labels = a.accounts ?? connected;
+        const all = await requireAccounts();
+        const connected = all.map((x) => x.label);
+        // Default: compare the Google accounts; named accounts are taken as given (a OneDrive / Dropbox one ends up in errors).
+        const { google, skipped } = a.accounts ? { google: [], skipped: [] } : splitGoogle(all, "not compared; duplicates reads Google Drive only");
+        const labels = a.accounts ?? google.map((x) => x.label);
         const missing = labels.filter((l) => !connected.includes(l));
         if (missing.length) throw new Error(`Not connected: ${missing.join(", ")}`);
         const scopes: Record<string, string> = {};
@@ -421,7 +434,8 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
           if (!a.account) throw new Error("With acrossAccounts, folderId needs account (the account the folder belongs to)");
           setScope(a.account, a.folderId);
         }
-        return findCrossAccountDuplicates(labels, { minSize: a.minSize, scopes, limit: a.limit, cursor: a.cursor });
+        const found = await findCrossAccountDuplicates(labels, { minSize: a.minSize, scopes, limit: a.limit, cursor: a.cursor });
+        return skipped.length ? { ...found, skipped } : found;
       }
       if (!a.account) throw new Error("Give account, or acrossAccounts=true");
       const c = await ctxFor(a.account);
@@ -435,10 +449,10 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Recent changes",
       description:
-        "Files and folders modified after a point in time across the given accounts (default all), merged newest first, each with account, owner, shared, canEdit and path. " +
+        "Files and folders modified after a point in time across the given Google accounts (default all; OneDrive and Dropbox accounts are then listed under skipped), merged newest first, each with account, owner, shared, canEdit and path. " +
         "since is a span (30min, 24h, 7d, 2w), a date (2026-11-01, midnight UTC) or an RFC 3339 timestamp. includeShared=false limits to items the account owns. Read-only.",
       inputSchema: z.object({
-        accounts: z.array(label).min(1).optional().describe("Account labels; omit for all connected accounts"),
+        accounts: z.array(label).min(1).optional().describe("Google account labels; omit for all connected Google accounts"),
         since: z.string().min(1).describe("e.g. 7d, 24h, 2026-11-01 or 2026-11-01T09:00:00Z"),
         limit: z.number().int().min(1).max(200).default(50),
         includeShared: z.boolean().default(true).describe("Include items owned by others (shared with the account or in Shared Drives)"),
@@ -448,11 +462,14 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     wrap(async (a) => {
       const sinceIso = parseSince(a.since);
       const connected = await requireAccounts();
-      const labels = a.accounts ?? connected.map((x) => x.label);
+      // Named accounts go through ctxFor's guard (clear error for OneDrive / Dropbox); the default fan-out skips those.
+      const { google, skipped } = a.accounts ? { google: [], skipped: [] } : splitGoogle(connected, "not covered by changes; browse it with cloud_list");
+      const labels = a.accounts ?? google.map((x) => x.label);
       const missing = labels.filter((l) => !connected.some((x) => x.label === l));
       if (missing.length) throw new Error(`Not connected: ${missing.join(", ")}`);
       const ctxs = await Promise.all(labels.map((l) => ctxFor(l)));
-      return listChanges(ctxs, { sinceIso, limit: a.limit, includeShared: a.includeShared });
+      const changed = await listChanges(ctxs, { sinceIso, limit: a.limit, includeShared: a.includeShared });
+      return skipped.length ? { ...changed, skipped } : changed;
     }),
   );
 
