@@ -457,6 +457,29 @@ describe("token refresh", () => {
     expect(fake.refreshTokens.has(saved)).toBe(true);
   });
 
+  it("on a compare-and-set conflict keeps the other instance's token and falls back to its own only if that is rejected", async () => {
+    clearSupabaseTokens();
+    const before = (await getAccount("db-read", { fresh: true })).refresh_token;
+    let other = "";
+    setProviderFetch((async (u: string, init?: RequestInit) => {
+      if (!other && new URL(u).pathname === "/v1/oauth/token") {
+        // Another instance rotates and saves first, while this instance's refresh is in flight.
+        other = fake.issueRefresh(["acme"]);
+        await upsertAccount({ ...(await getAccount("db-read", { fresh: true })), refresh_token: other });
+      }
+      return fake.fetch(u, init);
+    }) as typeof fetch);
+    await refreshSupabaseToken({ label: "db-read" });
+    expect((await getAccount("db-read", { fresh: true })).refresh_token).toBe(other);
+    expect(fake.refreshTokens.has(before)).toBe(false);
+    // The provider rejects the other instance's token: the next refresh uses this instance's newer one and saves it.
+    fake.refreshTokens.delete(other);
+    await refreshSupabaseToken({ label: "db-read" });
+    const saved = (await getAccount("db-read", { fresh: true })).refresh_token;
+    expect(saved).not.toBe(other);
+    expect(fake.refreshTokens.has(saved)).toBe(true);
+  });
+
   it("reports token health in status without secrets", async () => {
     const { accounts } = await accountStatus("db-read");
     expect(accounts[0]).toMatchObject({ provider: "supabase", mode: "read", mail: "off", organization: { slug: "acme" }, token: { ok: true } });

@@ -45,9 +45,8 @@ Scope requested: `com.intuit.quickbooks.accounting` (nothing else).
    cannot carry a production/sandbox choice through Intuit's sign-in yet, so it is detected instead.)
 4. The label starts **read only**. Repeat for each company.
 
-Disconnecting asks Intuit to revoke the refresh token. Intuit documents a JSON body for its revoke call while Crossdrive's
-shared revoke sends a form body; if Intuit refuses it, the card says the token was not revoked, and you can remove the
-app in QuickBooks (Settings, Apps, Connected apps).
+Disconnecting asks Intuit to revoke the refresh token (a JSON body, as Intuit documents). If Intuit refuses, the card
+says the token was not revoked, and you can remove the app in QuickBooks (Settings, Apps, Connected apps).
 
 ## Tools
 

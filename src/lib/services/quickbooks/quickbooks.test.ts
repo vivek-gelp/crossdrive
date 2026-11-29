@@ -130,7 +130,7 @@ describe("QuickBooks tokens", () => {
     expect(st.accounts[0]?.token.ok, st.accounts[0]?.token.error).toBe(true);
     const r = await disconnectAccount("books", "owner@example.com");
     expect(r.revoked).toBe(true);
-    expect(fq.revoked[0]).toContain(`token=${QB_RT}`);
+    expect(JSON.parse(fq.revoked[0]!)).toEqual({ token: QB_RT });
   });
 
   it("a rejected refresh says to reconnect without showing the token", async () => {

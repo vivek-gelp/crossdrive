@@ -71,6 +71,8 @@ export interface OAuthAuth extends ConnectGuide {
   tokenUrl: string;
   /** RFC 7009-style revoke endpoint taking the refresh token, when the service has one. */
   revokeUrl?: string;
+  /** Body of the revoke call: "form" (default, `token` and `token_type_hint`) or "json" (`{"token": ...}`, Intuit). */
+  revokeBody?: "form" | "json";
   scopes: string[];
   /** Default " ". */
   scopeSeparator?: string;
@@ -210,6 +212,11 @@ export interface ServiceDef<Id extends string = string> {
   readOnlyPosts?: readonly ReadOnlyPost[];
   /** Sent on every request (API version, Accept). The kit adds a generic User-Agent. */
   defaultHeaders?: Record<string, string>;
+  /**
+   * True for a throttling answer that will not clear within one request (a daily limit). The kit then returns it at
+   * once instead of retrying. Retry-After over 20 s is treated the same way for every service.
+   */
+  longRateLimit?(res: Response): boolean;
   /** A cheap whoami call proving the credential works. Read-only api. */
   verify(api: ServiceApi, creds: ServiceCreds): Promise<ServiceIdentity>;
   /** Token services with a revoke endpoint: revoke the credential at disconnect. Resolves true when confirmed. */

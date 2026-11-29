@@ -1,11 +1,11 @@
 /** The generic oauth pieces, exercised with a test-only service (not in the registry). */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setProviderFetch } from "../providers/env";
-import { getAccount, setStore, upsertAccount, type Account } from "../store";
+import { getAccount, getStore, setStore, upsertAccount, type Account } from "../store";
 import { memoryStore } from "../testing/fakeDrive";
 import { oauthCallback, oauthStartUrl } from "./connect";
 import { apiForAccount } from "./context";
-import { clearOAuthTokens, oauthAccessToken, serviceMissingEnv, type OAuthService } from "./oauth";
+import { clearOAuthTokens, oauthAccessToken, refreshOAuthToken, serviceMissingEnv, type OAuthService } from "./oauth";
 import { defineService } from "./types";
 
 const demo = defineService({
@@ -41,6 +41,9 @@ const demo = defineService({
 
 let calls: { url: string; body: string; headers: Record<string, string> }[];
 let issued = 0;
+/** Optional hook run while the provider answers a refresh (simulates another instance) and a per-token verdict. */
+let duringRefresh: ((usedRefreshToken: string) => Promise<void>) | undefined;
+let refreshAnswer: ((usedRefreshToken: string) => { access_token: string; refresh_token?: string } | "invalid_grant") | undefined;
 
 beforeEach(() => {
   process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
@@ -52,11 +55,20 @@ beforeEach(() => {
   clearOAuthTokens();
   calls = [];
   issued = 0;
+  duringRefresh = undefined;
+  refreshAnswer = undefined;
   setProviderFetch((async (u: string, init?: RequestInit) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     calls.push({ url: u, body: String(init?.body ?? ""), headers });
     const url = new URL(u);
     if (url.pathname === "/token") {
+      const used = new URLSearchParams(String(init?.body ?? "")).get("refresh_token") ?? "";
+      if (duringRefresh) await duringRefresh(used);
+      if (refreshAnswer) {
+        const a = refreshAnswer(used);
+        if (a === "invalid_grant") return Response.json({ error: "invalid_grant" }, { status: 400 });
+        return Response.json({ ...a, expires_in: 1800 });
+      }
       issued++;
       return Response.json({ access_token: `at-${issued}`, refresh_token: `rt-${issued}`, expires_in: 1800, scope: "books.read offline_access" });
     }
@@ -103,5 +115,50 @@ describe("oauth kit", () => {
     expect(issued).toBe(1);
     const res = await apiForAccount(demo, acct, { readOnly: true }).get<{ email: string }>("/me");
     expect(res.email).toBe("books@example.com");
+  });
+
+  const books = (rt: string): Account => ({ label: "books", email: "b", refresh_token: rt, connectedAt: "2026-01-01T00:00:00Z", scopes: ["demo"], provider: "demo" as Account["provider"], mode: "read", mail: "off", service: { config: { tenant: "t" } } });
+
+  it("on a compare-and-set conflict keeps the other instance's refresh token, uses its own access token, and keeps its new refresh token only as a fallback", async () => {
+    await upsertAccount(books("rt-0"));
+    // While the provider answers our refresh of rt-0, another instance rotates first and stores rt-other.
+    duringRefresh = async (used) => {
+      if (used === "rt-0") await upsertAccount(books("rt-other"));
+    };
+    refreshAnswer = (used) => (used === "rt-0" ? { access_token: "at-mine", refresh_token: "rt-mine" } : "invalid_grant");
+    expect((await refreshOAuthToken(demo, { label: "books" })).token).toBe("at-mine");
+    expect((await getAccount("books", { fresh: true })).refresh_token).toBe("rt-other");
+
+    // If the provider honours only the newer token (rt-mine), the next refresh falls back to it and saves the rotation.
+    duringRefresh = undefined;
+    refreshAnswer = (used) => (used === "rt-mine" ? { access_token: "at-2", refresh_token: "rt-2" } : "invalid_grant");
+    expect((await refreshOAuthToken(demo, { label: "books" })).token).toBe("at-2");
+    expect((await getAccount("books", { fresh: true })).refresh_token).toBe("rt-2");
+  });
+
+  it("when the other instance's token is the valid one, the next refresh uses it and drops the fallback", async () => {
+    await upsertAccount(books("rt-0"));
+    duringRefresh = async (used) => {
+      if (used === "rt-0") await upsertAccount(books("rt-other"));
+    };
+    refreshAnswer = (used) => (used === "rt-0" ? { access_token: "at-mine", refresh_token: "rt-mine" } : used === "rt-other" ? { access_token: "at-3", refresh_token: "rt-3" } : "invalid_grant");
+    await refreshOAuthToken(demo, { label: "books" });
+    duringRefresh = undefined;
+    expect((await refreshOAuthToken(demo, { label: "books" })).token).toBe("at-3");
+    expect((await getAccount("books", { fresh: true })).refresh_token).toBe("rt-3");
+  });
+
+  it("fails loudly when the rotated refresh token cannot be saved, and saves it on the next call", async () => {
+    await upsertAccount(books("rt-0"));
+    const base = getStore();
+    let failWrites = true;
+    setStore({ ...base, write: (p, t) => (failWrites && p === "accounts.enc" ? Promise.reject(new Error("store down")) : base.write(p, t)) });
+    refreshAnswer = (used) => (used === "rt-0" ? { access_token: "at-a", refresh_token: "rt-a" } : used === "rt-a" ? { access_token: "at-b", refresh_token: "rt-b" } : "invalid_grant");
+    await expect(refreshOAuthToken(demo, { label: "books" })).rejects.toThrow(/saving it failed \(store down\)/);
+    failWrites = false;
+    // rt-0 is spent at the provider; the in-memory rt-a still works and its rotation is saved.
+    refreshAnswer = (used) => (used === "rt-a" ? { access_token: "at-b", refresh_token: "rt-b" } : "invalid_grant");
+    expect((await refreshOAuthToken(demo, { label: "books" })).token).toBe("at-b");
+    expect((await getAccount("books", { fresh: true })).refresh_token).toBe("rt-b");
   });
 });

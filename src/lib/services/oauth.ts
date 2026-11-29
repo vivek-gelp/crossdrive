@@ -3,12 +3,13 @@
  * endpoints, scopes and env var names in its `OAuthAuth`; this module does the rest:
  * - client from CROSSDRIVE_<key> (legacy VAULT_<key>), "needs setup" when either is missing;
  * - signed, expiring state (providers/state.ts) binding provider, label and admin; PKCE S256 when `pkce`;
- * - code exchange, refresh, rotation persisted compare-and-set (store.replaceRefreshToken), revoke;
+ * - code exchange, refresh, rotation persisted compare-and-set (providers/rotation.ts), revoke;
  * - an in-memory access-token cache per label.
- * Same rotation rules as Supabase (providers/supabase-auth.ts, which predates the kit and is left as it is).
+ * Same rotation rules as Supabase (providers/supabase-auth.ts).
  */
 import { baseUrl, env, envName, type EnvSource } from "../config";
-import { getAccount, replaceRefreshToken, type Account } from "../store";
+import { getAccount, type Account } from "../store";
+import { persistRotatedRefreshToken, type RotationOutcome } from "../providers/rotation";
 import { currentProviderFetch } from "../providers/env";
 import { ProviderError } from "../providers/types";
 import { redact } from "./http";
@@ -97,10 +98,12 @@ export function exchangeCode(def: OAuthService, code: string, verifier: string):
 export async function revokeOAuthToken(def: OAuthService, refreshToken: string): Promise<boolean> {
   if (!def.auth.revokeUrl) return false;
   const { clientId, clientSecret } = requireClient(def);
+  const basic = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
+  const json = def.auth.revokeBody === "json";
   const res = await currentProviderFetch()(def.auth.revokeUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}` },
-    body: new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token" }),
+    headers: json ? { "Content-Type": "application/json", Accept: "application/json", Authorization: basic } : { "Content-Type": "application/x-www-form-urlencoded", Authorization: basic },
+    body: json ? JSON.stringify({ token: refreshToken }) : new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token" }),
     redirect: "manual",
     signal: AbortSignal.timeout(30_000),
   });
@@ -149,10 +152,15 @@ async function doRefresh(def: OAuthService, label: string): Promise<{ token: str
   const next = t.refresh_token && t.refresh_token !== used ? t.refresh_token : used !== stored ? used : undefined;
   if (next) {
     unsaved.set(label, next);
-    let saved = false;
-    for (let i = 0; i < 3 && !saved; i++) saved = await replaceRefreshToken(label, stored, next).then(() => true, () => false);
-    if (!saved) throw new Error(`${def.name} issued a new refresh token for ${label} but saving it failed; this instance keeps it in memory and retries on the next call.`);
-    unsaved.delete(label);
+    let outcome: RotationOutcome;
+    try {
+      outcome = await persistRotatedRefreshToken(label, { stored, used, next });
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      throw new Error(`${def.name} issued a new refresh token for ${label} but saving it failed (${why}). This server instance keeps it in memory and retries on the next call; if the error persists, reconnect ${label} on /connect.`);
+    }
+    // "superseded": another instance saved its own rotation first; ours stays in memory only as a fallback (see rotation.ts).
+    if (outcome === "saved") unsaved.delete(label);
   }
   return { token: t.access_token, expiresInSec };
 }

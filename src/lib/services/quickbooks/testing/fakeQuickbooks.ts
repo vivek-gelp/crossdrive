@@ -301,6 +301,9 @@ export function fakeQuickbooks(opts: FakeQbOptions = {}) {
     requests.push(req);
     if (u.hostname === "oauth.platform.intuit.com" && req.method === "POST" && u.pathname === "/oauth2/v1/tokens/bearer") return token(req);
     if (u.hostname === "developer.api.intuit.com" && req.method === "POST" && u.pathname === "/v2/oauth2/tokens/revoke") {
+      // Intuit documents a JSON body with Basic client authentication.
+      if (!req.headers["content-type"]?.startsWith("application/json")) return json(400, { error: "invalid_request" });
+      if (req.headers.authorization !== `Basic ${Buffer.from(`${QB_CLIENT.id}:${QB_CLIENT.secret}`).toString("base64")}`) return json(401, { error: "invalid_client" });
       revoked.push(req.body);
       return new Response(null, { status: 200 });
     }

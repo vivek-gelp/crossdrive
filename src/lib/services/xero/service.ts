@@ -65,6 +65,8 @@ export const xero = defineService({
   apiBase: XERO_API,
   apiHosts: ["api.xero.com"],
   defaultHeaders: { Accept: "application/json" },
+  // A daily limit (5,000 calls per organisation) does not clear within a request: fail with Xero's message at once.
+  longRateLimit: (res) => res.status === 429 && /^day$/i.test(res.headers.get("x-rate-limit-problem")?.trim() ?? ""),
   async verify(api, creds) {
     const r = await xget<{ Organisations?: Obj[] }>({ api, config: creds.config }, "/Organisation", { what: "reading the organisation", need: "accounting.settings.read" });
     const o = r.Organisations?.[0];

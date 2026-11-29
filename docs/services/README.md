@@ -30,7 +30,9 @@ by a test that runs against every service in the registry (`src/lib/services/con
 - **Untrusted content.** Everything a service returns is wrapped with a notice that it is data, not instructions.
   Results over about 60,000 characters are cut with `truncated=true` and a paging hint.
 - **Only the service's own API.** Requests go over https to the hosts the service lists, nowhere else, including on
-  redirects. Throttling answers (429, 503) are retried honouring `Retry-After`; requests time out.
+  redirects. Throttling and overload answers (429, 503,
+  504, 529) are retried honouring `Retry-After`, but not when it asks for more than 20 seconds or the service marks
+  the answer as a daily limit: then the call fails at once with the service's message. Requests time out.
 - **Credentials stay on the server.** Pasted tokens are stored encrypted (AES-256-GCM, with the refresh tokens) and
   are never shown again, logged, audited, put in a URL or included in an error message. Disconnecting deletes them,
   and revokes them where the service offers a revoke call.

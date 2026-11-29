@@ -91,8 +91,8 @@ sent as `If-Modified-Since`.
   stores the new one at once (compare-and-set), so a label used at least every two months keeps working. If it
   lapses, tools say "reconnect this label on /connect".
 - Rate limits are per organisation: 60 calls a minute, 5,000 a day, 5 at a time (plus 10,000 a minute across the
-  app). A 429 is retried honouring `Retry-After`; if it persists the error names the limit Xero reported
-  (`X-Rate-Limit-Problem`: minute, day or appminute).
+  app). A minute-limit 429 is retried honouring `Retry-After`; the daily limit (`X-Rate-Limit-Problem: day`)
+  and any wait over 20 seconds are not retried: the error names the limit and when to try again.
 - Errors: 401 → reconnect the label; 403 → names the scope the call needs (or the connection was removed); 404 →
   check the id.
 

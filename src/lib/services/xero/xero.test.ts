@@ -274,9 +274,12 @@ describe("Xero errors", () => {
       new URL(u).hostname === "api.xero.com" && n++ === 0 ? new Response("{}", { status: 429, headers: { "retry-after": "3", "x-rate-limit-problem": "minute" } }) : fx.fetch(u, init)) as typeof fetch);
     expect((await call("xero_organisation", { account: "acme" })).isError).toBe(false);
     expect(sleeps).toEqual([3000]);
-    answer(429, {}, { "retry-after": "40", "x-rate-limit-problem": "day" });
+    // The daily limit is not retried, even with a short Retry-After: one request, no waiting.
+    sleeps.length = 0;
+    answer(429, {}, { "retry-after": "5", "x-rate-limit-problem": "day" });
     const r = await call("xero_organisation", { account: "acme" });
-    expect(r.text).toMatch(/rate limit reached \(429, day limit\); retry after 40 seconds/);
+    expect(r.text).toMatch(/rate limit reached \(429, day limit\); retry after 5 seconds/);
+    expect(sleeps).toEqual([]);
   });
 
   it("never puts an access token from an error body into the message", async () => {

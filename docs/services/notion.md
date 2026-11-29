@@ -78,7 +78,8 @@ Markdown-ish text: `#`–`###` headings, paragraphs separated by blank lines, `-
 - Read over POST (declared read-only): `POST /v1/search` and `POST /v1/data_sources/{id}/query`. No other POST is
   allowed for read tools and dry runs.
 - Pagination: `limit` (≤ 100) and `cursor` (Notion's `start_cursor`); results carry `hasMore` and `nextCursor`.
-- Notion allows about 3 requests a second per integration; 429 answers are retried honouring `Retry-After`.
+- Notion allows about 3 requests a second per integration; 429 answers and 529 "overloaded" are retried honouring
+  `Retry-After` (up to 20 seconds).
 - Limits: 2,000 characters per rich-text piece (longer text is split), 100 blocks per create or append call.
 - Page updates send only `properties`; Crossdrive never sends `erase_content` or templates.
 - Audit entries carry the page id and title, never content: `{"tool":"notion_page_trash","service":"notion","target":"page 1111… \"Team home\"","summary":"moved to Notion's trash (restorable for 30 days)"}`.

@@ -8,12 +8,13 @@
  * /v1/oauth/revoke (JSON client_id, client_secret, refresh_token). Scopes are set on the OAuth app, not requested.
  *
  * Rotation: the docs do not say whether refresh tokens rotate, so we assume they may. A new refresh token is saved
- * before the access token is used (replaceRefreshToken, compare-and-set on the stored record) and kept in memory
+ * before the access token is used (rotation.ts: compare-and-set on the stored record, conflicts resolved there) and kept in memory
  * until saved; a refresh that fails with the stored token is retried once with the in-memory one, and a token that
  * another instance rotated is picked up because every refresh starts from a fresh store read.
  */
 import { baseUrl, envName } from "../config";
-import { getAccount, replaceRefreshToken, type Account } from "../store";
+import { getAccount, type Account } from "../store";
+import { persistRotatedRefreshToken, type RotationOutcome } from "./rotation";
 import { currentProviderFetch, supabaseOAuthClient } from "./env";
 import { ProviderError } from "./types";
 
@@ -128,24 +129,18 @@ export function clearSupabaseTokens(label?: string) {
 
 const isGrantError = (e: unknown) => e instanceof ProviderError && (e.status === 400 || e.status === 401 || e.status === 403);
 
-const SAVE_ATTEMPTS = 3;
-
-async function persistRotated(label: string, used: string, next: string): Promise<void> {
-  let lastErr: unknown;
-  for (let i = 0; i < SAVE_ATTEMPTS; i++) {
-    try {
-      await replaceRefreshToken(label, used, next);
-      // Saved, or the store already holds a newer token from another instance or a reconnect: either way it is the source of truth.
-      unsaved.delete(label);
-      return;
-    } catch (e) {
-      lastErr = e;
-    }
+async function persistRotated(label: string, t: { stored: string; used: string; next: string }): Promise<void> {
+  let outcome: RotationOutcome;
+  try {
+    outcome = await persistRotatedRefreshToken(label, t);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `Supabase issued a new refresh token for ${label} but saving it failed (${why}). This server instance keeps it in memory and retries on the next call; if the error persists, reconnect ${label} on /connect.`,
+    );
   }
-  const why = lastErr instanceof Error ? lastErr.message : String(lastErr);
-  throw new Error(
-    `Supabase issued a new refresh token for ${label} but saving it failed (${why}). This server instance keeps it in memory and retries on the next call; if the error persists, reconnect ${label} on /connect.`,
-  );
+  // "superseded": another instance saved its own rotation first; ours stays in memory only as a fallback (see rotation.ts).
+  if (outcome === "saved") unsaved.delete(label);
 }
 
 async function doRefresh(label: string): Promise<{ token: string; expiresInSec: number }> {
@@ -170,7 +165,7 @@ async function doRefresh(label: string): Promise<{ token: string; expiresInSec: 
   const next = t.refresh_token && t.refresh_token !== used ? t.refresh_token : used !== stored ? used : undefined;
   if (next) {
     unsaved.set(label, next);
-    await persistRotated(label, stored, next);
+    await persistRotated(label, { stored, used, next });
   }
   return { token: t.access_token, expiresInSec };
 }

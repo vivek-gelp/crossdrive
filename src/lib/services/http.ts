@@ -7,7 +7,7 @@
  * - auth headers are added here, a timeout applies, 429/503/504 are retried honouring Retry-After (providers/http.ts);
  * - error messages carry the HTTP status and the service's own message, with every secret value redacted.
  */
-import { fetchWithRetry } from "../providers/http";
+import { fetchWithRetry, type RetryPolicy } from "../providers/http";
 import { assertGraphqlReadBody, matchReadOnlyPost } from "./readonly-post";
 import type { ReadOnlyPost } from "./types";
 
@@ -33,6 +33,8 @@ export interface ServiceApiOptions {
   defaultHeaders?: Record<string, string>;
   /** Values that must never appear in an error message. */
   secrets: string[];
+  /** ServiceDef.longRateLimit: a throttling answer that is not retried. */
+  longRateLimit?: (res: Response) => boolean;
   /** Only GET and HEAD. */
   readOnly: boolean;
   /** HTTP DELETE allowed (a declared reversible archive/trash). */
@@ -79,6 +81,11 @@ async function errorDetail(res: Response): Promise<string> {
   }
 }
 
+/** Throttling and temporary unavailability; 529 is "overloaded" (Notion), treated like 503. */
+export const RETRY_STATUSES = [429, 503, 504, 529] as const;
+/** A Retry-After longer than this means a long limit: fail with the service's message instead of waiting. */
+export const MAX_REQUESTED_WAIT_MS = 20_000;
+
 export class ServiceApi {
   readonly readOnly: boolean;
   constructor(private readonly o: ServiceApiOptions) {
@@ -120,7 +127,8 @@ export class ServiceApi {
     for (let hop = 0; ; hop++) {
       this.check(method, u, init.body);
       const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...this.o.defaultHeaders, ...(await this.o.headers()), ...init.headers };
-      const res = await fetchWithRetry(u.toString(), { method, headers, body: init.body, redirect: "manual", signal: AbortSignal.timeout(this.o.timeoutMs ?? SERVICE_TIMEOUT_MS) }).catch((e: unknown) => {
+      const policy: RetryPolicy = { statuses: RETRY_STATUSES, maxRequestedWaitMs: MAX_REQUESTED_WAIT_MS, giveUp: this.o.longRateLimit };
+      const res = await fetchWithRetry(u.toString(), { method, headers, body: init.body, redirect: "manual", signal: AbortSignal.timeout(this.o.timeoutMs ?? SERVICE_TIMEOUT_MS) }, undefined, policy).catch((e: unknown) => {
         const why = e instanceof Error ? (e.name === "TimeoutError" ? "timed out" : e.message) : String(e);
         throw new ServiceHttpError(redact(`${this.o.service.name} ${method} ${u.pathname} failed: ${why}`, this.o.secrets), 0);
       });

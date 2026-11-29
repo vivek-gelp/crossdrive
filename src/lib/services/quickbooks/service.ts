@@ -22,6 +22,8 @@ export const quickbooks = defineService({
     authorizeUrl: "https://appcenter.intuit.com/connect/oauth2",
     tokenUrl: "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
     revokeUrl: "https://developer.api.intuit.com/v2/oauth2/tokens/revoke",
+    // Intuit documents a JSON body ({"token": ...}) for its revoke call.
+    revokeBody: "json",
     scopes: ["com.intuit.quickbooks.accounting"],
     // Intuit's discovery document advertises no code_challenge_methods; the signed state still binds the round trip.
     pkce: false,
