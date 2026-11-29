@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { googleClientProblem, VERSION } from "@/lib/config";
 import { configWarnings } from "@/lib/status";
-import { getStore, gmailGranted, loadAccounts } from "@/lib/store";
+import { accountProvider, getStore, gmailGranted, loadAccounts } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,10 +13,12 @@ export async function GET() {
 
   let accounts = 0;
   let gmailAccounts = 0;
+  let supabaseAccounts = 0;
   try {
     const list = await loadAccounts();
     accounts = list.length;
-    gmailAccounts = list.filter((a) => gmailGranted(a)).length;
+    gmailAccounts = list.filter((a) => accountProvider(a) === "google" && gmailGranted(a)).length;
+    supabaseAccounts = list.filter((a) => accountProvider(a) === "supabase").length;
   } catch {
     warnings.push("Could not load accounts.");
   }
@@ -29,6 +31,7 @@ export async function GET() {
       storage: store.kind,
       accounts,
       gmailAccounts,
+      supabaseAccounts,
       googleConfigured: googleClientProblem() === null,
       warnings,
     },

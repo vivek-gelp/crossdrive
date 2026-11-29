@@ -1,4 +1,5 @@
 import { allowedEmails, env, envName, googleClient, googleClientIdProblem, googleClientSecretProblem, resolveBaseUrl, type EnvSource } from "./config";
+import { checkSupabaseToken } from "./providers/supabase-auth";
 import { checkProviderToken } from "./providers/tokens";
 import {
   accountMail,
@@ -11,6 +12,8 @@ import {
   loadAccounts,
   refreshAccessTokenFor,
   type Account,
+  type AccountMode,
+  type AccountProvider,
   type StoreKind,
 } from "./store";
 import { supabaseConfig, supabaseConfigProblem } from "./store-supabase";
@@ -27,8 +30,9 @@ export interface TokenHealth {
 export interface AccountStatus {
   label: string;
   email: string;
-  provider: "google" | "microsoft" | "dropbox";
-  mode: "read" | "write";
+  provider: AccountProvider;
+  /** On a Supabase label this is its level: read, write or manage. */
+  mode: AccountMode;
   mail: "off" | "draft" | "send";
   scopes: string[];
   connectedAt: string;
@@ -38,6 +42,8 @@ export interface AccountStatus {
   /** Gmail on Google, Outlook mail on Microsoft. */
   mailGranted: boolean;
   storage: StoreKind;
+  /** Supabase only: the organisation the label is bound to. */
+  organization?: { slug: string; name: string };
 }
 
 /** Live token check for one provider: resolve with the new access token's lifetime, or throw. */
@@ -47,6 +53,7 @@ const checkers = new Map<AccountStatus["provider"], TokenChecker>([
   ["google", async (a) => ({ expiresInSec: (await refreshAccessTokenFor(a)).expiresInSec })],
   ["microsoft", checkProviderToken],
   ["dropbox", checkProviderToken],
+  ["supabase", checkSupabaseToken],
 ]);
 
 /** Providers other than Google register their live token check here. */
@@ -169,6 +176,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         gmail: accountProvider(a) === "google" && gmailGranted(a),
         mailGranted: mailGranted(a),
         storage,
+        ...(a.supabaseOrg ? { organization: { slug: a.supabaseOrg.slug, name: a.supabaseOrg.name } } : {}),
       };
     }),
   );

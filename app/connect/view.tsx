@@ -42,7 +42,84 @@ export function Steps({ signedIn, connected }: { signedIn: boolean; connected: n
   );
 }
 
+const LEVEL_TEXT = { read: "read only", write: "read + SQL writes", manage: "read + SQL writes + manage projects" } as const;
+
+/** A Supabase organisation (beta): level switch instead of the read/write toggle, no mail. */
+function SupabaseCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
+  return (
+    <article className="card stack" id={`account-${a.label}`}>
+      <header className="row">
+        <h3>
+          <code>{a.label}</code>
+        </h3>
+        <span className="badge">supabase</span>
+        <span className={`badge ${a.mode === "read" ? "badge-ok" : "badge-warn"}`}>level: {a.mode}</span>
+        {a.token.ok ? <span className="badge badge-ok">token ok</span> : <span className="badge badge-err">token error</span>}
+      </header>
+      <dl className="stack">
+        <div className="row">
+          <dt>Organisation</dt>
+          <dd>{a.organization ? `${a.organization.name} (${a.organization.slug})` : "unknown: reconnect"}</dd>
+        </div>
+        {a.email && (
+          <div className="row">
+            <dt>Authorised by</dt>
+            <dd>{a.email}</dd>
+          </div>
+        )}
+        <div className="row">
+          <dt>Connected</dt>
+          <dd>
+            {a.connectedAt.slice(0, 10)} <span className="muted">({a.ageDays} days ago)</span>
+          </dd>
+        </div>
+        <div className="row">
+          <dt>Token</dt>
+          <dd>{a.token.ok ? `ok (checked ${a.token.checkedAt.slice(11, 19)} UTC)` : a.token.error}</dd>
+        </div>
+      </dl>
+      <div className="row">
+        <form method="post" action="/connect/action" className="row">
+          <Hidden csrf={csrf} action="mode" label={a.label} />
+          <label className="field">
+            Level{" "}
+            <select name="value" defaultValue={a.mode}>
+              {(["read", "write", "manage"] as const).map((m) => (
+                <option key={m} value={m}>
+                  {m}: {LEVEL_TEXT[m]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="btn">
+            Save level
+          </button>
+        </form>
+        <a className="btn" href={`/connect/supabase/start?label=${encodeURIComponent(a.label)}&reconnect=1`}>
+          Reconnect
+        </a>
+      </div>
+      <p className="muted">
+        At level write, SQL can still drop tables and delete rows; keep a label at read unless you need more. No level can delete a project, branch, organisation or backup.
+      </p>
+      <details>
+        <summary className="btn btn-danger">Disconnect…</summary>
+        <form method="post" action="/connect/action" className="stack">
+          <Hidden csrf={csrf} action="disconnect" label={a.label} />
+          <p className="muted">
+            Revokes Crossdrive&apos;s authorisation at Supabase and deletes the stored token for <code>{a.label}</code>. Projects are not touched.
+          </p>
+          <button type="submit" className="btn btn-danger">
+            Disconnect {a.label}
+          </button>
+        </form>
+      </details>
+    </article>
+  );
+}
+
 function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
+  if (a.provider === "supabase") return <SupabaseCard a={a} csrf={csrf} />;
   const nextMode = a.mode === "write" ? "read" : "write";
   return (
     <article className="card stack" id={`account-${a.label}`}>
@@ -164,6 +241,8 @@ export interface AdminViewProps {
   google: boolean;
   microsoft: boolean;
   dropbox: boolean;
+  /** Supabase organisations (Management API OAuth app) configured. */
+  supabase?: boolean;
   mcpUrl: string;
   /** `connected=` from a provider callback. */
   connected: string | null;
@@ -324,6 +403,32 @@ export function AdminView(p: AdminViewProps) {
           {(p.microsoft || p.dropbox) && <p className="muted">Microsoft (OneDrive) and Dropbox support is beta and not yet tested against live accounts.</p>}
         </form>
       </section>
+
+      {p.supabase && (
+        <section className="card stack" id="add-supabase">
+          <h2>Add a Supabase organisation</h2>
+          <p className="muted">
+            One label per organisation. New labels start at level read (listings, read-only SQL, logs, advisors); raise it on the card afterwards. Beta: not yet tested
+            against a live Supabase account.
+          </p>
+          <form method="get" action="/connect/supabase/start" className="stack">
+            <label className="field">
+              <span>Label</span>
+              <input name="label" required pattern="[a-z][a-z0-9\-]{0,23}" maxLength={24} placeholder="db-main" autoCapitalize="none" autoCorrect="off" />
+            </label>
+            <label className="field">
+              <span>Organisation slug (optional)</span>
+              <input name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/<slug>" autoCapitalize="none" autoCorrect="off" />
+              <small>Pre-selects the organisation on Supabase&apos;s screen and binds the label to it. Needed when your authorisation covers more than one organisation.</small>
+            </label>
+            <div className="row">
+              <button type="submit" className="btn">
+                Connect Supabase
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
 
       <section className="stack">
         <h2>Connected accounts</h2>

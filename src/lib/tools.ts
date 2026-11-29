@@ -27,6 +27,7 @@ import { DRIVE_PREFIX, parsePathArg, pathResolver, SHARED_PREFIX } from "./paths
 import { exportMimeFor, MAX_READ_BYTES, NoTextError, paginate, pickReader, readContent } from "./readers";
 import { assertGoogleAccount, PROVIDER_NAMES } from "./providers/guards";
 import { registerProviderReadTools, registerProviderWriteTools } from "./providers/register";
+import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./providers/supabase-tools";
 import { accessTokenFor, accountMail, accountMode, accountProvider, gmailGranted, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
@@ -94,8 +95,9 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Connected drives",
       description:
-        "List connected accounts with provider (google|microsoft|dropbox), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
-        "mode (read|write: read-only accounts refuse every write) and mail (off|draft|send). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them.",
+        "List connected accounts with provider (google|microsoft|dropbox|supabase), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
+        "mode (read|write: read-only accounts refuse every write) and mail (off|draft|send). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
+          "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
@@ -105,6 +107,18 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       const rows = await Promise.all(
         accounts.map(async (a) => {
           const provider = accountProvider(a);
+          if (provider === "supabase") {
+            return {
+              label: a.label,
+              email: a.email,
+              provider,
+              gmail: false,
+              mode: accountMode(a),
+              mail: "off",
+              organization: a.supabaseOrg,
+              note: "Supabase organisation (beta): use the supabase_* tools; mode is the level (read, write or manage). Not a file store or mailbox.",
+            };
+          }
           if (provider !== "google") {
             return {
               label: a.label,
@@ -200,7 +214,11 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       const google = targets.filter((x) => accountProvider(x) === "google");
       const skipped = targets
         .filter((x) => accountProvider(x) !== "google")
-        .map((x) => ({ account: x.label, provider: accountProvider(x), note: `${PROVIDER_NAMES[accountProvider(x)]} account: search it with cloud_find` }));
+        .map((x) => ({
+          account: x.label,
+          provider: accountProvider(x),
+          note: accountProvider(x) === "supabase" ? "Supabase account: not a file store" : `${PROVIDER_NAMES[accountProvider(x)]} account: search it with cloud_find`,
+        }));
       if (google.length === 0) return { results: [], accounts: [], errors: [], partial: false, hasMore: false, skipped };
       const found = await findAcross(
         google.map((x) => x.label),
@@ -497,6 +515,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
 
   registerMailReadTools(server, { allowSave: opts.full });
   registerProviderReadTools(server);
+  registerSupabaseReadTools(server);
 }
 
 const CONSUMER_DRIVES_NOTE = "This is a consumer Google account; consumer accounts have no Shared Drives.";
@@ -884,6 +903,7 @@ export function registerWriteTools(rawServer: McpServer) {
 
   registerMailWriteTools(server);
   registerProviderWriteTools(server);
+  registerSupabaseWriteTools(server);
 }
 
 export function registerAllTools(server: McpServer) {

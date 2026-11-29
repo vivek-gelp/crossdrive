@@ -6,11 +6,13 @@ import { accountProvider, getAccount, type Account } from "../store";
 import { DropboxProvider } from "./dropbox";
 import { isValidLabel } from "./env";
 import { GoogleProvider } from "./google";
+import { assertStorageAccount } from "./guards";
 import { OneDriveProvider } from "./onedrive";
 import { providerAccessToken } from "./tokens";
 import type { StorageProvider } from "./types";
 
 export function providerForAccount(account: Account): StorageProvider {
+  assertStorageAccount(account);
   const token = () => providerAccessToken(account);
   switch (accountProvider(account)) {
     case "microsoft":
@@ -27,7 +29,7 @@ export async function providerFor(label: string): Promise<{ account: Account; pr
   return { account, provider: providerForAccount(account) };
 }
 
-export { assertGoogleAccount, assertWriteMode, PROVIDER_NAMES } from "./guards";
+export { assertGoogleAccount, assertStorageAccount, assertSupabaseAccount, assertWriteMode, PROVIDER_NAMES } from "./guards";
 
 export interface ParsedRef {
   label: string;

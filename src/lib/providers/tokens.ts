@@ -185,7 +185,7 @@ export function clearProviderTokens(label?: string) {
 /** Always refreshes a OneDrive / Dropbox access token (proves the refresh token still works), caches it and persists a rotated refresh token. */
 export async function refreshProviderToken(account: Account): Promise<{ token: string; expiresInSec: number }> {
   const provider = accountProvider(account);
-  if (provider === "google") throw new Error("refreshProviderToken is for OneDrive and Dropbox accounts");
+  if (provider === "google" || provider === "supabase") throw new Error("refreshProviderToken is for OneDrive and Dropbox accounts");
   const t = provider === "microsoft" ? await refreshMicrosoft(account) : await refreshDropbox(account.refresh_token);
   const expiresInSec = t.expires_in || 3600;
   cache.set(`${provider}:${account.label}`, { token: t.access_token, exp: Date.now() + expiresInSec * 1000 });
@@ -199,6 +199,7 @@ export async function refreshProviderToken(account: Account): Promise<{ token: s
 export async function providerAccessToken(account: Account): Promise<string> {
   const provider = accountProvider(account);
   if (provider === "google") return googleAccessToken(account);
+  if (provider === "supabase") throw new Error(`"${account.label}" is a Supabase account; use the supabase_* tools for it`);
   const hit = cache.get(`${provider}:${account.label}`);
   if (hit && hit.exp - 60_000 > Date.now()) return hit.token;
   return (await refreshProviderToken(account)).token;

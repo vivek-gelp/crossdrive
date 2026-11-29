@@ -18,19 +18,28 @@ export interface Account {
   connectedAt: string;
   /** Short names of the granted Google scopes (`drive`, `gmail.modify`, ...). Records from before 0.4.0 have none and mean `["drive"]`. */
   scopes?: string[];
-  /** Storage provider. Absent on records from before 1.0 and means "google". */
-  provider?: "google" | "microsoft" | "dropbox";
-  /** Server-enforced access mode. Absent means "write". "read" blocks every write tool for this account. */
-  mode?: "read" | "write";
+  /** Provider. Absent on records from before 1.0 and means "google". "supabase" is a Supabase organisation (Management API), not a file store. */
+  provider?: AccountProvider;
+  /**
+   * Server-enforced access mode. Absent means "write" ("read" for Supabase). "read" blocks every write tool for this
+   * account. "manage" exists for Supabase labels only: it adds project creation, pause and restore to "write".
+   */
+  mode?: "read" | "write" | "manage";
   /** Mail capability (Gmail, or Outlook on Microsoft accounts). Absent (legacy record) means "send"; new connections default to "draft". "off" hides mail entirely. */
   mail?: "off" | "draft" | "send";
+  /** Supabase only: the organisation this label's token is bound to. Every supabase_* tool refuses projects outside it. */
+  supabaseOrg?: { slug: string; name: string };
 }
 
-export function accountProvider(a: Pick<Account, "provider">): "google" | "microsoft" | "dropbox" {
+export type AccountProvider = "google" | "microsoft" | "dropbox" | "supabase";
+export type AccountMode = "read" | "write" | "manage";
+
+export function accountProvider(a: Pick<Account, "provider">): AccountProvider {
   return a.provider ?? "google";
 }
-export function accountMode(a: Pick<Account, "mode">): "read" | "write" {
-  return a.mode ?? "write";
+/** The account's mode; a Supabase record without one is read-only (new Supabase connections always store "read"). */
+export function accountMode(a: Pick<Account, "mode"> & { provider?: Account["provider"] }): AccountMode {
+  return a.mode ?? (a.provider === "supabase" ? "read" : "write");
 }
 export function accountMail(a: Pick<Account, "mail">): "off" | "draft" | "send" {
   return a.mail ?? "send";
@@ -259,6 +268,23 @@ export async function assertKnownLabel(label: string): Promise<Account> {
   return getAccount(label);
 }
 
+/**
+ * Replace a label's refresh token after the provider rotated it, compare-and-set style: the fresh record must still
+ * hold `expected` (the token that was just used). If it holds something else, another instance or a reconnect stored a
+ * newer token, which is kept. Resolves true when `next` was written. Only the token changes, never mode or mail.
+ */
+export async function replaceRefreshToken(label: string, expected: string, next: string): Promise<boolean> {
+  const accounts = await loadAccounts(true);
+  const i = accounts.findIndex((a) => a.label === label);
+  const cur = accounts[i];
+  if (!cur) throw new Error(`No connected account labelled "${label}"`);
+  if (cur.refresh_token === next) return true;
+  if (cur.refresh_token !== expected) return false;
+  accounts[i] = { ...cur, refresh_token: next };
+  await saveAccounts(accounts);
+  return true;
+}
+
 /** Change mode / mail of a stored account. Throws for an unknown label. */
 export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail">>): Promise<Account> {
   const accounts = await loadAccounts(true);
@@ -290,9 +316,10 @@ export async function refreshAccessTokenFor(account: Account): Promise<{ token: 
   return { token: t.access_token, expiresInSec: t.expires_in };
 }
 
-/** Google access tokens only; OneDrive / Dropbox tokens come from providers/tokens.ts. */
+/** Google access tokens only; OneDrive / Dropbox tokens come from providers/tokens.ts, Supabase ones from providers/supabase-auth.ts. */
 function assertGoogleToken(account: Account): void {
   const p = accountProvider(account);
+  if (p === "supabase") throw new Error(`"${account.label}" is a Supabase account; Google-only tools cannot use it. Use the supabase_* tools for it.`);
   if (p !== "google") {
     throw new Error(`"${account.label}" is a ${p === "microsoft" ? "OneDrive" : "Dropbox"} account; Google-only tools cannot use it. Use the cloud_* tools or transfer for it.`);
   }

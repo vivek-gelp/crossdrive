@@ -154,3 +154,8 @@ export function microsoftConfigured(): boolean {
 export function dropboxConfigured(): boolean {
   return !!process.env.DROPBOX_CLIENT_ID;
 }
+
+/** Supabase organisations (Management API OAuth app); unrelated to the Supabase storage backend (SUPABASE_URL). */
+export function supabaseOrgsConfigured(): boolean {
+  return !!env("SUPABASE_OAUTH_CLIENT_ID");
+}
