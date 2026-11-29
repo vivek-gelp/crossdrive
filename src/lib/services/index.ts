@@ -13,6 +13,7 @@ import { stripe } from "./stripe/service";
 import { xero } from "./xero/service";
 import { quickbooks } from "./quickbooks/service";
 import { telegram } from "./telegram/service";
+import { telegramuser } from "./telegramuser/service";
 import { matchReadOnlyPost } from "./readonly-post";
 import type { ServiceDef } from "./types";
 
@@ -27,6 +28,7 @@ export const SERVICES = [
   xero,
   quickbooks,
   telegram,
+  telegramuser,
   // Add one line per service above this comment, e.g. `slack,` (imported from "./slack/service").
 ] as const satisfies readonly ServiceDef[];
 
@@ -61,6 +63,17 @@ export function assertServiceShape(def: ServiceDef): void {
       if (!e.path.source.startsWith("^") || !e.path.source.endsWith("$")) throw new Error(`${def.id}: readOnlyPosts RegExp ${e.path} must be anchored with ^ and $`);
       if (e.graphql) throw new Error(`${def.id}: a graphql readOnlyPosts entry needs an exact string path`);
     }
+  }
+  if (def.transport) {
+    const t = def.transport;
+    const hosts = typeof def.apiHosts === "function" ? def.apiHosts({}) : def.apiHosts;
+    if (hosts.length) throw new Error(`${def.id}: a transport service must declare apiHosts: [] (it makes no HTTP calls)`);
+    const all = [...t.read, ...t.write, ...(t.revoke ?? [])];
+    if (new Set(all).size !== all.length) throw new Error(`${def.id}: a transport operation is declared twice`);
+  }
+  if (def.sendLimit && !(def.sendLimit.perHour >= 1 && def.sendLimit.minIntervalSec >= 1)) throw new Error(`${def.id}: sendLimit needs perHour >= 1 and minIntervalSec >= 1`);
+  if (def.auth.kind === "steps" && (!def.auth.startPath.startsWith(`/connect/${def.id}`) || !/^[A-Z][A-Z0-9_]{1,40}$/.test(def.auth.enableEnv))) {
+    throw new Error(`${def.id}: a steps sign-in lives under /connect/${def.id} and names an upper-case enableEnv key`);
   }
   if (def.auth.kind === "token") {
     for (const f of def.auth.fields) if (!/^[a-z][a-zA-Z0-9]{0,31}$/.test(f.name) || ["label", "csrf", "reconnect", "action"].includes(f.name)) throw new Error(`${def.id}: bad field name ${f.name}`);

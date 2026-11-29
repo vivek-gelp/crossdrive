@@ -7,6 +7,8 @@ import { appendAudit } from "../audit";
 import type { Account } from "../store";
 import { apiForAccount, credsOf } from "./context";
 import { redact } from "./http";
+import { assertSendAllowed, claimSend } from "./ratelimit";
+import { rpcFor } from "./rpc";
 import type { AnyToolDef, Plan, ServiceCtx, ServiceDef, WriteToolDef } from "./types";
 
 export type WriteDef = Extract<AnyToolDef, { level: "write" }> | WriteToolDef;
@@ -36,26 +38,41 @@ export function accountSecrets(account: Account): string[] {
   return [...Object.values(account.secrets ?? {}), account.refresh_token].filter(Boolean);
 }
 
+/** The write clients of one call; transport services share one connection between plan() and run(). */
 function clients(def: ServiceDef, tool: WriteDef, account: Account) {
   const api = apiForAccount(def, account, { readOnly: false, allowDelete: tool.deletes !== undefined });
-  const config = credsOf(account).config;
-  const ctx = (a = api): ServiceCtx => ({ label: account.label, config, identity: account.service?.identity, api: a });
-  return { api, ctx };
+  const creds = credsOf(account);
+  const rpc = rpcFor(def, creds, "write", accountSecrets(account));
+  const ctx = (readOnly: boolean): ServiceCtx => ({
+    label: account.label,
+    config: creds.config,
+    identity: account.service?.identity,
+    api: readOnly ? api.readOnlyView() : api,
+    ...(rpc ? { rpc: readOnly ? rpc.readOnlyView() : rpc } : {}),
+  });
+  return { ctx, close: async () => rpc?.close() };
 }
 
-/** plan() with a client that can only read. */
+/** plan() with a client that can only read. Publishing tools of a service with a sendLimit are refused when it is used up. */
 export async function planWrite(def: ServiceDef, tool: WriteDef, account: Account, args: Record<string, unknown>): Promise<PlanText> {
-  const { api, ctx } = clients(def, tool, account);
-  return planText(await tool.plan(ctx(api.readOnlyView()), args));
+  if (tool.publishes) await assertSendAllowed(def, account.label);
+  const { ctx, close } = clients(def, tool, account);
+  try {
+    return planText(await tool.plan(ctx(true), args));
+  } finally {
+    await close();
+  }
 }
 
 /** plan(), run(), audit. Errors are thrown with every credential redacted. */
 export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account, args: Record<string, unknown>, meta: WriteMeta): Promise<{ plan: PlanText; result: unknown; auditId: string }> {
   const secrets = accountSecrets(account);
+  const { ctx, close } = clients(def, tool, account);
   try {
-    const { api, ctx } = clients(def, tool, account);
-    const plan = planText(await tool.plan(ctx(api.readOnlyView()), args));
-    const result = await tool.run(ctx(), args);
+    if (tool.publishes) await assertSendAllowed(def, account.label);
+    const plan = planText(await tool.plan(ctx(true), args));
+    if (tool.publishes) await claimSend(def, account.label);
+    const result = await tool.run(ctx(false), args);
     const fields = tool.audit(args, result);
     const entry = await appendAudit({
       tool: tool.name,
@@ -70,5 +87,7 @@ export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account
     return { plan, result, auditId: entry.id };
   } catch (e) {
     throw new Error(redact(e instanceof Error ? e.message : String(e), secrets));
+  } finally {
+    await close();
   }
 }

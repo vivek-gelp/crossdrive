@@ -7,6 +7,8 @@
  *    on an approve-level account plan() runs and the call is queued in the outbox (outbox.ts) instead of run();
  * 4. results are wrapped as untrusted third-party content; ~60,000-character results are cut with truncated=true;
  * 5. read tools and plan() get a client that refuses every method but GET/HEAD; DELETE is refused unless declared;
+ *    transport services (rpc.ts) get the same split by declared operation, one connection per call, closed after it;
+ *    publishing tools of a service with a sendLimit are capped per account (ratelimit.ts);
  * 6. errors become isError text (wrap()) with secrets redacted; read-only MCP tokens only ever get read tools.
  */
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
@@ -22,6 +24,7 @@ import { accountSecrets, planWrite, runWrite, type WriteDef } from "./execute";
 import { redact } from "./http";
 import { assertServiceShape, SERVICES, serviceById, serviceName } from "./index";
 import { enqueue, outboxOverview } from "./outbox";
+import { rpcFor } from "./rpc";
 import type { AnyToolDef, ServiceCtx, ServiceDef, ServiceLevel } from "./types";
 
 export interface ServiceRegisterOpts {
@@ -62,9 +65,15 @@ export function serviceHandler(def: ServiceDef, tool: AnyToolDef) {
     try {
       if (tool.level === "read") {
         const api = apiForAccount(def, account, { readOnly: true });
-        const ctx: ServiceCtx = { label, config: credsOf(account).config, identity: account.service?.identity, api };
-        const result = await tool.run(ctx, args);
-        return { notice: UNTRUSTED_SERVICE_NOTICE, account: label, service: def.id, result };
+        const creds = credsOf(account);
+        const rpc = rpcFor(def, creds, "read", secrets);
+        const ctx: ServiceCtx = { label, config: creds.config, identity: account.service?.identity, api, ...(rpc ? { rpc } : {}) };
+        try {
+          const result = await tool.run(ctx, args);
+          return { notice: UNTRUSTED_SERVICE_NOTICE, account: label, service: def.id, result };
+        } finally {
+          await rpc?.close();
+        }
       }
       const actor = actorOf(mctx.http?.authInfo);
       if (dryRun || level === "approve") {

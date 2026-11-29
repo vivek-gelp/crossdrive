@@ -34,7 +34,7 @@ describe("tool list with every service registered", () => {
     for (const d of defs) expect(services.filter((n) => n.startsWith(`${d.id}_`))).toHaveLength(d.tools.length);
     // Service prefixes never collide with core tool names.
     for (const n of core) expect(defs.some((d) => n.startsWith(`${d.id}_`))).toBe(false);
-    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks", "telegram"]);
+    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks", "telegram", "telegramuser"]);
   });
 
   it("registers no service tool without service accounts, and only slack_* with one Slack account", async () => {

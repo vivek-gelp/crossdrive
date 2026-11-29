@@ -15,7 +15,9 @@ const ICON_CACHE = "public, max-age=86400, stale-while-revalidate=604800";
 
 const nextConfig: NextConfig = {
   // Heavy parsers stay external so Node loads them as published; unpdf's pdf.js build needs no browser globals.
-  serverExternalPackages: ["unpdf", "mammoth", "xlsx"],
+  // mtcute (Telegram personal accounts) loads its WebAssembly from disk and is loaded lazily; better-sqlite3 is its
+  // optional storage, never loaded (Crossdrive keeps sessions in memory per request).
+  serverExternalPackages: ["unpdf", "mammoth", "xlsx", "@mtcute/node"],
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
