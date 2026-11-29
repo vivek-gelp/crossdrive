@@ -36,7 +36,7 @@ export const ENV_VARS: { key: string; prefixed: boolean; why: string; optional?:
   { key: "GOOGLE_CLIENT_ID", prefixed: false, why: "Google OAuth web client" },
   { key: "GOOGLE_CLIENT_SECRET", prefixed: false, why: "Google OAuth web client" },
   { key: "SUPABASE_URL", prefixed: true, why: "https://<project-ref>.supabase.co; with the service key, selects the free Supabase store (recommended)", optional: true },
-  { key: "SUPABASE_SERVICE_KEY", prefixed: true, why: "Supabase service-role (secret) key; server-side only", optional: true },
+  { key: "SUPABASE_SERVICE_KEY", prefixed: true, why: "Supabase secret key (sb_secret_...) or legacy service_role key, never the publishable or anon key; server-side only", optional: true },
   { key: "BLOB_READ_WRITE_TOKEN", prefixed: false, why: "set by attaching a private Vercel Blob store; used when Supabase is not configured", optional: true },
   { key: "STATIC_TOKENS", prefixed: true, why: "optional full-access bearer tokens for clients without OAuth", optional: true },
   { key: "READONLY_TOKENS", prefixed: true, why: "optional read-only bearer tokens", optional: true },
@@ -79,7 +79,14 @@ function storeCheck(src: EnvSource): SetupCheck {
   if (supabaseConfig(src)) {
     return { id: "blob", title, ok: true, detail: "Supabase. Run supabase/schema.sql in the project's SQL editor once; a daily cron on /health keeps the free project awake." };
   }
-  if (src.BLOB_READ_WRITE_TOKEN) return { id: "blob", title, ok: true, detail: "Vercel Blob. Supabase is the recommended free store; see docs/setup-supabase.md." };
+  if (src.BLOB_READ_WRITE_TOKEN) {
+    return {
+      id: "blob",
+      title,
+      ok: true,
+      detail: "Vercel Blob: fine to start with, but the free Hobby plan has a monthly operation limit (see Storage below). Supabase is the recommended free store for regular use; see docs/setup-supabase.md.",
+    };
+  }
   return {
     id: "blob",
     title,

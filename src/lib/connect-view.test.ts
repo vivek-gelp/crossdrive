@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AdminView, SignedOutView, type AdminViewProps } from "../../app/connect/view";
+import { allServiceSetups } from "./connect-dashboard";
 import type { AccountStatus } from "./status";
 
 function account(label: string, email: string): AccountStatus {
@@ -26,9 +27,9 @@ const base: AdminViewProps = {
   csrf: "t",
   accounts: [],
   warnings: [],
-  google: true,
-  microsoft: false,
-  dropbox: false,
+  setups: allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef" }),
+  storage: "supabase",
+  version: "1.2.0",
   mcpUrl: "https://x.example/api/mcp",
   connected: null,
   notice: null,
@@ -39,19 +40,40 @@ const base: AdminViewProps = {
 const render = (p: Partial<AdminViewProps>) => renderToStaticMarkup(createElement(AdminView, { ...base, ...p }));
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
+const withSupabase = allServiceSetups({
+  GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef",
+  CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID: "x",
+  CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET: "y",
+});
+
 describe("/connect view", () => {
   it("Supabase: connect form when configured, card with the level switch and organisation, no mail", () => {
     const sb: AccountStatus = { ...account("db-main", ""), provider: "supabase", mode: "read", mail: "off", mailGranted: false, gmail: false, organization: { slug: "acme", name: "Acme" } };
-    const html = render({ supabase: true, accounts: [sb] });
+    const html = render({ setups: withSupabase, accounts: [sb] });
     const t = text(html);
     expect(html).toContain('action="/connect/supabase/start"');
     expect(t).toContain("Acme (acme)");
-    expect(t).toContain("level: read");
-    expect(html).toContain('<option value="manage">');
+    expect(html).toMatch(/<button type="submit" value="manage" aria-pressed="false" class="seg-btn seg-widen" name="value">/);
+    expect(html).toMatch(/<button type="submit" value="read" aria-pressed="true" class="seg-btn seg-on" name="value">/);
     expect(html).toContain("/connect/supabase/start?label=db-main&amp;reconnect=1");
-    expect(t).toContain("SQL can still drop tables");
-    expect(html).not.toContain("Save mail");
-    expect(render({}).includes("/connect/supabase/start")).toBe(false);
+    expect(t).toContain("No level can delete a project");
+    expect(html).not.toContain('legend>Mail<');
+    expect(render({}).includes('action="/connect/supabase/start"')).toBe(false);
+  });
+
+  it("services without env vars show Needs setup with the variable names and a guide link, not a button", () => {
+    const html = render({});
+    const t = text(html);
+    expect(t).toContain("Needs setup");
+    expect(t).toContain("MS_CLIENT_ID");
+    expect(t).toContain("DROPBOX_CLIENT_SECRET");
+    expect(t).toContain("CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID");
+    expect(html).toContain("docs/providers.md");
+    expect(html).toContain("docs/setup-supabase-orgs.md");
+    expect(html).not.toContain('action="/connect/microsoft/start"');
+    expect(html).not.toContain('action="/connect/dropbox/start"');
+    expect(t.match(/Beta/g)?.length).toBe(3);
   });
 
   it("signed out: explains the two steps", () => {
@@ -64,26 +86,69 @@ describe("/connect view", () => {
     const html = render({});
     const t = text(html);
     expect(t).toContain("is not connected yet");
-    expect(t).toContain("No accounts are connected yet");
+    expect(t).toContain("Connect your first account");
+    expect(t).toContain("Nothing is connected yet");
     expect(html.match(/btn-primary/g)).toHaveLength(1);
     expect(html).toContain('value="personal"');
     expect(html).toContain('value="me@gmail.com"');
     expect(html).not.toContain("Disconnect everything");
   });
 
-  it("add form comes before the account list; kill switch last", () => {
+  it("overview: counts per service, health, storage with its consequence, version", () => {
+    const html = render({
+      accounts: [account("work", "w@example.com"), { ...account("old", "o@example.com"), token: { ok: false, checkedAt: "", error: "invalid_grant" } }],
+      storage: "blob",
+    });
+    const t = text(html);
+    expect(t).toMatch(/Connected accounts2/);
+    expect(t).toContain("Google Drive &amp; Gmail 2");
+    expect(t).toContain("1 thing needs attention");
+    expect(t).toContain("old: needs reconnecting");
+    expect(t).toContain("Vercel Blob");
+    expect(t).toContain("free tier has a monthly limit; see setup");
+    expect(t).toContain("v1.2.0");
+    expect(t).toContain("Needs reconnecting");
+    expect(t).toContain("invalid_grant");
+    expect(text(render({ storage: "memory" }))).toContain("Data is lost on restart");
+    expect(text(render({ accounts: [account("me", "me@gmail.com")] }))).toContain("Everything works");
+  });
+
+  it("account card: plain words, mail and files switches, widening options marked, disconnect behind details", () => {
     const html = render({ accounts: [account("work", "w@example.com")] });
+    const t = text(html);
+    expect(t).toContain("Working");
+    expect(t).toContain("Read and edit");
+    expect(t).toContain("Drafts only");
+    expect(html).toMatch(/class="seg-btn seg-widen" name="value">Can send/);
+    expect(t).toContain("(gives more access)");
+    expect(html).toContain('name="csrf" value="t"');
+    expect(html).toMatch(/<details class="danger"><summary class="btn btn-danger">Disconnect…<\/summary>/);
+    expect(html).not.toMatch(/confirm\(|alert\(|<script/);
+    const noMail = text(render({ accounts: [{ ...account("old", "o@example.com"), gmail: false, mailGranted: false }] }));
+    expect(noMail).toContain("Mail not granted");
+    expect(noMail).toContain("Grant mail access");
+  });
+
+  it("add form comes before the account list; kill switch last; accounts grouped by service", () => {
+    const html = render({ accounts: [account("work", "w@example.com"), { ...account("box", "b@example.com"), provider: "dropbox", mailGranted: false, gmail: false }] });
     const add = html.indexOf('id="add"');
-    const list = html.indexOf("Connected accounts");
+    const list = html.indexOf('id="accounts"');
     const kill = html.indexOf("Disconnect everything");
     expect(add).toBeGreaterThan(-1);
     expect(add).toBeLessThan(list);
     expect(list).toBeLessThan(kill);
+    expect(html.indexOf('id="group-google"')).toBeLessThan(html.indexOf('id="group-dropbox"'));
     // admin not connected while others are: a one-click connect with a de-duplicated label suggestion
     expect(text(html)).toContain("Connect me@gmail.com as");
     expect(html).toContain('name="email" value="me@gmail.com"');
     // suggestions skip labels in use
     expect(html).not.toMatch(/class="chip"[^>]*>work</);
+  });
+
+  it("label inputs carry the label rule as pattern and in words", () => {
+    const html = render({});
+    expect(html).toContain('pattern="[a-z][a-z0-9\\-]{0,23}"');
+    expect(text(html)).toContain("Lower-case letters, digits and hyphens, starting with a letter; up to 24 characters.");
   });
 
   it("no notice once the admin's own account is connected", () => {

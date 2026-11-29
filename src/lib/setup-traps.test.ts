@@ -138,3 +138,64 @@ describe("Google client shape checks", () => {
     expect(googleConfigError()).toBeNull();
   });
 });
+
+describe("Supabase publishable key in the secret-key variable", () => {
+  const rest = {
+    CROSSDRIVE_BASE_URL: "https://a.example.com",
+    CROSSDRIVE_JWT_SECRET: SECRET,
+    CROSSDRIVE_ENC_KEY: SECRET,
+    CROSSDRIVE_ALLOWED_EMAILS: "alex@example.com",
+    GOOGLE_CLIENT_ID: ID,
+    GOOGLE_CLIENT_SECRET: CLIENT_SECRET,
+    CROSSDRIVE_SUPABASE_URL: "https://abcdefghij.supabase.co",
+  };
+  const PUB = "sb_publishable_Zx9Yw8Vu7Ts6";
+  const anonJwt = [{ alg: "HS256" }, { role: "anon", ref: "abcdefghij" }].map((o) => Buffer.from(JSON.stringify(o)).toString("base64url")).join(".") + ".sig";
+
+  it("fails the /setup store check and warns in configWarnings (/health, status), without the value", () => {
+    for (const key of [PUB, anonJwt]) {
+      const env = { ...rest, CROSSDRIVE_SUPABASE_SERVICE_KEY: key };
+      const check = setupChecks({ env, requestOrigin: "https://a.example.com", accounts: 1 }).find((c) => c.id === "blob");
+      expect(check).toMatchObject({ ok: false, detail: expect.stringMatching(/looks like the (publishable|legacy anon) key.*sb_secret_/) });
+      const warnings = configWarnings(env);
+      expect(warnings.join(" ")).toMatch(/CROSSDRIVE_SUPABASE_SERVICE_KEY looks like the/);
+      expect(JSON.stringify([check, warnings])).not.toContain(key);
+    }
+  });
+
+  it("passes with a secret key", () => {
+    const env = { ...rest, CROSSDRIVE_SUPABASE_SERVICE_KEY: "sb_secret_abc" };
+    expect(setupChecks({ env, requestOrigin: "https://a.example.com", accounts: 1 }).find((c) => c.id === "blob")?.ok).toBe(true);
+    expect(configWarnings(env)).toEqual([]);
+  });
+});
+
+describe("Blob free-tier notice", () => {
+  it("is informational: a notice for Blob, none for Supabase or memory; Blob passes the store check", async () => {
+    const { storageNotices, storageInfo, BLOB_HOBBY_LIMITS } = await import("./storage-info");
+    expect(storageNotices("blob")).toHaveLength(1);
+    expect(storageNotices("blob")[0]).toMatch(/monthly operation limit.*30 days.*Supabase/);
+    expect(storageNotices("supabase")).toEqual([]);
+    expect(storageNotices("memory")).toEqual([]);
+    expect(storageInfo("memory").consequence).toMatch(/lost on restart/);
+    expect(storageInfo("blob").consequence).toMatch(/free tier has a monthly limit; see setup/);
+    expect(BLOB_HOBBY_LIMITS).toMatchObject({ simpleOperations: 10_000, advancedOperations: 2_000, asOf: "2026-09-23" });
+    const env = { CROSSDRIVE_BASE_URL: "https://a.example.com", BLOB_READ_WRITE_TOKEN: "blob" };
+    expect(setupChecks({ env, requestOrigin: "https://a.example.com", accounts: 1 }).find((c) => c.id === "blob")).toMatchObject({ ok: true, detail: expect.stringMatching(/monthly operation limit/) });
+    expect(configWarnings({ ...env, CROSSDRIVE_JWT_SECRET: SECRET, CROSSDRIVE_ENC_KEY: SECRET, CROSSDRIVE_ALLOWED_EMAILS: "a@b.c", GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: CLIENT_SECRET })).toEqual([]);
+  });
+
+  it("/health reports the Blob notice without failing", async () => {
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "blob");
+    const { setStore } = await import("./store");
+    const { memoryStore } = await import("./testing/fakeDrive");
+    setStore({ ...memoryStore(), kind: "blob" });
+    for (const [k, v] of Object.entries({ CROSSDRIVE_BASE_URL: "https://a.example.com", CROSSDRIVE_JWT_SECRET: SECRET, CROSSDRIVE_ENC_KEY: SECRET, CROSSDRIVE_ALLOWED_EMAILS: "a@b.c", GOOGLE_CLIENT_ID: ID, GOOGLE_CLIENT_SECRET: CLIENT_SECRET })) vi.stubEnv(k, v);
+    const { GET } = await import("../../app/health/route");
+    const body = (await (await GET()).json()) as { ok: boolean; storage: string; warnings: string[]; notices: string[] };
+    expect(body.storage).toBe("blob");
+    expect(body.ok).toBe(true);
+    expect(body.notices[0]).toMatch(/Vercel Blob/);
+    setStore(undefined);
+  });
+});

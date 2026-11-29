@@ -16,6 +16,7 @@ import {
   type AccountProvider,
   type StoreKind,
 } from "./store";
+import { storageNotices } from "./storage-info";
 import { supabaseConfig, supabaseConfigProblem } from "./store-supabase";
 
 /** Per-account health for the `status` tool, /connect and /setup. Never returns tokens or secrets. */
@@ -134,9 +135,10 @@ function ageDays(iso: string): number {
 /** Warning when nothing is connected; /connect itself leaves it out (it lists "None yet." where the accounts go). */
 export const NO_ACCOUNTS_WARNING = "No accounts connected yet: open /connect.";
 
-export async function accountStatus(label?: string): Promise<{ accounts: AccountStatus[]; warnings: string[] }> {
+export async function accountStatus(label?: string): Promise<{ accounts: AccountStatus[]; warnings: string[]; notices: string[] }> {
   const warnings = configWarnings();
   const storage = getStore().kind;
+  const notices = storageNotices(storage);
   if (googleClient() === null && !warnings.some((w) => w.includes("GOOGLE_CLIENT_ID"))) warnings.push("Google OAuth client is not configured.");
   if (allowedEmails().length === 0 && !warnings.some((w) => w.includes(envName("ALLOWED_EMAILS")))) {
     warnings.push(`${envName("ALLOWED_EMAILS")} is empty: nobody can sign in.`);
@@ -147,7 +149,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
     list = await loadAccounts(true);
   } catch (e) {
     warnings.push(`Could not load accounts: ${e instanceof Error ? e.message : String(e)}`);
-    return { accounts: [], warnings };
+    return { accounts: [], warnings, notices };
   }
   if (label !== undefined) {
     const all = list;
@@ -181,5 +183,5 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
     }),
   );
   for (const a of accounts) if (!a.token.ok) warnings.push(`${a.label}: token check failed: ${a.token.error ?? "unknown error"}`);
-  return { accounts, warnings };
+  return { accounts, warnings, notices };
 }

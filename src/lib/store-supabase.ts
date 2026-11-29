@@ -40,6 +40,38 @@ function urlProblem(url: string): string | null {
   return null;
 }
 
+/**
+ * What kind of Supabase API key a value looks like, judged by its prefix or, for a legacy JWT key, by the `role` claim
+ * of its payload (decoded, not verified). Never returns or logs any part of the value.
+ */
+export type SupabaseKeyKind = "secret" | "publishable" | "service_role" | "anon" | "unknown";
+
+export function supabaseKeyKind(key: string): SupabaseKeyKind {
+  const k = key.trim();
+  if (k.startsWith("sb_secret_")) return "secret";
+  if (k.startsWith("sb_publishable_")) return "publishable";
+  const parts = k.split(".");
+  if (parts.length !== 3) return "unknown";
+  try {
+    const role = (JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as { role?: unknown }).role;
+    if (role === "anon") return "anon";
+    if (role === "service_role") return "service_role";
+  } catch {
+    /* not a JWT */
+  }
+  return "unknown";
+}
+
+/** Why the key cannot reach the store (a public key in the secret-key variable), or null. Names only, never the value. */
+export function supabaseKeyProblem(key: string): string | null {
+  const kind = supabaseKeyKind(key);
+  const name = envName("SUPABASE_SERVICE_KEY");
+  const fix = "use the secret key that starts with sb_secret_ (Supabase dashboard, Project Settings, API Keys) or the legacy service_role key";
+  if (kind === "publishable") return `${name} looks like the publishable key (it starts with sb_publishable_), which cannot read the table; ${fix}.`;
+  if (kind === "anon") return `${name} looks like the legacy anon key (a JWT with role anon), which cannot read the table; ${fix}.`;
+  return null;
+}
+
 /** Why the Supabase variables cannot be used as set (names only, never values), or null when unset or fine. */
 export function supabaseConfigProblem(src: EnvSource = process.env): string | null {
   const url = env("SUPABASE_URL", src);
@@ -47,7 +79,7 @@ export function supabaseConfigProblem(src: EnvSource = process.env): string | nu
   if (!url && !key) return null;
   if (!url) return `${envName("SUPABASE_SERVICE_KEY")} is set but ${envName("SUPABASE_URL")} is not; the Supabase store needs both.`;
   if (!key) return `${envName("SUPABASE_URL")} is set but ${envName("SUPABASE_SERVICE_KEY")} is not; the Supabase store needs both.`;
-  return urlProblem(url.trim());
+  return urlProblem(url.trim()) ?? supabaseKeyProblem(key);
 }
 
 const enc = encodeURIComponent;
@@ -62,7 +94,7 @@ export class SupabaseStore implements TextStore {
     private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
   ) {
     this.base = `${cfg.url.replace(/\/+$/, "")}/rest/v1`;
-    this.problem = urlProblem(cfg.url);
+    this.problem = urlProblem(cfg.url) ?? supabaseKeyProblem(cfg.key);
   }
 
   private async call(op: string, path: string, init: RequestInit & { prefer?: string } = {}): Promise<Response> {
@@ -99,7 +131,12 @@ export class SupabaseStore implements TextStore {
       /* no JSON body */
     }
     const missing = res.status === 404 || code === "PGRST202" || code === "PGRST205" || code === "42P01" || code === "42883";
-    const hint = missing ? " (has supabase/schema.sql been run in the project's SQL editor?)" : "";
+    const denied = res.status === 401 || code === "42501";
+    const hint = missing
+      ? " (has supabase/schema.sql been run in the project's SQL editor?)"
+      : denied
+        ? ` (the key was refused: ${envName("SUPABASE_SERVICE_KEY")} must hold the secret key that starts with sb_secret_ or the legacy service_role key, not the publishable or anon key)`
+        : "";
     return `Supabase store: ${op} failed with HTTP ${res.status}${code ? ` ${code}` : ""}${detail}${hint}`;
   }
 

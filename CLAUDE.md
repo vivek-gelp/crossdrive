@@ -29,13 +29,15 @@ before opening a pull request.
 | `app/api/mcp/route.ts` | MCP endpoint; bearer verification; full vs read-only tool set chosen by the token's scope (account modes are enforced per tool) |
 | `app/oauth/*`, `app/.well-known/*` | Stateless OAuth 2.1 authorization server: dynamic client registration, PKCE S256, metadata, consent |
 | `app/connect/*`, `app/api/google/callback` | Admin pages; account consent (Google, and beta Microsoft/Dropbox under `app/connect/{microsoft,dropbox}`); encrypted refresh tokens stored with granted scopes |
-| `app/setup`, `app/health` | Setup checklist and status JSON |
+| `app/setup`, `app/health` | Setup checklist (with the storage section) and status JSON |
+| `src/lib/connect-dashboard.ts`, `connect-ui.ts`, `app/connect/view.tsx`, `app/ui.css` | `/connect` view model (data-driven `SERVICES` list, needs-setup detection, plain status words, overview summary, grouping), banner/label helpers, markup, shared styles for `/connect` and `/setup` |
+| `src/lib/storage-info.ts` | Plain-language store description, Vercel Blob Hobby limits, per-call store costs, the Blob notice for `/setup`, `/connect`, `/health` and `status` |
 | `src/lib/config.ts` | `env("NAME")` reads `CROSSDRIVE_NAME`, falling back to `VAULT_NAME`; allow-list, label validation |
 | `src/lib/tools.ts`, `src/lib/tools-mail.ts` | MCP tool registration for Drive and Gmail; `tools.ts` also registers the provider tools from `providers/register.ts`; handlers stay thin |
 | `src/lib/ops.ts`, `batch.ts`, `permissions.ts`, `copytree.ts`, `upload.ts`, `duplicates.ts`, `changes.ts` | Write and read logic shared by single tools and `batch` |
 | `src/lib/drive.ts`, `gmail.ts`, `google.ts` | Google REST clients and OAuth helpers |
 | `src/lib/mail.ts`, `mime.ts` | Mail composition, attachments, MIME building |
-| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`), append-only audit log |
+| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`; `supabaseKeyProblem` refuses a publishable or anon key), append-only audit log |
 | `src/lib/jwt.ts`, `oauth.ts` | HS256 JWT artefacts with a `use` claim; OAuth logic |
 | `src/lib/paths.ts`, `naming.ts`, `readers.ts` | `label:/path` resolution, optional naming rule, PDF/docx/xlsx/text extraction |
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |

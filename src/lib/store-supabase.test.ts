@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendAudit, readAudit } from "./audit";
 import { redeemOnce } from "./once";
 import { getStore, loadAccounts, saveAccounts, setStore, type Account } from "./store";
-import { SupabaseStore, supabaseConfig, supabaseConfigProblem } from "./store-supabase";
+import { SupabaseStore, supabaseConfig, supabaseConfigProblem, supabaseKeyKind, supabaseKeyProblem } from "./store-supabase";
 import { FAKE_SUPABASE_URL, fakeSupabase, type FakeSupabase } from "./testing/fakeSupabase";
 
 const KEY = "sb_secret_test-service-key-value";
@@ -163,6 +163,63 @@ describe("Supabase configuration", () => {
     expect(p).toMatch(/CROSSDRIVE_SUPABASE_URL/);
     expect(p).not.toContain(KEY);
     expect(supabaseConfigProblem({ VAULT_SUPABASE_URL: "http://x.supabase.co", VAULT_SUPABASE_SERVICE_KEY: KEY })).toMatch(/https/);
+  });
+});
+
+/** A legacy Supabase JWT key with the given role claim (unsigned: only the payload shape matters). */
+function legacyKey(role: string): string {
+  const b = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${b({ alg: "HS256", typ: "JWT" })}.${b({ iss: "supabase", ref: "abcdefghij", role })}.c2lnbmF0dXJl`;
+}
+
+describe("Supabase key trap: a public key in the secret-key variable", () => {
+  const PUB = "sb_publishable_AbCdEf123456";
+  it("classifies keys by prefix or JWT role without exposing them", () => {
+    expect(supabaseKeyKind(KEY)).toBe("secret");
+    expect(supabaseKeyKind(` ${PUB}`)).toBe("publishable");
+    expect(supabaseKeyKind(legacyKey("anon"))).toBe("anon");
+    expect(supabaseKeyKind(legacyKey("service_role"))).toBe("service_role");
+    expect(supabaseKeyKind("a.b.c")).toBe("unknown");
+    expect(supabaseKeyKind("something-else")).toBe("unknown");
+  });
+
+  it("names the publishable and anon keys as the cause, never printing them", () => {
+    const p = supabaseKeyProblem(PUB);
+    expect(p).toMatch(/CROSSDRIVE_SUPABASE_SERVICE_KEY looks like the publishable key/);
+    expect(p).toMatch(/use the secret key that starts with sb_secret_/);
+    expect(p).not.toContain(PUB);
+    const anon = legacyKey("anon");
+    expect(supabaseKeyProblem(anon)).toMatch(/legacy anon key/);
+    expect(supabaseKeyProblem(anon)).not.toContain(anon);
+    expect(supabaseKeyProblem(KEY)).toBeNull();
+    expect(supabaseKeyProblem(legacyKey("service_role"))).toBeNull();
+    expect(supabaseConfigProblem({ VAULT_SUPABASE_URL: FAKE_SUPABASE_URL, VAULT_SUPABASE_SERVICE_KEY: PUB })).toMatch(/publishable key/);
+  });
+
+  it("the store refuses a publishable key before any request, with the clear message", async () => {
+    const s = new SupabaseStore({ url: FAKE_SUPABASE_URL, key: PUB }, fake.fetch);
+    const err = await s.read("a").then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(err?.message).toMatch(/^Supabase store: .*looks like the publishable key.*sb_secret_/);
+    expect(err?.message).not.toContain(PUB);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it("turns 401 and 42501 from PostgREST into an error naming the likely key mix-up", async () => {
+    const wrong = new SupabaseStore({ url: FAKE_SUPABASE_URL, key: "wrong" }, fake.fetch);
+    await expect(wrong.read("x")).rejects.toThrow(/HTTP 401.*key was refused.*sb_secret_.*not the publishable or anon key/);
+    const denied = new SupabaseStore({ url: FAKE_SUPABASE_URL, key: KEY }, (async () =>
+      new Response(JSON.stringify({ code: "42501", message: "permission denied for table crossdrive_store" }), { status: 401 })) as unknown as typeof fetch);
+    const err = await denied.write("a", "b").then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(err?.message).toMatch(/HTTP 401 42501: permission denied for table crossdrive_store \(the key was refused/);
+    const forbidden = new SupabaseStore({ url: FAKE_SUPABASE_URL, key: KEY }, (async () =>
+      new Response(JSON.stringify({ code: "42501", message: "permission denied" }), { status: 403 })) as unknown as typeof fetch);
+    await expect(forbidden.read("a")).rejects.toThrow(/42501.*sb_secret_/);
   });
 });
 
