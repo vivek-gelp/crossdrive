@@ -85,7 +85,7 @@ export default async function TelegramUserConnectPage({ searchParams }: { search
           <input type="hidden" name="step" value={step} />
           {step === "code" ? (
             <>
-              <p>Telegram sent a login code {VIA[str("via")] ?? "to the account"}. It is valid for a few minutes; this page waits at most 10.</p>
+              <p>Telegram sent a login code {VIA[str("via")] ?? "to the account"}. It is valid for a few minutes; this page waits at most 10 minutes per step and 15 for the whole sign-in.</p>
               <label className="field" htmlFor="tg-code">
                 <span>Login code</span>
                 <input id="tg-code" name="code" inputMode="numeric" pattern="[0-9 ]{5,7}" required autoComplete="one-time-code" autoFocus />

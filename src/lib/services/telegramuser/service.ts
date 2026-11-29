@@ -19,7 +19,7 @@ export const SEND_PER_HOUR = 20;
 export const SEND_MIN_INTERVAL_SEC = 3;
 
 export const TELEGRAMUSER_WARNING =
-  'This acts as your personal Telegram account: messages it sends come from you. Telegram may limit or ban accounts that send automated or unsolicited messages, and watches accounts that sign in through unofficial clients. Keep the account at "Ask me first". The stored session gives full access to the account; you can end it any time in Telegram under Settings, Devices.';
+  'Opt-in, at your own risk: Telegram may limit or ban accounts that send automated or unsolicited messages, and watches accounts that sign in through unofficial clients. This acts as your personal account, so messages it sends come from you. Keep it at "Ask me first". The stored session gives full access to the account; you can end it any time in Telegram under Settings, Devices.';
 
 export const telegramuser = defineService({
   id: "telegramuser",

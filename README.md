@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>One connector for all your accounts.</strong><br>Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it.</p>
+<p align="center"><strong>Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice.</strong><br>Self-hosted MCP server, open source.<br>Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it.</p>
 
 <p align="center">
   <a href="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml"><img src="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -15,10 +15,14 @@
   <a href="https://mcpservers.org/servers/vivek-gelp/crossdrive"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
 </p>
 
+Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your
+choice. Self-hosted MCP server, open source.
+
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
 account you have, each under a label you choose: Google Drive and Gmail today; in beta, Outlook, OneDrive, Dropbox,
-Supabase and work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
-Xero and QuickBooks). The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
+Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
+Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram and
+YouTube). The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
 ### What makes it safe
@@ -29,7 +33,7 @@ Each rule is enforced in code before any provider is called, not requested in a 
 - **Read-only accounts.** Mark an account read-only and every write to it is refused, including as the source of a cross-account copy.
 - **Mail mode per account.** Off, draft or send. New accounts start at draft, so the AI can prepare a message and you send it.
 - **Recipient allowlist.** Set `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` and mail goes only to those addresses or domains; the AI cannot extend the list.
-- **Ask me first.** Set a service label (Slack, Telegram, GitHub, ...) to Ask me first and the AI's messages and changes wait in your Outbox, shown exactly as they would be sent, until you approve them. No tool can approve for you.
+- **Ask me first.** Set a service label (Slack, Telegram, WhatsApp, Instagram, GitHub, ...) to Ask me first and the AI's messages, posts and changes wait in your Outbox, shown exactly as they would be sent, until you approve them. No tool can approve for you. If a send's outcome is unclear (a timeout after the service accepted it), the item is marked "may have been sent" and needs a second confirmation.
 - **Dry runs.** Most write tools accept `dryRun`, and `batch` and `transfer` preview by default. Sending mail has no dry run: that is what draft mode is for.
 - **Undo.** Moves, renames, trashes and untrashes can be reversed from the audit log. Copies, shares and sent mail cannot.
 - **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Never file contents, mail bodies or tokens.
@@ -46,11 +50,12 @@ You run Crossdrive on your own server. Your sign-ins and refresh tokens (encrypt
 storage, not with a third-party broker, and you use your own Google and Microsoft app registrations, so nobody else
 holds keys to your mail and files. It speaks plain MCP and is not tied to one AI vendor; so far only the Claude desktop
 app has been verified as a client. Work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
-Stripe, Xero, QuickBooks) are in beta.
+Stripe, Xero, QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
+YouTube) are in beta.
 
 ## Do you need this?
 
-You need Crossdrive if you want one connector for all your accounts, and you want the rules to live on a server you
+You need Crossdrive if you want multiple accounts behind one connector, and you want the rules to live on a server you
 control rather than in a chat app:
 
 - **You have more than a few accounts** (personal and work, or one per company or client) and want each under its own
@@ -253,7 +258,23 @@ tools, offered only while an account of that service is connected:
 - **Stripe** (restricted key), **Xero** and **QuickBooks Online** (sign-in with your own registered app): read only.
   QuickBooks works with sandbox companies until you have Intuit production keys.
 
-Every service gets the same server-enforced safety kit: labels start read only, writes need level `write`, every write
+**BETA: Social and messaging services.** Publishing tools suggest **Ask me first**, so posts and messages wait in your
+Outbox until you approve them:
+
+- **Telegram bots** (bot token): the bot, its chats, admins and recent updates; send messages, photos and documents by URL, edit, pin.
+- **Telegram personal account** (opt-in, `CROSSDRIVE_TELEGRAM_USER=1`, sign-in with code and two-step password): read
+  your chats and search; send and reply only in existing chats, at most 20 messages an hour. Automating a personal
+  account can get it limited or banned by Telegram.
+- **WhatsApp Business** (Cloud API system user token): number health, templates and an inbox filled by Crossdrive's
+  signed webhook; replies within the 24-hour window and approved templates (Meta charges per template message).
+- **Facebook Pages** (system user token): posts, scheduled posts, comments and insights; post, schedule, reply, like,
+  hide.
+- **Instagram** (professional account, system user token): posts, reels, stories, comments, tags and insights; publish
+  photos, carousels and reels by URL, reply, hide.
+- **YouTube** (sign-in with your Google OAuth client): channel, videos, playlists, comments and analytics; edit details,
+  schedule, playlists, reply. No uploads.
+
+Every service gets the same server-enforced safety kit: labels start read only, writes need level `approve` (queued for you) or `write`, every write
 has a dry run and an audit entry, nothing deletes, and content comes back as untrusted data. **None of these services
 has been tested against a live account yet.** See [docs/services/](docs/services/README.md).
 

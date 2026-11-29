@@ -15,8 +15,13 @@ tested against live accounts**; the tests run against fakes of each API.
 | HubSpot | Work tools | Private app token per portal | Records, notes, tasks, associations | [hubspot.md](hubspot.md) |
 | Stripe | Money | Restricted API key | None (read only) | [stripe.md](stripe.md) |
 | Xero | Money | Sign-in with your Xero app (`CROSSDRIVE_XERO_CLIENT_ID` / `_SECRET`) | None (read only) | [xero.md](xero.md) |
-| Telegram bots | Social & messaging | Bot token from @BotFather, one label per bot | Send messages, photos and documents by URL, edit, pin (Ask me first recommended) | [telegram.md](telegram.md) |
 | QuickBooks Online | Money | Sign-in with your Intuit app (`CROSSDRIVE_QUICKBOOKS_CLIENT_ID` / `_SECRET`); sandbox companies until you have production keys | None (read only) | [quickbooks.md](quickbooks.md) |
+| Telegram bots | Social & messaging | Bot token from @BotFather, one label per bot | Send messages, photos and documents by URL, edit, pin (Ask me first recommended) | [telegram.md](telegram.md) |
+| Telegram personal account | Social & messaging | Off unless `CROSSDRIVE_TELEGRAM_USER=1`; your own api_id / api_hash, then phone, login code and two-step password on `/connect/telegramuser` | Send and reply in existing chats, mark read; at most 20 an hour (Ask me first recommended; the account can be limited or banned by Telegram) | [telegramuser.md](telegramuser.md) |
+| WhatsApp Business | Social & messaging | System user token, phone number id and WhatsApp Business Account id; optional app secret for the inbox webhook | Replies within 24 hours, media by URL, approved templates (charged per message by Meta), mark read (Ask me first recommended) | [whatsapp.md](whatsapp.md) |
+| Facebook Pages | Social & messaging | System user token with the Page assigned, one label per Page | Posts (now or scheduled), edit scheduled posts, reply to and like comments, hide comments (Ask me first recommended) | [facebook.md](facebook.md) |
+| Instagram | Social & messaging | System user token reaching an Instagram professional account, one label per account | Publish photos, carousels and reels by URL, reply to and hide comments (Ask me first recommended) | [instagram.md](instagram.md) |
+| YouTube | Social & messaging | Sign-in with your Google OAuth client (`CROSSDRIVE_YOUTUBE_CLIENT_ID` / `_SECRET`, the same values as `GOOGLE_CLIENT_ID` / `_SECRET`, plus one redirect URI) | Video details, privacy and schedule, playlists, comments and replies, hold comments; no uploads (Ask me first recommended) | [youtube.md](youtube.md) |
 
 ## What every service guarantees
 
@@ -98,8 +103,9 @@ say that Ask me first is recommended, and services that only publish (Telegram) 
 4. To allow writes, press **Ask me first** (queued for your approval) or **Can act directly** on the account's card.
    To rotate a token, use **Replace token…**.
 
-Services that need a registered app (Xero, QuickBooks) show **Needs setup** and the variable names until the app's
-client id and secret are set; then **Connect…** opens the service's own sign-in screen.
+Services that need a registered app (Xero, QuickBooks, YouTube) show **Needs setup** and the variable names until the
+app's client id and secret are set; then **Connect…** opens the service's own sign-in screen. Telegram personal
+accounts show **Needs setup** until `CROSSDRIVE_TELEGRAM_USER=1`, then **Connect…** opens a sign-in in several steps.
 
 ## Adding a service (for contributors)
 
@@ -142,6 +148,21 @@ The full recipe, with the rules the conformance test checks, is in `CLAUDE.md` u
 - The conformance test queues, approves, rejects and expires one call of every write tool, so a fake must let each
   sample succeed again on a fresh fake, and `writes()` must count by what the request does (Telegram writes are
   counted by method name, since the Bot API accepts GET for writes too).
+
+### Other kit facilities (for service authors)
+
+- **Config found at connect.** `verify()` may return `config: { pageId: "…" }`: non-secret values discovered while
+  checking the credential, stored with the account (values the owner entered win; secret field names are refused).
+  Facebook and Instagram use it to keep a label bound to the Page or account found at connect time.
+- **Owner-only card facts.** `adminDetails({ label, config, secretNames })` returns a title, a note and name/value rows
+  shown only on the account's `/connect` card, never to the AI client (WhatsApp shows its webhook URL and verify token).
+- **Per-account records.** A service that must keep data between calls (the WhatsApp inbox its webhook fills) uses
+  `serviceRecords(def, label)` from `src/lib/services/records.ts`: encrypted rows under `service-data/<id>/<label>/`,
+  removed at disconnect; keys hold no content. `serviceAccount(def, label)` reads an account fresh for a webhook.
+  Service modules never import the store.
+- **Send limits.** `sendLimit: { perHour, minIntervalSec }` caps publishing tools per label in the store.
+- **Non-HTTP transports** (`transport`, `rpc.ts`) exist for Telegram personal accounts only; see CLAUDE.md
+  invariant 11 before using one.
 
 ### APIs that read over POST (`readOnlyPosts`)
 

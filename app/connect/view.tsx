@@ -487,6 +487,23 @@ function NeedsSetup({ s, setup }: { s: ServiceDef; setup: ServiceSetup }) {
  * One service in the catalogue: name, blurb, Beta badge, state, and its connect form behind <details> (no JavaScript).
  * `open` keeps the form expanded (the first Google connection, a prefilled label).
  */
+/** A service's warning: the first sentence always visible (the risk), the rest one click away. */
+function ServiceWarning({ text }: { text: string }) {
+  const cut = text.indexOf(". ");
+  if (cut < 0) return <p className="service-warning notice notice-warn">{text}</p>;
+  return (
+    <div className="service-warning notice notice-warn">
+      <p>
+        <b>{text.slice(0, cut + 1)}</b>
+      </p>
+      <details>
+        <summary>More about the risk</summary>
+        <p>{text.slice(cut + 2)}</p>
+      </details>
+    </div>
+  );
+}
+
 function ServiceCard({
   s,
   setup,
@@ -517,7 +534,7 @@ function ServiceCard({
         </span>
       </header>
       <p className="service-gives">{s.gives}</p>
-      {s.warning && <p className="service-warning notice notice-warn">{s.warning}</p>}
+      {s.warning && <ServiceWarning text={s.warning} />}
       {!setup.ready && setup.missing.length > 0 && (
         <p className="service-missing">
           Missing:{" "}

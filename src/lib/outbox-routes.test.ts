@@ -132,6 +132,8 @@ describe("/outbox", () => {
     setProviderFetch(sl.fetch);
     const html = await page();
     expect(html).toContain("May have been sent");
+
+    expect(html).toContain("may have been sent already.");
     expect(html).toContain("Check Slack before you retry.");
     expect(html).toContain('name="confirm" value="unknown"');
     expect(html).not.toContain("Try again: approve and send");

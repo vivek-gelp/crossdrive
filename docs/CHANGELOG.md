@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.4.0 (2026-11-29)
+
+An approval queue and six social and messaging services (beta). **None of the new services has been tested against a
+live account yet**; their tests run against fakes of each API. The home page and README get a new headline: "Multiple
+accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice."
+
 - **Ask me first: an approval queue for every service (beta).** Kit service labels get a third level between Read
   only and Can act directly: `approve` ("Ask me first: the AI prepares, you approve"). A write tool on such a label
   runs its checks and is queued instead of run; the result is `queued: true` with an `approvalId`. The new admin page
@@ -22,6 +28,60 @@
   Write (all publishing; Ask me first suggested): `telegram_message_send`, `telegram_photo_send` and
   `telegram_document_send` (by an https URL Telegram fetches itself), `telegram_message_edit`, `telegram_message_pin`.
   Nothing deletes messages, bans members, changes chat settings or manages webhooks. See `docs/services/telegram.md`.
+- **Telegram personal accounts (beta, opt-in).** Off unless `CROSSDRIVE_TELEGRAM_USER=1`; the card warns that
+  automating a personal account can get it limited or banned. Signed in on `/connect/telegramuser` with your own
+  api_id / api_hash from my.telegram.org, the phone number, the login code and, if set, the two-step password (never
+  stored). Read: `telegramuser_me`, `telegramuser_dialogs`, `telegramuser_chat`, `telegramuser_messages`,
+  `telegramuser_search`, `telegramuser_contacts_search` (never phone numbers; broadcast channel posts are not read).
+  Write: `telegramuser_message_send` and `telegramuser_message_reply` (publishing; existing chats and saved contacts
+  only, at most 20 an hour and one per 3 seconds per label), `telegramuser_chat_mark_read`. Disconnect logs the session
+  out on Telegram. See `docs/services/telegramuser.md`.
+- **WhatsApp Business (beta).** The official Cloud API, one label per business number (system user token, phone number
+  id, WhatsApp Business Account id). Read: `whatsapp_number` (health, quality, messaging limit, whether the inbox is
+  on), `whatsapp_profile`, `whatsapp_templates`, `whatsapp_template`, `whatsapp_inbox`. Write: `whatsapp_text_send` and
+  `whatsapp_media_send` (only inside the 24-hour customer service window), `whatsapp_template_send` (approved templates;
+  **Meta charges per delivered template message**), `whatsapp_message_mark_read`. With the optional app secret, the new
+  public webhook `/api/hooks/whatsapp/<label>` records incoming messages and statuses (signed with HMAC-SHA256 over the
+  raw body, 404 for every refusal, encrypted, 7 days); its verify token is shown only on the `/connect` card. See
+  `docs/services/whatsapp.md`.
+- **Facebook Pages (beta).** One label per Page (system user token). Read: `facebook_page`, `facebook_posts`,
+  `facebook_scheduled_posts`, `facebook_post`, `facebook_comments`, `facebook_page_insights`,
+  `facebook_post_insights`. Write: `facebook_post_create` (now or scheduled; photos by URL), `facebook_post_update`
+  (scheduled posts only), `facebook_comment_reply`, `facebook_comment_like`, `facebook_comment_hide`. The Page found at
+  connect is stored, so the label stays bound to it. See `docs/services/facebook.md`.
+- **Instagram (beta).** One label per professional account, through the same Graph client. Read: `instagram_account`,
+  `instagram_media_list`, `instagram_media`, `instagram_comments`, `instagram_account_insights`,
+  `instagram_media_insights`, `instagram_stories`, `instagram_tags`. Write: `instagram_photo_publish`,
+  `instagram_carousel_publish`, `instagram_reel_publish` (by URL), `instagram_media_publish_finish` (for media still
+  processing), `instagram_comment_reply`, `instagram_comment_hide`. See `docs/services/instagram.md`.
+- **YouTube (beta).** Sign-in with your Google OAuth client: set `CROSSDRIVE_YOUTUBE_CLIENT_ID` / `_SECRET` to the
+  same values as `GOOGLE_CLIENT_ID` / `_SECRET`, **add the redirect URI `<base>/connect/service/youtube/callback`**,
+  enable the YouTube Data and Analytics APIs and add the scopes `youtube.readonly`, `youtube.force-ssl`,
+  `yt-analytics.readonly`. Read: `youtube_channel`, `youtube_videos`, `youtube_video`, `youtube_comments`,
+  `youtube_playlists`, `youtube_playlist_items`, `youtube_captions`, `youtube_analytics`. Write:
+  `youtube_video_update`, `youtube_video_privacy_set` (privacy or schedule), `youtube_playlist_create`,
+  `youtube_playlist_item_add`, `youtube_playlist_item_move`, `youtube_comment_reply`, `youtube_comment_post`,
+  `youtube_comment_status_set`. No uploads: YouTube's upload session needs the access token on every chunk, and
+  Crossdrive never hands tokens to the client. See `docs/services/youtube.md`.
+- **Kit: "may have been sent".** The guarded HTTP and MTProto clients tell the outbox whether a write request had
+  left the server when an approval failed. Before any write the item is `failed` and can be approved again; after one
+  it is `unknown`, shown as "May have been sent" on `/outbox`, and only "Send again anyway…" (a second confirmation)
+  retries it. The `outbox` tool reports the new state.
+- **Kit: non-HTTP transports.** `transport` and `rpc.ts` (declared read, write and revoke operations, read-only in
+  read tools, plan() and checks, one connection per call, always closed) for Telegram personal accounts; a multi-step
+  sign-in kind (`steps`) with encrypted pending state (10 minutes per step, 15 in all, bound to the admin).
+- **Kit: send limits.** `sendLimit` caps publishing tools per label, claimed when the send really happens; two sends
+  racing for neighbouring slots check each other, so at most one goes out.
+- **Kit: per-account records and owner-only card facts.** `records.ts` keeps a service's data encrypted under
+  `service-data/` and removes it at disconnect (the WhatsApp inbox); `adminDetails` shows owner-only facts on a
+  `/connect` card; `verify()` may return non-secret `config` to store at connect.
+- **New dependency: `@mtcute/node` 0.32.8 (MIT).** About 4 MB of JavaScript is traced into the server functions
+  (its optional `better-sqlite3` build script is skipped and its native binding never loaded); it is imported only
+  when a Telegram personal-account call or sign-in step runs. All 50 added packages are MIT, ISC, BSD or Apache-2.0
+  (`expand-template` is MIT OR WTFPL).
+- **Home page and README.** New hero with a rotating service name (pure CSS, a static sentence for reduced motion and
+  screen readers), "Self-hosted MCP server · Open source", the new services as beta chips, a line about Ask me first
+  and "Works with AI clients that support MCP connectors. Tested with Claude." near the connect section.
 
 ## 1.3.0 (2026-11-29)
 

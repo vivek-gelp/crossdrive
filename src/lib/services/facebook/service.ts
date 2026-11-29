@@ -6,7 +6,7 @@
  * hiding a comment publishes, so "Ask me first" is suggested. See docs/services/facebook.md.
  */
 import { defineService } from "../types";
-import { boundPage, FB, pageAccess, pageLabel } from "./api";
+import { boundPage, FB, pageAccess } from "./api";
 import { GRAPH_BASE, GRAPH_HOST, graph, META_TOKEN_RE, NUMERIC_ID } from "./graph";
 import { FACEBOOK_READ_TOOLS } from "./tools-read";
 import { FACEBOOK_WRITE_TOOLS } from "./tools-write";
@@ -58,9 +58,8 @@ export const facebook = defineService({
     const page = await boundPage(api, creds.config);
     const access = await pageAccess({ api, config: { ...creds.config, pageId: page.id } });
     const p = await graph<{ id: string; name?: string; category?: string }>(api, FB, page.id, { query: { fields: "id,name,category" }, token: access.token, need: "pages_read_engagement", what: "the Page" });
-    const label = pageLabel({ id: page.id, name: p.name ?? access.name });
     // Store the Page found now, so the label stays bound to it even if the token later sees more Pages.
-    return { identity: p.name ?? `Page ${page.id}`, detail: `${label}${creds.config.pageId ? "" : ", the only Page this token sees"}${p.category ? `, ${p.category}` : ""}`, config: { pageId: page.id } };
+    return { identity: p.name ?? `Page ${page.id}`, detail: `Page ${page.id}${creds.config.pageId ? "" : ", the only Page this token sees"}${p.category ? `, ${p.category}` : ""}`, config: { pageId: page.id } };
   },
   levels: {
     read: "Reads the Page's details, published and scheduled posts, comments with replies, and Page and post insights.",

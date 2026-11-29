@@ -183,6 +183,7 @@ export function OutboxSignedOut() {
 }
 
 export function OutboxView({ csrf, rows, notice, error, loadError, now = new Date() }: OutboxProps) {
+  const unknown = rows.filter((r) => r.view.state === "unknown").length;
   const groups = new Map<string, OutboxRow[]>();
   for (const r of rows) groups.set(r.view.label, [...(groups.get(r.view.label) ?? []), r]);
   return (
@@ -190,9 +191,17 @@ export function OutboxView({ csrf, rows, notice, error, loadError, now = new Dat
       <header className="page-head">
         <h1 id="page-h">Outbox</h1>
         <p className="lede">
-          What your AI client prepared on accounts set to <b>Ask me first</b>. Nothing here has been sent. Approve sends it as shown; reject drops it.
+          What your AI client prepared on accounts set to <b>Ask me first</b>. Nothing here has been sent{unknown > 0 ? ", except possibly the items marked May have been sent" : ""}. Approve sends it as shown; reject drops it.
         </p>
       </header>
+      {unknown > 0 && (
+        <p className="notice notice-err" role="alert">
+          <b>
+            {unknown === 1 ? "1 item" : `${unknown} items`} may have been sent already.
+          </b>{" "}
+          The service accepted the request but Crossdrive got no clear answer. Check the service, then reject or send again below.
+        </p>
+      )}
       {notice && (
         <p className="notice notice-ok" role="status">
           {notice}

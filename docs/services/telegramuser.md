@@ -43,7 +43,7 @@ redeploy. Remove it to stop offering new sign-ins; connected labels keep working
    prepare replies that you approve on `/outbox`.
 
 The half-finished sign-in (api_id, api_hash, phone number, Telegram's code hash and a partial session) waits encrypted
-with the accounts key for at most 10 minutes, bound to your admin session. After sign-in Crossdrive keeps the session
+with the accounts key for at most 10 minutes per step and 15 minutes in all, bound to your admin session. After sign-in Crossdrive keeps the session
 string and the api_hash as encrypted secrets, and the api_id and your user id as configuration; the phone number is
 not kept. Errors say what to do: wrong code (enter it again), expired code (start again), two-step password needed or
 wrong, and Telegram flood waits ("wait N seconds").

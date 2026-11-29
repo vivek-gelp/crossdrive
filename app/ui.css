@@ -1545,6 +1545,93 @@ details.danger[open] {
   max-width: 34em;
 }
 
+/* Headline with a rotating service name: pure CSS. Every word sits in the same grid cell, so the box keeps the width
+   of the longest word and nothing moves when the word changes. Each word is visible for --rot-step seconds of a
+   cycle of --rot-n steps. Screen readers and search engines get the full sentence from the visually hidden copy. */
+/* Sized so both lines, with the longest service name, fit the page measure on a desktop. */
+.hero-title {
+  font-size: clamp(1.75rem, 6vw, 2rem);
+  margin-bottom: 0.4em;
+}
+
+.hero-line {
+  display: block;
+}
+
+.rot {
+  display: inline-grid;
+  vertical-align: bottom;
+  color: var(--accent);
+}
+
+.rot-word {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  opacity: 0;
+  animation: rot-cycle calc(var(--rot-n) * var(--rot-step)) linear infinite;
+  animation-delay: calc(var(--rot-i) * var(--rot-step));
+  animation-fill-mode: backwards;
+}
+
+.rot-word:first-child {
+  opacity: 1;
+}
+
+/* One step is 100% / 20 = 5% of the cycle: fade in over the first 0.6%, out over the last 0.6%. */
+@keyframes rot-cycle {
+  0% {
+    opacity: 0;
+    transform: translateY(0.25em);
+  }
+  0.6% {
+    opacity: 1;
+    transform: none;
+  }
+  4.4% {
+    opacity: 1;
+    transform: none;
+  }
+  5%,
+  100% {
+    opacity: 0;
+    transform: translateY(-0.25em);
+  }
+}
+
+.rot-static {
+  display: none;
+  color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  /* Narrower than the page measure the service name gets its own line. */
+  .rot {
+    display: grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rot {
+    display: none;
+  }
+  .rot-static {
+    display: inline;
+  }
+}
+
+.hero-kicker {
+  margin: 0 0 16px;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.hero .hero-ask {
+  font-size: 1rem;
+  margin-top: 0;
+}
+
 .chips {
   list-style: none;
   margin: 20px 0 0;
@@ -1838,4 +1925,18 @@ details.danger[open] {
     grid-template-columns: 1fr;
     gap: 4px;
   }
+}
+
+.service-warning p {
+  margin: 0;
+}
+
+.service-warning details {
+  margin-top: 6px;
+  font-size: 0.88rem;
+}
+
+.service-warning summary {
+  cursor: pointer;
+  font-weight: 600;
 }

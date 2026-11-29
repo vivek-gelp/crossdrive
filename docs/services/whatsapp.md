@@ -91,10 +91,12 @@ incoming messages reach the business only by webhook. So:
 
 ### Set up the webhook
 
-1. Call `whatsapp_number` (or ask the AI to): its `inbox` part shows the **callback URL**
-   `https://<your Crossdrive>/api/hooks/whatsapp/<label>` and the **verify token** for that label. The verify token is
-   derived from the server's secret, never stored or chosen by hand; it only lets Meta confirm the URL. Every
-   delivery must also carry a valid `X-Hub-Signature-256` made with the app secret, or it is refused.
+1. Open `/connect`: the account's card shows **Inbox webhook** with the **callback URL**
+   `https://<your Crossdrive>/api/hooks/whatsapp/<label>` and the **verify token** for that label (only you see the
+   token; `whatsapp_number` gives the AI client the URL and whether the inbox is on, never the token). The verify token
+   is derived from the server's secret, never stored or chosen by hand; it only lets Meta confirm the URL. Every
+   delivery must also carry a valid `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret), or it is
+   refused. Every refusal answers `404`, the same as an unknown label; bodies over 3.5 MB answer `413`.
 2. In the Meta app dashboard: **WhatsApp, Configuration** (apps created with the use case: **Use cases, Customize,
    Configuration**), **Webhook, Edit**: paste the callback URL and the verify token, **Verify and save**.
 3. Under **Webhook fields**, **Manage**, subscribe **messages** (incoming messages and the status of messages you
@@ -111,7 +113,8 @@ and `verify_token`; see Meta's *Webhook overrides* page). Crossdrive never chang
 
 - Each incoming message (text, captions, button and list replies; for media only its type and WhatsApp media id,
   never the file) and each status update (sent, delivered, read, failed) is **one encrypted row** (AES-256-GCM with
-  the accounts key) under `whatsapp/<label>/`. Paths carry only hashes, never a number, name or text.
+  the accounts key) under `service-data/whatsapp/<label>/` through the kit's per-account records, and removed when the
+  label is disconnected. Paths carry only hashes, never a number, name or text.
 - At most **500** messages and 500 status rows per label, kept for **7 days**; older rows are removed on every write
   and read. Retried deliveries are recognised by message id and stored once.
 - **Store cost: every incoming message or status update is one store write**, plus a listing. That is fine on the
@@ -147,7 +150,7 @@ All tools take `account` (the label). Recipients are E.164 numbers (`+1415555012
 
 | Tool | Level | What it does |
 |---|---|---|
-| `whatsapp_number` | read | Display number, verified name, quality rating, messaging limit tier, status, throughput, health status with reasons, webhook URL and verify token |
+| `whatsapp_number` | read | Display number, verified name, quality rating, messaging limit tier, status, throughput, health status with reasons, whether the inbox webhook is on and its URL (the verify token is on the `/connect` card only) |
 | `whatsapp_profile` | read | Business profile: about, description, address, e-mail, websites, category |
 | `whatsapp_templates` | read | Templates with category, status, components and placeholders (filter by status, category, language, name; `after` cursor) |
 | `whatsapp_template` | read | One template by name and language, with the values `whatsapp_template_send` needs |

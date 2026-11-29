@@ -7,7 +7,7 @@
  */
 import { GRAPH_BASE, GRAPH_HOST, META_TOKEN_RE, NUMERIC_ID } from "../facebook/graph";
 import { defineService } from "../types";
-import { IG, igAccount, igLabel } from "./api";
+import { IG, igAccount } from "./api";
 import { INSTAGRAM_READ_TOOLS } from "./tools-read";
 import { INSTAGRAM_WRITE_TOOLS } from "./tools-write";
 
@@ -57,7 +57,7 @@ export const instagram = defineService({
   async verify(api, creds) {
     const a = await igAccount(api, creds.config, "id,username,name");
     // Store the account found now, so the label stays bound to it even if the token later reaches more accounts.
-    return { identity: a.username ? `@${a.username}` : `Instagram ${a.id}`, detail: `${igLabel(a)}${a.name ? `, ${a.name}` : ""}${creds.config.igUserId ? "" : ", the only Instagram account this token reaches"}`, config: { igUserId: a.id } };
+    return { identity: a.username ? `@${a.username}` : `Instagram ${a.id}`, detail: `Instagram ${a.id}${a.name ? `, ${a.name}` : ""}${creds.config.igUserId ? "" : ", the only Instagram account this token reaches"}`, config: { igUserId: a.id } };
   },
   levels: {
     read: "Reads the account's details, posts and reels, comments with replies, account and media insights, current stories and media it is tagged in.",

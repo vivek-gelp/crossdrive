@@ -1,7 +1,7 @@
 /**
  * The multi-step sign-in behind /connect/telegramuser (admin only; the route files stay thin and do the session,
  * CSRF and Origin checks). Storage goes through the kit's connect helpers (connect.ts): the pending login is
- * encrypted with the accounts key for at most 10 minutes; the finished account is stored like any kit account
+ * encrypted with the accounts key for at most 10 minutes per step and 15 in all; the finished account is stored like any kit account
  * (level read, mail off).
  *
  * Step 1 `startLogin`: label, api_id, api_hash, phone -> Telegram sends a login code; the pending login keeps the
