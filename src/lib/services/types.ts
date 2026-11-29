@@ -9,11 +9,20 @@
  */
 import type { z } from "zod";
 import type { ServiceApi } from "./http";
+import type { ServiceRpc } from "./rpc";
 
-export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Money" | "Data";
-export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Code", "Money", "Data"];
+export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Social & messaging" | "Money" | "Data";
+export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Social & messaging", "Code", "Money", "Data"];
 
 export type ToolLevel = "read" | "write";
+
+/**
+ * The level of a kit account, widening left to right: "read" (the default) runs read tools only; "approve" accepts write
+ * tools, runs their plan() and queues them in the outbox (outbox.ts) until the owner approves on /outbox; "write" runs
+ * them directly.
+ */
+export type ServiceLevel = "read" | "approve" | "write";
+export const SERVICE_LEVELS: readonly ServiceLevel[] = ["read", "approve", "write"];
 
 /** What a stored account holds for a service, as handed to `verify`, `headers` and the tools. */
 export interface ServiceCreds {
@@ -60,8 +69,15 @@ export interface ConnectGuide {
 export interface TokenAuth extends ConnectGuide {
   kind: "token";
   fields: TokenField[];
-  /** Request headers that authenticate a call (e.g. `{ Authorization: "Bearer ..." }`). */
+  /** Request headers that authenticate a call (e.g. `{ Authorization: "Bearer ..." }`). Return {} when pathSecret carries it. */
   headers(creds: ServiceCreds): Record<string, string>;
+  /**
+   * APIs that take the credential in the URL path (Telegram: `https://api.telegram.org/bot<token>/getMe`): the path
+   * segment(s) to insert between apiBase and every relative path, e.g. `(c) => `bot${c.secrets.token}``. The value must
+   * consist of secret fields only; it is redacted from every error, and readOnlyPosts match the pathname without it.
+   * Tools never see it: they call `ctx.api.get("getMe")`.
+   */
+  pathSecret?(creds: ServiceCreds): string;
 }
 
 /** OAuth 2.0 authorisation code flow with a registered app (Xero, QuickBooks, ...). */
@@ -93,7 +109,51 @@ export interface OAuthAuth extends ConnectGuide {
   onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string } }): Promise<Record<string, string>>;
 }
 
-export type ServiceAuth = TokenAuth | OAuthAuth;
+/**
+ * A sign-in that takes several steps on the service's own admin pages (Telegram user accounts: phone, login code,
+ * two-step password). The card links to `startPath` with `?label=`; those pages store the account through the kit
+ * (connect.ts `storeConnectedService`). Off by default: the card shows Needs setup until `CROSSDRIVE_<enableEnv>` is
+ * exactly "1".
+ */
+export interface StepsAuth extends ConnectGuide {
+  kind: "steps";
+  /** Admin page that runs the sign-in, e.g. "/connect/telegramuser". */
+  startPath: string;
+  /** Unprefixed flag key, read as CROSSDRIVE_<key> (legacy VAULT_<key>); the service is offered only when it is "1". */
+  enableEnv: string;
+}
+
+export type ServiceAuth = TokenAuth | OAuthAuth | StepsAuth;
+
+/** What ServiceDef.adminDetails shows on the card: a heading, plain words and name/value rows (values as code). */
+export interface AdminDetails {
+  title: string;
+  note?: string;
+  items: { name: string; value: string }[];
+}
+
+/** One connection of a non-HTTP service (see RpcTransport). Operation names and params are the service's own. */
+export interface RpcConnection {
+  call(method: string, params: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+/**
+ * For services that do not speak HTTP (Telegram user accounts over MTProto). The kit opens one connection per tool
+ * call (lazily, on the first operation), hands tools a guarded `ctx.rpc` (rpc.ts) and closes it when the call ends.
+ * Every operation is declared here by name: read tools, plan() and verify() can call `read` operations only; a write
+ * tool's run() also `write` ones; `revoke` operations only the kit's disconnect path. The service still declares
+ * `apiHosts: []`, so its HTTP client refuses every request.
+ */
+export interface RpcTransport {
+  /** Protocol name for messages, e.g. "MTProto". */
+  name: string;
+  read: readonly string[];
+  write: readonly string[];
+  revoke?: readonly string[];
+  /** The real connection (the guarded module in the service's folder). Tests replace it with setRpcOpener(). */
+  open(creds: ServiceCreds): Promise<RpcConnection>;
+}
 
 /**
  * An endpoint that READS over POST (Notion search and database query, HubSpot CRM search, a GraphQL endpoint for
@@ -124,6 +184,11 @@ export interface ServiceIdentity {
   detail?: string;
   /** Scopes or permissions the service reported for the credential, when it does. */
   scopes?: string[];
+  /**
+   * Non-secret config discovered while verifying (the one Page a token sees), stored with the account at connect time.
+   * Keys the owner entered win; keys may not be secret field names; values are short strings. Ignored by status checks.
+   */
+  config?: Record<string, string>;
 }
 
 /** What a write tool would do, for dryRun and the audit summary. */
@@ -148,6 +213,8 @@ export interface ServiceCtx {
    * and POSTs to the service's declared `readOnlyPosts`.
    */
   api: ServiceApi;
+  /** Transport services only (ServiceDef.transport): the guarded connection, read-only in read tools and plan(). */
+  rpc?: ServiceRpc;
 }
 
 type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
@@ -178,7 +245,13 @@ export interface WriteToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unkno
    * the provider's restore path in words (e.g. "Notion: Trash, Restore page"). Nothing may delete permanently.
    */
   deletes?: { semantic: "archive" | "trash"; restore: string };
-  /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun and before every run. */
+  /**
+   * True when the tool sends or publishes something other people will see (a message, a post, a pin). On a
+   * write-level account it still runs directly; the kit then tells the AI client and the owner that "approve" is the
+   * recommended level. Every write tool, publishing or not, is queued on an approve-level account.
+   */
+  publishes?: boolean;
+  /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun, at queueing, at approval and before every run. */
   plan(ctx: ServiceCtx, args: Args<S>): Promise<Plan>;
   run(ctx: ServiceCtx, args: Args<S>): Promise<R>;
   audit(args: Args<S>, result: R): AuditFields;
@@ -217,12 +290,38 @@ export interface ServiceDef<Id extends string = string> {
    * once instead of retrying. Retry-After over 20 s is treated the same way for every service.
    */
   longRateLimit?(res: Response): boolean;
-  /** A cheap whoami call proving the credential works. Read-only api. */
-  verify(api: ServiceApi, creds: ServiceCreds): Promise<ServiceIdentity>;
-  /** Token services with a revoke endpoint: revoke the credential at disconnect. Resolves true when confirmed. */
-  revoke?(api: ServiceApi, creds: ServiceCreds): Promise<boolean>;
-  /** Plain words per level for /connect. */
-  levels: { read: string; write: string };
+  /** A cheap whoami call proving the credential works. Read-only api (and, for transport services, read-only rpc). */
+  verify(api: ServiceApi, creds: ServiceCreds, rpc?: ServiceRpc): Promise<ServiceIdentity>;
+  /**
+   * Revoke the credential at disconnect, where the service can. Resolves true when confirmed. Transport services get
+   * an rpc that may call their `revoke` operations (and `read` ones).
+   */
+  revoke?(api: ServiceApi, creds: ServiceCreds, rpc?: ServiceRpc): Promise<boolean>;
+  /** Services that do not speak HTTP: see RpcTransport. `apiHosts` must then be []. */
+  transport?: RpcTransport;
+  /**
+   * A hard cap on `publishes` write tools per account, whatever the level: at most `perHour` runs in any rolling hour
+   * and one per `minIntervalSec`. The kit counts runs in the store and checks before plan() (dry runs and queueing
+   * included) and again right before run(); a run is counted when it starts, so a failed send still counts.
+   */
+  sendLimit?: { perHour: number; minIntervalSec: number };
+  /** A plain warning shown on the /connect card (risks the owner must know before connecting). */
+  warning?: string;
+  /**
+   * Owner-only setup facts for a connected account's card on /connect (a webhook URL and its verify token). Never
+   * returned by any tool, never in /health or `status`. Gets the label, the stored non-secret config and the names (not
+   * values) of the stored secrets.
+   */
+  adminDetails?(account: { label: string; config: Record<string, string>; secretNames: string[] }): AdminDetails | undefined;
+  /**
+   * Telegram-style APIs that answer 429 with the wait in the JSON body rather than a Retry-After header: the wait in
+   * seconds, read from the parsed body. The kit then honours it like Retry-After (up to 20 s; longer fails at once).
+   */
+  retryAfterInBody?(body: unknown): number | undefined;
+  /** Plain words per level for /connect. `approve` is optional; the kit words it from `write` when absent. */
+  levels: { read: string; write: string; approve?: string };
+  /** The level /connect suggests when the owner widens access: "approve" for services that publish. Default "write". */
+  defaultRaiseTo?: Exclude<ServiceLevel, "read">;
   /** One or two sentences for the MCP instructions when an account of the service is connected. */
   instructions: string;
   /** Docs file under docs/, e.g. "services/github.md". */

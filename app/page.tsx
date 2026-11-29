@@ -1,24 +1,15 @@
 import Link from "next/link";
 import { baseUrl } from "@/lib/config";
+import { HERO_SENTENCE, HERO_STATIC, HERO_STEP, HERO_WORDS, HOME_SERVICES as SERVICES } from "@/lib/home";
 
 export const dynamic = "force-dynamic";
 
 const GITHUB = "https://github.com/vivek-gelp/crossdrive";
 
-const SERVICES: { name: string; state?: string }[] = [
-  { name: "Google Drive" },
-  { name: "Gmail" },
-  { name: "Outlook", state: "beta" },
-  { name: "OneDrive", state: "beta" },
-  { name: "Dropbox", state: "beta" },
-  { name: "Supabase", state: "beta" },
-  ...["GitHub", "Slack", "Notion", "Linear", "Jira & Confluence", "HubSpot", "Stripe", "Xero", "QuickBooks"].map((name) => ({ name, state: "beta" })),
-];
-
 const PROOF = [
   {
     title: "Every account in one place",
-    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. Google today; Outlook, OneDrive, Dropbox, Supabase and nine work and money tools in beta.",
+    body: "Personal and work Google accounts, each under its own label. Every request names its account, as in work:/Finance or personal:/Taxes, so nothing happens in whichever account is connected. Google today; Outlook, OneDrive, Dropbox, Supabase, nine work and money tools and five social and messaging services in beta.",
   },
   {
     title: "Safe by rule",
@@ -51,10 +42,29 @@ export default function Home() {
   return (
     <div className="stack" style={{ gap: 40 }}>
       <section className="hero">
-        <p className="eyebrow">Open-source MCP server, self-hosted</p>
-        <h1>One connector for all your accounts.</h1>
+        <h1 className="hero-title">
+          <span className="visually-hidden">{HERO_SENTENCE}</span>
+          <span aria-hidden="true">
+            <span className="hero-line">
+              Multiple accounts across{" "}
+              <span className="rot" style={{ ["--rot-n" as string]: HERO_WORDS.length, ["--rot-step" as string]: `${HERO_STEP}s` }}>
+                {HERO_WORDS.map((w, i) => (
+                  <span key={w} className="rot-word" style={{ ["--rot-i" as string]: i }}>
+                    {w}
+                  </span>
+                ))}
+              </span>
+              <span className="rot-static">{HERO_STATIC}</span>
+            </span>
+            <span className="hero-line">all connected to any AI of your choice.</span>
+          </span>
+        </h1>
+        <p className="hero-kicker">Self-hosted MCP server · Open source</p>
         <p className="sub subline">
           Your AI can read everything and draft anything. It can&apos;t delete, and it can&apos;t send unless you allow it.
+        </p>
+        <p className="sub hero-ask">
+          Set an account to <b>Ask me first</b> and every message or post waits in your outbox until you approve it.
         </p>
         <ul className="chips" aria-label="Supported services">
           {SERVICES.map((x) => (
@@ -155,7 +165,8 @@ export default function Home() {
           People with personal and work accounts, and especially anyone who runs several companies or clients:
           founders, consultants and agencies. For them, acting in the wrong account, or an unreviewed send or delete,
           is costly. Work and money tools are in beta: GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot,
-          and, read only, Stripe, Xero and QuickBooks. None has been tested against live accounts yet.
+          and, read only, Stripe, Xero and QuickBooks. So are social and messaging: Telegram, WhatsApp Business, Facebook
+          Pages, Instagram and YouTube. None has been tested against live accounts yet.
         </p>
       </section>
 
@@ -182,6 +193,9 @@ export default function Home() {
         <pre className="endpoint" aria-label="MCP endpoint URL" title="Click to select">
           <code>{endpoint}</code>
         </pre>
+        <p className="muted" style={{ margin: 0 }}>
+          Works with AI clients that support MCP connectors. Tested with Claude.
+        </p>
         <div className="row">
           <Link href="/connect" className="btn">
             Connect cloud accounts

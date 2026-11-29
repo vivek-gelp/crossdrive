@@ -3,6 +3,8 @@
  * per token scope, and the reach of the visit-counter middleware.
  */
 import type { McpServer } from "@modelcontextprotocol/server";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { config as middlewareConfig } from "../../middleware";
 import { connectedServiceIds } from "./services/connect";
@@ -19,6 +21,7 @@ function names(register: (s: McpServer) => void): string[] {
 }
 
 const defs = SERVICES as readonly ServiceDef[];
+const SERVICES_DIR = join(__dirname, "services");
 const acct = (label: string, provider: string): Account =>
   ({ label, email: "", refresh_token: "x", connectedAt: "2026-11-29T00:00:00Z", scopes: [], provider, mode: "read", mail: "off" }) as Account;
 
@@ -28,11 +31,17 @@ describe("tool list with every service registered", () => {
     const services = names((s) => registerServiceTools(s, { full: true }));
     const all = [...core, ...services];
     expect(new Set(all).size).toBe(all.length);
-    expect(services).toHaveLength(defs.reduce((n, d) => n + d.tools.length, 0));
+    // Every service tool, plus the one kit-level outbox tool.
+    expect(services).toHaveLength(defs.reduce((n, d) => n + d.tools.length, 0) + 1);
+    expect(services).toContain("outbox");
     for (const d of defs) expect(services.filter((n) => n.startsWith(`${d.id}_`))).toHaveLength(d.tools.length);
     // Service prefixes never collide with core tool names.
     for (const n of core) expect(defs.some((d) => n.startsWith(`${d.id}_`))).toBe(false);
-    expect(defs.map((d) => d.id)).toEqual(["github", "slack", "notion", "linear", "atlassian", "hubspot", "stripe", "xero", "quickbooks"]);
+    // Every service folder is registered exactly once (derived, so adding a service never edits this test).
+    const folders = readdirSync(SERVICES_DIR, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(SERVICES_DIR, e.name, "service.ts")))
+      .map((e) => e.name);
+    expect([...defs.map((d) => d.id)].sort()).toEqual(folders.sort());
   });
 
   it("registers no service tool without service accounts, and only slack_* with one Slack account", async () => {
@@ -44,8 +53,23 @@ describe("tool list with every service registered", () => {
     expect(withSlack).toEqual(["slack"]);
     const tools = names((s) => registerServiceTools(s, { full: true, services: withSlack }));
     expect(tools.length).toBeGreaterThan(0);
-    expect(tools.every((n) => n.startsWith("slack_"))).toBe(true);
-    expect(tools).toHaveLength(defs.find((d) => d.id === "slack")!.tools.length);
+    expect(tools.filter((n) => n !== "outbox").every((n) => n.startsWith("slack_"))).toBe(true);
+    expect(tools).toHaveLength(defs.find((d) => d.id === "slack")!.tools.length + 1);
+  });
+
+  it("connecting one account of any single service registers exactly that service's tools plus outbox", async () => {
+    for (const d of defs) {
+      const ids = await connectedServiceIds([acct("personal", "google"), acct("one", d.id)]);
+      expect(ids).toEqual([d.id]);
+      const tools = names((s) => registerServiceTools(s, { full: true, services: ids }));
+      expect(tools.sort()).toEqual([...d.tools.map((t) => t.name), "outbox"].sort());
+    }
+  });
+
+  it("no MCP tool approves, rejects or decides outbox items, or changes a level or mode", () => {
+    const all = [...names(registerAllTools), ...names((s) => registerServiceTools(s, { full: true }))];
+    for (const n of all) expect(n, n).not.toMatch(/(^|_)(approve|approval|reject|decide|level|mode|permission_level|outbox_)/);
+    expect(all.filter((n) => n.includes("outbox"))).toEqual(["outbox"]);
   });
 
   it("a read-only MCP token never receives a write tool of any service", () => {
@@ -62,7 +86,7 @@ describe("visit-counter middleware", () => {
     expect(matcher.sort()).toEqual(["/", "/privacy", "/setup", "/terms"]);
     // Literal paths only: no patterns that could widen the match.
     for (const m of matcher) expect(m).toMatch(/^\/[a-z]*$/);
-    for (const p of ["/api/mcp", "/connect", "/connect/service/slack", "/oauth/authorize", "/oauth/token", "/health", "/stats", "/api/stats", "/.well-known/oauth-authorization-server"]) {
+    for (const p of ["/api/mcp", "/connect", "/connect/service/slack", "/oauth/authorize", "/oauth/token", "/health", "/stats", "/api/stats", "/.well-known/oauth-authorization-server", "/outbox", "/api/hooks/whatsapp/acme", "/connect/telegramuser"]) {
       expect(matcher.includes(p), p).toBe(false);
     }
   });

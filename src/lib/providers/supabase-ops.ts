@@ -21,7 +21,8 @@ export type SupabaseLevel = "read" | "write" | "manage";
 const RANK: Record<SupabaseLevel, number> = { read: 0, write: 1, manage: 2 };
 
 export function supabaseLevel(a: Pick<Account, "mode" | "provider">): SupabaseLevel {
-  return accountMode({ ...a, provider: "supabase" });
+  const m = accountMode({ ...a, provider: "supabase" });
+  return m === "approve" ? "read" : m;
 }
 
 export interface SupabaseCtx {

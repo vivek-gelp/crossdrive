@@ -19,6 +19,8 @@ export interface ApiOpts {
   accessToken?: () => Promise<string>;
   /** Extra values to redact from errors. */
   secrets?: string[];
+  /** See ServiceApiOptions.onWriteAttempt. */
+  onWriteAttempt?: () => void;
 }
 
 export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): ServiceApi {
@@ -28,6 +30,7 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
   let token = creds.accessToken;
   const headers = async (): Promise<Record<string, string>> => {
     if (auth.kind === "token") return auth.headers(creds);
+    if (auth.kind === "steps") return {};
     if (!token && opts.accessToken) {
       token = await opts.accessToken();
       secretValues.push(token);
@@ -47,6 +50,9 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
     allowDelete: opts.allowDelete === true,
     readOnlyPosts: def.readOnlyPosts,
     longRateLimit: def.longRateLimit,
+    ...(auth.kind === "token" && auth.pathSecret ? { pathSecret: auth.pathSecret(creds) } : {}),
+    ...(def.retryAfterInBody ? { retryAfterInBody: def.retryAfterInBody } : {}),
+    ...(opts.onWriteAttempt ? { onWriteAttempt: opts.onWriteAttempt } : {}),
   });
 }
 

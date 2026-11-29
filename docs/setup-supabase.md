@@ -41,7 +41,12 @@ listing page is an advanced one. Counted from the code:
 | `status` tool | 1 + one per leftover grant | 2 listings (`listLeftoverGrants`, `src/lib/tempgrant.ts`) |
 | `supabase_*` tools | +1 (level read fresh, `src/lib/providers/supabase-ops.ts`); +1 and 1 write when the token is refreshed | 0, or 1 audit entry for a write |
 | Signing in an AI client (OAuth) | 0–1 | 3: a single-use marker each for the Google callback, the consent and the code (`src/lib/once.ts`) |
-| Opening `/connect` | 1 (the account list, fresh) | 0 |
+| Opening `/connect` | 1 (the account list, fresh) | 1 listing of `outbox/` for the "Waiting for you" count (`pendingCount`, `src/lib/services/outbox.ts`) |
+| Service write on an Ask me first label (queued) | +1 (level read fresh, `src/lib/services/registrar.ts`) | 2: a listing of the label's outbox folder (limit and expiry) and the encrypted item (`enqueue`) |
+| Opening `/outbox` | 1 per waiting item | 1 listing of `outbox/`, plus 1 audit entry per expired item removed (`pendingForAdmin`) |
+| Approving one outbox item | 2 (the item, the account fresh) plus what the tool's checks read | 3: a listing, the single-use marker `outbox-used/<id>`, the audit entry; the removal is free (`approveItem`) |
+| Rejecting one outbox item | 0 | 3: a listing, the marker, the audit entry; the removal is free (`rejectItem`) |
+| `outbox` tool | 1 per waiting item, up to 30 audit entry reads | 1 listing of `outbox/` and the audit listings |
 | Connecting or changing an account on `/connect` | 1 | 1 (the account list) |
 | `/health` (also the daily cron) | 0–1 | 0 |
 

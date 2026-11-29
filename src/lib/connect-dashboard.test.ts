@@ -150,7 +150,8 @@ describe("dashboard summary and grouping", () => {
 
   it("kit accounts: read only or read and write, no mail word", () => {
     expect(accessWord({ provider: "github", mode: "read" })).toEqual({ word: "Read only", tone: "neutral" });
-    expect(accessWord({ provider: "github", mode: "write" })).toEqual({ word: "Read and write", tone: "warn" });
+    expect(accessWord({ provider: "github", mode: "write" })).toEqual({ word: "Can act directly", tone: "warn" });
+    expect(accessWord({ provider: "github", mode: "approve" })).toEqual({ word: "Ask me first", tone: "neutral" });
     expect(mailWord({ provider: "github", mail: "off", mailGranted: false })).toBeNull();
   });
 

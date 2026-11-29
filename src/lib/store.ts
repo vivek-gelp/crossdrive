@@ -24,8 +24,10 @@ export interface Account {
   /**
    * Server-enforced access mode. Absent means "write" ("read" for Supabase). "read" blocks every write tool for this
    * account. "manage" exists for Supabase labels only: it adds project creation, pause and restore to "write".
+   * "approve" exists for kit services only (src/lib/services): write tools are checked and queued in the outbox, and
+   * nothing reaches the service until the owner approves the item on /outbox.
    */
-  mode?: "read" | "write" | "manage";
+  mode?: "read" | "approve" | "write" | "manage";
   /** Mail capability (Gmail, or Outlook on Microsoft accounts). Absent (legacy record) means "send"; new connections default to "draft". "off" hides mail entirely. */
   mail?: "off" | "draft" | "send";
   /** Supabase only: the organisation this label's token is bound to. Every supabase_* tool refuses projects outside it. */
@@ -45,7 +47,7 @@ export type CoreProvider = "google" | "microsoft" | "dropbox" | "supabase";
 export const CORE_PROVIDERS: readonly CoreProvider[] = ["google", "microsoft", "dropbox", "supabase"];
 /** A core provider or the id of a service in the registry (src/lib/services/index.ts); the type follows the registry. */
 export type AccountProvider = CoreProvider | ServiceProviderId;
-export type AccountMode = "read" | "write" | "manage";
+export type AccountMode = "read" | "approve" | "write" | "manage";
 
 export function accountProvider(a: Pick<Account, "provider">): AccountProvider {
   return a.provider ?? "google";
@@ -55,9 +57,12 @@ export function isCoreProvider(p: string | undefined): p is CoreProvider {
 }
 /**
  * The account's mode. A record without one is "write" for Google, OneDrive and Dropbox (legacy records) and "read" for
- * everything else: Supabase and every kit service always store a mode, so an absent one fails closed.
+ * everything else: Supabase and every kit service always store a mode, so an absent one fails closed. "approve" means
+ * something only to the kit's registrar; on a core provider it reads as "read" (fails closed if one was ever stored).
  */
 export function accountMode(a: Pick<Account, "mode"> & { provider?: Account["provider"] }): AccountMode {
+  const core = a.provider === undefined || (CORE_PROVIDERS as readonly string[]).includes(a.provider);
+  if (a.mode === "approve") return core ? "read" : "approve";
   return a.mode ?? (a.provider === undefined || a.provider === "google" || a.provider === "microsoft" || a.provider === "dropbox" ? "write" : "read");
 }
 export function accountMail(a: Pick<Account, "mail">): "off" | "draft" | "send" {

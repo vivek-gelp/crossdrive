@@ -1,7 +1,7 @@
 {
   "name": "crossdrive",
-  "version": "1.3.0",
-  "description": "Self-hosted MCP server: one connector for all your accounts. Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.",
+  "version": "1.4.0",
+  "description": "Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice. Self-hosted MCP server, open source. Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.",
   "license": "MIT",
   "engines": {
     "node": "24.x"
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
+    "@mtcute/node": "0.32.8",
     "@vercel/blob": "^2.8.2",
     "jose": "^6.2.16",
     "mammoth": "^1.13.0",
@@ -39,6 +40,7 @@
     "vitest": "^5.1.0"
   },
   "pnpm": {
+    "ignoredBuiltDependencies": ["better-sqlite3"],
     "overrides": {
       "postcss@<8.5.23": "^8.5.23",
       "zod@<4.6.6": "^4.6.6",

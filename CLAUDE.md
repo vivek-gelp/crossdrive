@@ -3,10 +3,13 @@
 Guide for people and AI agents working on Crossdrive. User-facing documentation is in `README.md` and `docs/`.
 
 Crossdrive is a self-hosted remote MCP server (Streamable HTTP) that exposes several Google Drive and Gmail accounts,
-and in beta OneDrive and Dropbox accounts, Supabase organisations and work and money services (GitHub, Slack, Notion,
-Linear, Jira & Confluence, HubSpot, Stripe, Xero, QuickBooks; the service kit), under user-chosen labels. Stack: Next.js (app
+and in beta OneDrive and Dropbox accounts, Supabase organisations and the service kit's work, money, social and
+messaging services (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, Stripe, Xero, QuickBooks, Telegram bots
+and personal accounts, WhatsApp Business, Facebook Pages, Instagram, YouTube), under user-chosen labels. Stack: Next.js (app
 router), TypeScript (strict), `mcp-handler`, `jose`, `@vercel/blob`, raw Drive v3 and Gmail v1 REST over `fetch`, pnpm 10, Node 24. Deployed on Vercel.
-The MCP endpoint is `/api/mcp`; admin pages are `/connect` and `/setup`; `/health` reports status without secrets.
+The MCP endpoint is `/api/mcp`; admin pages are `/connect`, `/outbox` and `/setup`; `/health` reports status without secrets.
+The only public route that accepts outside data is the WhatsApp webhook `/api/hooks/whatsapp/<label>` (signed, 404 for
+every refusal).
 
 ## Commands
 
@@ -45,7 +48,7 @@ before opening a pull request.
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |
 | `scripts/bulk-upload.mjs`, `scripts/lib/` | Local bulk uploader (Node 20+, no dependencies) and its tested helpers |
 | `src/lib/providers/supabase-*.ts` | Supabase organisations (BETA): `supabase-auth.ts` OAuth, refresh with rotation, revoke; `supabase-connect.ts` connect flow and organisation binding (routes under `app/connect/supabase/`); `supabase-api.ts` Management API client; `supabase-ops.ts` level gate, organisation check, read-only SQL gate, SQL fingerprints for the audit log, operations; `supabase-tools.ts` the `supabase_*` tools; fake API in `providers/testing/fakeSupabaseApi.ts` |
-| `src/lib/services/` | Service kit (BETA): `types.ts` (`ServiceDef`, `ToolDef`, `readTool`, `writeTool`, `defineService`), `http.ts` (`ServiceApi`, the only network path: host allowlist, no DELETE, read-only views, retry, redaction), `registrar.ts` (`registerServiceTools`: every rule applied per tool), `connect.ts` (token connect, oauth start/callback, verify for status, revoke at disconnect), `oauth.ts` (generic OAuth client, PKCE, refresh with rotation), `context.ts` (`apiFor`, `apiForAccount`), `index.ts` (the registry `SERVICES`), `conformance.test.ts` (runs against every service); one folder per service: `github/`, `slack/`, `notion/`, `linear/`, `atlassian/`, `hubspot/`, `stripe/`, `xero/`, `quickbooks/` (read only: `stripe`, `xero`, `quickbooks`). `providers/rotation.ts` saves rotated refresh tokens (kit OAuth and Supabase). `src/lib/server-tools.test.ts` checks the whole tool list. Routes: `app/connect/service/[id]/` (POST token form, `start`, `callback`) |
+| `src/lib/services/` | Service kit (BETA): `types.ts` (`ServiceDef`, `ToolDef`, `readTool`, `writeTool`, `defineService`), `http.ts` (`ServiceApi`, the only network path: host allowlist, no DELETE, read-only views, retry, redaction), `registrar.ts` (`registerServiceTools`: every rule applied per tool), `connect.ts` (token connect, oauth start/callback, verify for status, revoke at disconnect), `oauth.ts` (generic OAuth client, PKCE, refresh with rotation), `context.ts` (`apiFor`, `apiForAccount`), `index.ts` (the registry `SERVICES`), `execute.ts` (`planWrite`, `runWrite`: plan, run, audit; shared by direct calls and approvals), `outbox.ts` (the approval queue: `enqueue`, `approveItem`, `rejectItem`, `rejectAll`, `pendingForAdmin`, `pendingCount`, `outboxOverview`; encrypted rows under `outbox/`, single-use markers `outbox-used/<id>`), `args.ts` (`mediaUrlArg`), `conformance.test.ts` (runs against every service, including queue, approve, reject and expiry on an approve-level account); one folder per service: `github/`, `slack/`, `notion/`, `linear/`, `atlassian/`, `hubspot/`, `stripe/`, `xero/`, `quickbooks/`, `telegram/`, `telegramuser/`, `whatsapp/`, `facebook/` (with the Graph client `graph.ts` Instagram shares), `instagram/`, `youtube/` (read only: `stripe`, `xero`, `quickbooks`). `records.ts` (`serviceRecords`, `serviceAccount`: encrypted per-account rows under `service-data/`, removed at disconnect; how a service keeps data without importing the store). `ServiceDef.adminDetails` (owner-only facts on the `/connect` card), `verify()` may return `config` to store at connect. `rpc.ts` (`ServiceRpc`, `setRpcOpener`: the guarded client for non-HTTP transports), `ratelimit.ts` (`sendLimit`: per-account cap on publishing tools, counted in the store). `app/outbox/` (admin page, `action` route) shows and decides the queue; the kit-level `outbox` read tool lists it without content. `providers/rotation.ts` saves rotated refresh tokens (kit OAuth and Supabase). `src/lib/server-tools.test.ts` checks the whole tool list. Routes: `app/connect/service/[id]/` (POST token form, `start`, `callback`) |
 | `docs/` | Setup guides, security, tools reference, changelog, Google verification pack; `docs/services/` one file per kit service |
 
 Provider code for OneDrive and Dropbox (BETA, not yet tested against live accounts) lives in `src/lib/providers/`; see
@@ -66,8 +69,9 @@ against a live account) are one label each, bound to one organisation; `mode` on
    refuses HTTP DELETE unless a write ToolDef declares `deletes` (a provider-side archive/trash, with its restore
    path named); tool names may not read as a delete. `drive.ts` deliberately has no
    `files.delete`. `unshare` removes a permission, never a file.
-2. **Gate in code, not prompts.** Read-only accounts, mail modes, the recipient allowlist and the naming rule are
-   enforced by the server before any provider call. Never rely on tool annotations (`readOnlyHint`, `destructiveHint`)
+2. **Gate in code, not prompts.** Read-only accounts, mail modes, the recipient allowlist, the naming rule and the
+   kit's `approve` level (writes queued until the owner approves on `/outbox`) are enforced by the server before any
+   provider call. No MCP tool may approve or reject an outbox item or change a level. Never rely on tool annotations (`readOnlyHint`, `destructiveHint`)
    or on instructions in descriptions for safety; set annotations honestly but treat them as advisory.
 3. **Every write is audited**, and the audit log never contains file contents, mail bodies or tokens. Mail entries carry
    recipients, subject, attachment names and ids.
@@ -83,8 +87,21 @@ against a live account) are one label each, bound to one organisation; `mode` on
 9. **Mail tools always take `account`**; the sender is never inferred.
 10. **Labels** match `^[a-z][a-z0-9-]{0,23}$`. Nothing in the code may assume particular labels or companies.
 11. **Kit services go through the kit.** A service module never registers MCP tools, calls `fetch`, reads the store or
-    appends audit entries itself; it declares a `ServiceDef` and the registrar does all of that. New accounts start at
-    level `read` with mail `off`. Every registered service must pass `src/lib/services/conformance.test.ts` unchanged.
+    appends audit entries itself; it declares a `ServiceDef` and the registrar does all of that. Levels are `read`
+    (new accounts, with mail `off`), `approve` (plan, then queue for the owner) and `write` (direct); `approve` exists
+    only for kit services with write tools and reads as `read` anywhere else. Outbox items hold content and are
+    encrypted at rest; never log or audit them. Every registered service must pass `src/lib/services/conformance.test.ts` unchanged.
+    One exception, by protocol: `telegramuser` (Telegram personal accounts) speaks MTProto, not HTTP. It declares
+    `transport` (types.ts `RpcTransport`) and `apiHosts: []`; its own guarded module `telegramuser/mtproto.ts` is the
+    only code outside `http.ts` that opens network connections. Tools, verify and revoke reach it only through the
+    kit's `rpc.ts` (declared read, write and revoke operations; read-only in read tools, plan() and verify(); one
+    connection per call). Its sign-in pages (`app/connect/telegramuser/`, `telegramuser/login.ts`) use its login client
+    directly, before any account exists, and store the pending login and the account only through the kit's connect
+    helpers (`savePendingConnect`, `storeConnectedService`). Its sends are capped by the kit's
+    `sendLimit` (ratelimit.ts). No other service may use a transport without the same review.
+    The WhatsApp inbox is not an exception: its webhook (`whatsapp/webhook.ts`, route `app/api/hooks/whatsapp/[label]`)
+    stores and reads through the kit's `records.ts`, never the store directly. The outbox marks an approval whose write
+    request had already left `unknown` (may have been sent); only a second confirmation retries it.
 
 ## Service kit: adding a service
 
@@ -99,7 +116,10 @@ Example to imitate: `src/lib/services/github/` (`service.ts`, `api.ts`, `tools-r
    unprefixed; read as `CROSSDRIVE_<key>`; until set the card shows Needs setup). `verify(api, creds)` is a cheap
    whoami returning `{ identity, detail? }`.
 2. Tools: `readTool({ name: "<id>_x", title, description, input: { ...zod fields }, pagingHint?, run(ctx, args) })`
-   and `writeTool({ ..., destructive?, idempotent?, deletes?, plan(ctx, args), run(ctx, args), audit(args, result) })`.
+   and `writeTool({ ..., destructive?, idempotent?, deletes?, publishes?, plan(ctx, args), run(ctx, args), audit(args, result) })`;
+   `publishes: true` for tools that send or post to other people (Ask me first is then recommended; `defaultRaiseTo:
+   "approve"` on the ServiceDef makes /connect suggest it). Media for the service to fetch: `mediaUrlArg()`. A token in
+   the URL path: `pathSecret` on the token auth.
    Never declare `account`/`dryRun`. Use only `ctx.api` (`get`, `post`, `patch`, `put`, `request`, `raw`); in `run` of
    a read tool and in `plan` it can only GET, plus POST to paths the ServiceDef lists in `readOnlyPosts` (only
    endpoints that never change data; `graphql: true` admits query operations only; see `docs/services/README.md`). `plan` does every check and returns what would happen (it runs for

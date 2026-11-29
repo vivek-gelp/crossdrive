@@ -16,15 +16,23 @@ tested against live accounts**; the tests run against fakes of each API.
 | Stripe | Money | Restricted API key | None (read only) | [stripe.md](stripe.md) |
 | Xero | Money | Sign-in with your Xero app (`CROSSDRIVE_XERO_CLIENT_ID` / `_SECRET`) | None (read only) | [xero.md](xero.md) |
 | QuickBooks Online | Money | Sign-in with your Intuit app (`CROSSDRIVE_QUICKBOOKS_CLIENT_ID` / `_SECRET`); sandbox companies until you have production keys | None (read only) | [quickbooks.md](quickbooks.md) |
+| Telegram bots | Social & messaging | Bot token from @BotFather, one label per bot | Send messages, photos and documents by URL, edit, pin (Ask me first recommended) | [telegram.md](telegram.md) |
+| Telegram personal account | Social & messaging | Off unless `CROSSDRIVE_TELEGRAM_USER=1`; your own api_id / api_hash, then phone, login code and two-step password on `/connect/telegramuser` | Send and reply in existing chats, mark read; at most 20 an hour (Ask me first recommended; the account can be limited or banned by Telegram) | [telegramuser.md](telegramuser.md) |
+| WhatsApp Business | Social & messaging | System user token, phone number id and WhatsApp Business Account id; optional app secret for the inbox webhook | Replies within 24 hours, media by URL, approved templates (charged per message by Meta), mark read (Ask me first recommended) | [whatsapp.md](whatsapp.md) |
+| Facebook Pages | Social & messaging | System user token with the Page assigned, one label per Page | Posts (now or scheduled), edit scheduled posts, reply to and like comments, hide comments (Ask me first recommended) | [facebook.md](facebook.md) |
+| Instagram | Social & messaging | System user token reaching an Instagram professional account, one label per account | Publish photos, carousels and reels by URL, reply to and hide comments (Ask me first recommended) | [instagram.md](instagram.md) |
+| YouTube | Social & messaging | Sign-in with your Google OAuth client (`CROSSDRIVE_YOUTUBE_CLIENT_ID` / `_SECRET`, the same values as `GOOGLE_CLIENT_ID` / `_SECRET`, plus one redirect URI) | Video details, privacy and schedule, playlists, comments and replies, hold comments; no uploads (Ask me first recommended) | [youtube.md](youtube.md) |
 
 ## What every service guarantees
 
 These rules are enforced by the server in one place (`src/lib/services/registrar.ts`), for every service, and checked
 by a test that runs against every service in the registry (`src/lib/services/conformance.test.ts`):
 
-- **Levels, enforced in code.** Each label is `read` (the default for new connections) or `write`. The level is read
-  fresh from the store on every call; a write tool on a read-level label is refused before anything reaches the
-  service. Change it on the account's card on `/connect`; it applies at once.
+- **Levels, enforced in code.** Each label is `read` (**Read only**, the default for new connections), `approve`
+  (**Ask me first**: the AI prepares, you approve) or `write` (**Can act directly**). The level is read fresh from the
+  store on every call; a write tool on a read-level label is refused before anything reaches the service; on an
+  approve-level label it is checked and queued in the outbox (next section). Change it on the account's card on
+  `/connect`; it applies at once. A service without write tools shows "read only" and has no switch.
 - **Nothing deletes.** No tool may permanently delete anything. The server's HTTP client refuses `DELETE` requests
   outright; the only exception is a tool that moves something to the service's own trash or archive, which must name
   the way to restore it.
@@ -50,6 +58,41 @@ by a test that runs against every service in the registry (`src/lib/services/con
 - **A short tool list.** A service's tools are offered to the AI client only while at least one account of that
   service is connected.
 
+## Ask me first: the approval queue (outbox)
+
+"Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it." On a label
+at level `approve`:
+
+1. The AI client calls a write tool as usual. The server runs the tool's checks (`plan()`, with a client that can only
+   read), so every refusal happens now: wrong chat, missing right, a broadcast mention.
+2. Instead of running it, the server stores the call as an **outbox item** and answers `queued: true` with an
+   `approvalId`, what it would do, when it expires and a note asking the assistant to tell you. `dryRun=true` still
+   only previews; nothing is queued.
+3. You open **Outbox** (`/outbox`, in the menu when you are signed in; `/connect` shows "Waiting for you" with the
+   count). Each item shows, grouped by account, the full text and every argument exactly as it would be sent (as
+   text: HTML is escaped, nothing is rendered, media URLs are shown and never loaded), who requested it and when.
+4. **Approve and send** re-reads the account (refused if the label is gone, belongs to another service now, or is
+   back at Read only), runs the checks again (the world may have changed), then sends it once and writes the audit
+   entry with you as actor, who requested it and the approval id. If it fails, the item stays, marked failed, with the
+   error. **Reject** (or **Reject all for this account**) drops it and records that in the audit log. A double click
+   or a second tab cannot send twice (a single-use marker is created before sending).
+5. Items expire unapproved after **7 days**. At most **50** wait per account and an item may be at most **200 KB**;
+   above that the call is refused with a clear message.
+
+There is no MCP tool that approves, rejects or changes a level: only you, signed in, can. The AI client has one
+read-only tool, `outbox`, that lists the waiting and recently decided items (id, account, tool, one-line summary,
+state) without their text.
+
+Storage: one row per item under `outbox/` in the same store as the accounts. Because an item holds the message text,
+the whole row is encrypted with the accounts key (AES-256-GCM); the path holds only the id, label, service, tool,
+expiry and state. Approved, rejected and expired rows are removed (they are Crossdrive's bookkeeping, not your data);
+the audit log keeps the record. Each queued call costs one listing and one write; an approval about seven operations
+(see the cost table on `/setup`). On Vercel Blob these count against the monthly operation limit.
+
+**Tools that publish.** Write tools that send or publish something other people see (a message, a post, a pin) are
+marked as publishing. On a `write` label they still act directly, but their description and the card on `/connect`
+say that Ask me first is recommended, and services that only publish (Telegram) suggest it when you widen access.
+
 ## Connecting a token service
 
 1. Open `/connect`, find the service in the catalogue and press **Connect…**.
@@ -57,10 +100,12 @@ by a test that runs against every service in the registry (`src/lib/services/con
    permissions for read only and for writes.
 3. Crossdrive checks the credential with the service (a cheap "who am I" call) and stores it only if it works. The new
    account starts read only.
-4. To allow writes, press **Read and write** on the account's card. To rotate a token, use **Replace token…**.
+4. To allow writes, press **Ask me first** (queued for your approval) or **Can act directly** on the account's card.
+   To rotate a token, use **Replace token…**.
 
-Services that need a registered app (Xero, QuickBooks) show **Needs setup** and the variable names until the app's
-client id and secret are set; then **Connect…** opens the service's own sign-in screen.
+Services that need a registered app (Xero, QuickBooks, YouTube) show **Needs setup** and the variable names until the
+app's client id and secret are set; then **Connect…** opens the service's own sign-in screen. Telegram personal
+accounts show **Needs setup** until `CROSSDRIVE_TELEGRAM_USER=1`, then **Connect…** opens a sign-in in several steps.
 
 ## Adding a service (for contributors)
 
@@ -81,6 +126,43 @@ A service is a folder, one registry line and one docs file. No shared file needs
 6. `docs/services/<id>.md` and a row in the table above.
 
 The full recipe, with the rules the conformance test checks, is in `CLAUDE.md` under "Service kit".
+
+### Publishing tools, levels and the outbox (for service authors)
+
+- Mark a write tool that sends or publishes something other people will see with `publishes: true`
+  (`writeTool({ name, ..., publishes: true, plan, run, audit })`). Behaviour per level: `read` refused before any
+  request; `approve` `plan()` runs, the call is queued, `run()` happens only when the owner approves (with `plan()`
+  run again first); `write` runs directly, and the description says Ask me first is recommended. Every write tool is
+  queued on `approve`, publishing or not.
+- `defaultRaiseTo: "approve"` on the `ServiceDef` makes `/connect` tag Ask me first as recommended (it is also
+  implied when any write tool publishes). `levels.approve` is optional plain words for the card.
+- Because approval happens later, `plan()` must be deterministic and cheap, and `run()` must not rely on anything
+  `plan()` returned: both get the same arguments. Arguments must be plain JSON (they are stored).
+- Media given by URL for the service to fetch: declare it with `mediaUrlArg("Photo")` from
+  `src/lib/services/args.ts` (https only, no credentials, at most 2048 characters) and say in the description that the
+  URL must be one the user gave. Crossdrive never downloads it; `/outbox` shows it as text.
+- APIs that take the credential in the URL path (Telegram): set `` pathSecret: (c) => `bot${c.secrets.token}` `` on
+  the token auth and return `{}` from `headers`. The kit inserts it before every relative path, redacts it from every
+  error (`/bot[redacted]/getMe`) and matches `readOnlyPosts` against the path without it.
+- APIs that put the 429 wait in the body: `retryAfterInBody: (json) => seconds`.
+- The conformance test queues, approves, rejects and expires one call of every write tool, so a fake must let each
+  sample succeed again on a fresh fake, and `writes()` must count by what the request does (Telegram writes are
+  counted by method name, since the Bot API accepts GET for writes too).
+
+### Other kit facilities (for service authors)
+
+- **Config found at connect.** `verify()` may return `config: { pageId: "…" }`: non-secret values discovered while
+  checking the credential, stored with the account (values the owner entered win; secret field names are refused).
+  Facebook and Instagram use it to keep a label bound to the Page or account found at connect time.
+- **Owner-only card facts.** `adminDetails({ label, config, secretNames })` returns a title, a note and name/value rows
+  shown only on the account's `/connect` card, never to the AI client (WhatsApp shows its webhook URL and verify token).
+- **Per-account records.** A service that must keep data between calls (the WhatsApp inbox its webhook fills) uses
+  `serviceRecords(def, label)` from `src/lib/services/records.ts`: encrypted rows under `service-data/<id>/<label>/`,
+  removed at disconnect; keys hold no content. `serviceAccount(def, label)` reads an account fresh for a webhook.
+  Service modules never import the store.
+- **Send limits.** `sendLimit: { perHour, minIntervalSec }` caps publishing tools per label in the store.
+- **Non-HTTP transports** (`transport`, `rpc.ts`) exist for Telegram personal accounts only; see CLAUDE.md
+  invariant 11 before using one.
 
 ### APIs that read over POST (`readOnlyPosts`)
 

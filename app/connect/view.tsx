@@ -25,6 +25,7 @@ import {
   suggestLabelFor,
 } from "@/lib/connect-ui";
 import { storageInfo } from "@/lib/storage-info";
+import type { AdminDetails } from "@/lib/services/types";
 import type { AccountStatus } from "@/lib/status";
 import type { StoreKind } from "@/lib/store";
 
@@ -81,6 +82,8 @@ interface Choice {
   text: string;
   /** Gives the AI client more power than the option before it. */
   widens?: boolean;
+  /** A short tag under the button text ("recommended"). */
+  tag?: string;
 }
 
 /**
@@ -100,6 +103,7 @@ function Switch({ csrf, action, label, legend, hint, current, choices }: { csrf:
             return (
               <button key={c.value} type="submit" name="value" value={c.value} aria-pressed={on} className={`seg-btn${on ? " seg-on" : ""}${c.widens && !on ? " seg-widen" : ""}`}>
                 {c.text}
+                {c.tag && <span className="seg-tag">{c.tag}</span>}
                 {c.widens && !on && <span className="visually-hidden"> (gives more access)</span>}
               </button>
             );
@@ -130,10 +134,24 @@ const LEVEL_CHOICES: Choice[] = [
   { value: "manage", text: "Manage projects", widens: true },
 ];
 
-const KIT_CHOICES: Choice[] = [
-  { value: "read", text: "Read only" },
-  { value: "write", text: "Read and write", widens: true },
-];
+/** Kit services: three levels. The suggested way to widen ("approve" for services that publish) carries a tag. */
+function kitChoices(raiseTo: "approve" | "write" | undefined): Choice[] {
+  return [
+    { value: "read", text: "Read only" },
+    { value: "approve", text: "Ask me first", widens: true, ...(raiseTo === "approve" ? { tag: "recommended" } : {}) },
+    { value: "write", text: "Can act directly", widens: true },
+  ];
+}
+
+function kitHint(svc: ServiceDef | undefined, mode: string): string {
+  const levels = svc?.levels;
+  if (mode === "write") {
+    const warn = svc?.publishes ? ` Messages and posts go out without you seeing them first; "Ask me first" is recommended.` : "";
+    return `Can act directly: ${levels?.write ?? ""}${warn} Nothing is ever deleted.`;
+  }
+  if (mode === "approve") return `Ask me first: ${levels?.approve ?? ""} Items you do not approve expire after 7 days. Nothing is ever deleted.`;
+  return `Read only: ${levels?.read ?? ""} Nothing is ever deleted.`;
+}
 
 const LEVEL_HINT: Record<string, string> = {
   read: "Listings, read-only SQL, logs and advisors.",
@@ -159,11 +177,30 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
 }
 
 function reconnectHref(a: AccountStatus): string {
-  const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : `/connect/service/${a.provider}/start`;
+  const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : serviceDef(a.provider).startPath;
   return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
 }
 
-function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
+function AdminFacts({ d }: { d: AdminDetails }) {
+  return (
+    <div className="acct-facts">
+      <p className="setting-legend">{d.title}</p>
+      {d.note && <p className="setting-hint">{d.note}</p>}
+      <dl>
+        {d.items.map((i) => (
+          <div key={i.name}>
+            <dt>{i.name}</dt>
+            <dd>
+              <code translate="no">{i.value}</code>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function AccountCard({ a, csrf, details }: { a: AccountStatus; csrf: string; details?: AdminDetails }) {
   const health = accountHealth(a);
   const access = accessWord(a);
   const mail = mailWord(a);
@@ -203,6 +240,7 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
       <p className="acct-meta">
         Connected {a.connectedAt.slice(0, 10)} ({a.ageDays === 0 ? "today" : a.ageDays === 1 ? "1 day ago" : `${a.ageDays} days ago`})
       </p>
+      {details && <AdminFacts d={details} />}
       <div className="settings">
         {supabase ? (
           <Switch csrf={csrf} action="mode" label={a.label} legend="Level" current={a.mode} choices={LEVEL_CHOICES} hint={`${LEVEL_HINT[a.mode] ?? ""} No level can delete a project, branch, organisation or backup.`} />
@@ -219,9 +257,9 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
             action="mode"
             label={a.label}
             legend="Level"
-            current={a.mode === "write" ? "write" : "read"}
-            choices={KIT_CHOICES}
-            hint={`${(a.mode === "write" ? svc?.levels?.write : svc?.levels?.read) ?? ""} Nothing is ever deleted.`}
+            current={a.mode === "write" ? "write" : a.mode === "approve" ? "approve" : "read"}
+            choices={kitChoices(svc?.raiseTo)}
+            hint={kitHint(svc, a.mode)}
           />
         ) : (
           <Switch
@@ -449,6 +487,23 @@ function NeedsSetup({ s, setup }: { s: ServiceDef; setup: ServiceSetup }) {
  * One service in the catalogue: name, blurb, Beta badge, state, and its connect form behind <details> (no JavaScript).
  * `open` keeps the form expanded (the first Google connection, a prefilled label).
  */
+/** A service's warning: the first sentence always visible (the risk), the rest one click away. */
+function ServiceWarning({ text }: { text: string }) {
+  const cut = text.indexOf(". ");
+  if (cut < 0) return <p className="service-warning notice notice-warn">{text}</p>;
+  return (
+    <div className="service-warning notice notice-warn">
+      <p>
+        <b>{text.slice(0, cut + 1)}</b>
+      </p>
+      <details>
+        <summary>More about the risk</summary>
+        <p>{text.slice(cut + 2)}</p>
+      </details>
+    </div>
+  );
+}
+
 function ServiceCard({
   s,
   setup,
@@ -479,6 +534,7 @@ function ServiceCard({
         </span>
       </header>
       <p className="service-gives">{s.gives}</p>
+      {s.warning && <ServiceWarning text={s.warning} />}
       {!setup.ready && setup.missing.length > 0 && (
         <p className="service-missing">
           Missing:{" "}
@@ -559,6 +615,10 @@ export interface AdminViewProps {
   notice: string | null;
   error: string | null;
   prefill: { label?: string; email?: string };
+  /** Outbox items waiting for approval (or null when the count could not be read). */
+  waiting: number | null;
+  /** Owner-only setup facts per label (ServiceDef.adminDetails), e.g. a webhook URL and verify token. */
+  details?: Record<string, AdminDetails>;
 }
 
 function Overview({ p }: { p: AdminViewProps }) {
@@ -571,6 +631,16 @@ function Overview({ p }: { p: AdminViewProps }) {
         Overview
       </h2>
       <div className="tiles">
+        {(p.waiting === null || p.waiting > 0 || p.accounts.some((a) => a.mode === "approve")) && (
+          <a className={`tile tile-link${p.waiting ? " tile-wait" : ""}`} href="/outbox">
+            <p className="tile-label">Waiting for you</p>
+            <p className="tile-value">{p.waiting ?? "?"}</p>
+            <p className="tile-note">
+              {p.waiting === null ? "Could not read the outbox." : p.waiting === 0 ? "Nothing to approve." : p.waiting === 1 ? "1 item is waiting for your approval." : `${p.waiting} items are waiting for your approval.`}{" "}
+              <span className="tile-cta">Open the outbox →</span>
+            </p>
+          </a>
+        )}
         <div className="tile tile-count">
           <p className="tile-label">Connected accounts</p>
           <p className="tile-value">{sum.total}</p>
@@ -782,7 +852,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} />
                 ))}
               </div>
             </details>

@@ -39,11 +39,17 @@ export interface ServiceDef {
   /** Token services: fields and the where-do-I-get-this guidance. */
   token?: TokenForm;
   /** Kit services: what each level allows, in plain words. */
-  levels?: { read: string; write: string };
+  levels?: { read: string; approve: string; write: string };
+  /** Kit services: the level the card suggests when widening ("approve" for services that publish). */
+  raiseTo?: "approve" | "write";
+  /** Kit services: some write tool sends or publishes something other people will see. */
+  publishes?: boolean;
   /** Kit services without write tools (Stripe, Xero, QuickBooks): no level switch, always read only. */
   readOnly?: boolean;
   /** What a new connection is allowed to do. */
   startsAs: string;
+  /** Kit services: a plain warning shown on the card before connecting. */
+  warning?: string;
   /** Variables the server needs before Connect can work (display names). */
   envVars: { name: string; value: (src: EnvSource) => string | undefined }[];
   guide: string;
@@ -110,12 +116,21 @@ const CORE_SERVICES: readonly ServiceDef[] = [
 /** A kit ServiceDef as a catalogue entry. */
 export function kitEntry(k: KitServiceDef): ServiceDef {
   const readOnly = !k.tools.some((t) => t.level === "write");
-  const startsAs = readOnly ? "Read only: this service has no write tools." : "New accounts start read only; allow writes on the account's card.";
-  const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels: k.levels, readOnly, guide: docsUrl(k.docs), startsAs };
+  const publishes = k.tools.some((t) => t.level === "write" && t.publishes === true);
+  const startsAs = readOnly ? "Read only: this service has no write tools." : `New accounts start read only; choose "Ask me first" or "Can act directly" on the account's card.`;
+  const levels = { read: k.levels.read, write: k.levels.write, approve: k.levels.approve ?? `The AI prepares changes; nothing reaches ${k.name} until you approve it on the Outbox page.` };
+  const raiseTo = k.defaultRaiseTo ?? (publishes ? "approve" : "write");
+  const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels, raiseTo, publishes, readOnly, guide: docsUrl(k.docs), startsAs };
   const a = k.auth;
+  if (k.warning) Object.assign(base, { warning: k.warning });
   if (a.kind === "oauth") {
     const { clientId, clientSecret } = a.env;
     return { ...base, kind: "redirect", startPath: `/connect/service/${k.id}/start`, extra: "none", envVars: [prefixed(clientId), prefixed(clientSecret)] };
+  }
+  if (a.kind === "steps") {
+    // Opt-in flag: offered only when the variable is exactly "1".
+    const flag = { name: `${envName(a.enableEnv)}=1`, value: (src: EnvSource) => (env(a.enableEnv, src)?.trim() === "1" ? "1" : undefined) };
+    return { ...base, kind: "redirect", startPath: a.startPath, extra: "none", envVars: [flag] };
   }
   return {
     ...base,
@@ -196,7 +211,7 @@ export function accessWord(a: Pick<AccountStatus, "provider" | "mode">): Word {
     if (a.mode === "write") return { word: "SQL writes allowed", tone: "warn" };
     return { word: "Read only", tone: "neutral" };
   }
-  if (!isCoreId(a.provider)) return a.mode === "write" ? { word: "Read and write", tone: "warn" } : { word: "Read only", tone: "neutral" };
+  if (!isCoreId(a.provider)) return a.mode === "write" ? { word: "Can act directly", tone: "warn" } : a.mode === "approve" ? { word: "Ask me first", tone: "neutral" } : { word: "Read only", tone: "neutral" };
   return a.mode === "read" ? { word: "Read only", tone: "neutral" } : { word: "Read and edit", tone: "neutral" };
 }
 

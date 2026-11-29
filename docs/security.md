@@ -105,6 +105,67 @@ Agents have deleted data they were told to leave alone. The rule is that safety 
 - The append-only audit log records each completed write: tool, account, affected item and actor, grouped by batch id.
   Mail entries also carry the recipients, the subject and attachment file names; never bodies.
 
+### Ask me first: the approval queue (services, beta)
+
+Kit service labels (Slack, Telegram, WhatsApp, GitHub, ...) have a middle level, `approve` ("Ask me first"), between `read` and
+`write`. A write tool on such a label runs its checks with a read-only client and is then stored as an outbox item
+instead of being run; nothing reaches the service until the owner approves the item on `/outbox`.
+
+- **Only the owner decides.** Approve and reject are POST forms on `/outbox` behind the admin session, the per-session
+  CSRF token and the Origin check, like `/connect`. No MCP tool approves, rejects or changes a level (a test asserts
+  it); the AI client's only queue tool, `outbox`, is read only and never returns an item's text. A prompt-injected
+  assistant can at most fill the queue (capped at 50 items per label, 200 KB per item, 7 days).
+- **What you approve is what is sent.** `/outbox` shows every argument as text: HTML is escaped and never rendered,
+  media URLs are shown and never fetched or embedded. Approval re-reads the account fresh (refused if the label is
+  gone, now another service, or back at read), re-runs the checks, then runs the call once.
+- **Once only.** A single-use marker (`outbox-used/<id>`, created with create-if-absent on Supabase and Blob) is
+  taken before sending, so a double click or a second tab cannot send twice. A failed approval releases it and keeps
+  the item with the error. The guarded HTTP and MTProto clients report whether a write request had already left the
+  server: if not (a refusal in the checks, an expired token), the item is **failed** and may simply be approved again;
+  if so (a timeout after the service accepted the message), it is **unknown** ("may have been sent"), shown
+  prominently, a plain approve is refused, and only an explicit second confirmation ("I checked: send it again")
+  retries it. An item stays unknown after any later failed try.
+- **Send limits.** Telegram personal accounts are capped at 20 sends an hour and one per 3 seconds per label, counted
+  in the store when the send really happens (at approval, not at queueing). Two sends racing for neighbouring slots
+  check each other after claiming, so at most one goes out.
+- **Content at rest.** An item holds the message text, so unlike the audit log it contains content. The whole item is
+  encrypted with the accounts key (AES-256-GCM); the store path holds only the id, label, service, tool, expiry and
+  state. Approved, rejected and expired items are removed; the audit log keeps the record (`approvalId`, the admin as
+  actor, `requestedBy`), still without content.
+- **Publishing tools.** Tools that send or publish to other people are marked `publishes`; on a `write` label they act
+  directly, and both the tool description and `/connect` recommend Ask me first. Telegram suggests it by default.
+- **Secrets in URLs.** Telegram's Bot API takes the bot token in the URL path. The kit inserts it (`pathSecret`) and
+  shows the path as `/bot[redacted]/<method>` in every error; it never reaches results, the audit log or the outbox.
+
+### WhatsApp webhook (public route, beta)
+
+`/api/hooks/whatsapp/<label>` is the only public route that accepts data from outside. It exists only for a WhatsApp
+label with an app secret stored; every refusal (unknown label, wrong verify token, bad signature) answers the same
+`404`, so it cannot be used to discover labels. Deliveries must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the raw
+body bytes with the app secret, compared in constant time; bodies over 3.5 MB are refused while reading (also without a
+`Content-Length`), before any lookup. Only changes for the label's own phone number id are kept. Messages and status
+updates are stored encrypted with the accounts key through the kit's per-account records (`service-data/`), with no
+number, name or text in the path, kept 7 days (at most 500 per kind), and removed at disconnect; media is recorded as
+type and id and never downloaded. The verify token, derived from the server secret, is shown only to the owner on the
+account's card on `/connect`, never to the AI client. Responses are plain text with `no-store`; the GET challenge is
+echoed only when the token matches and the challenge is plain letters and digits. The visit-counter middleware never
+matches `/api/hooks/*`.
+
+### Telegram personal accounts: the transport exception (beta, opt-in)
+
+Every kit service reaches the network through `ServiceApi` (https to declared hosts). Telegram personal accounts speak
+MTProto, so `telegramuser` declares no HTTP hosts (its HTTP client refuses everything) and a transport instead: the kit's
+`rpc.ts` lets read tools, dry runs and checks call only declared read operations, write tools' `run()` also declared
+write operations, and only disconnect the revoke operation (`logOut`); one connection per call, always closed. The
+MTProto library (`@mtcute/node`, MIT) is loaded only when such a call or a sign-in step runs. The service is off unless
+`CROSSDRIVE_TELEGRAM_USER=1`, and its card warns that automating a personal account can get it limited or banned. The
+sign-in (`/connect/telegramuser`) runs behind the admin session, CSRF token and Origin check on every step, answers
+`no-store`, and keeps the pending login (api hash, partial session) encrypted, bound to the admin, for 10 minutes per
+step and 15 minutes in all, removed on success, cancel or expiry. The api hash, login code, two-step password and
+session are redacted from every error and never reach URLs, the audit log or the outbox; the two-step password is
+never stored. The session string is a full login to the account: it is stored encrypted like every token, and
+disconnecting logs it out on Telegram.
+
 ### Supabase organisations (beta)
 
 Supabase labels (see [setup-supabase-orgs.md](setup-supabase-orgs.md)) reach databases, so the same rules apply with
