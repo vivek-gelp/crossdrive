@@ -4,6 +4,7 @@
  * conformance test (conformance.test.ts) all read this list.
  */
 import { github } from "./github/service";
+import { matchReadOnlyPost } from "./readonly-post";
 import type { ServiceDef } from "./types";
 
 export const SERVICES = [
@@ -34,10 +35,24 @@ export function assertServiceShape(def: ServiceDef): void {
       if (t.deletes && !t.deletes.restore.trim()) throw new Error(`${def.id}: ${t.name} declares deletes without naming the restore path`);
     }
   }
+  for (const e of def.readOnlyPosts ?? []) {
+    if (typeof e.path === "string") {
+      if (!/^\/[^\s?#]*$/.test(e.path)) throw new Error(`${def.id}: readOnlyPosts path "${e.path}" must be a URL pathname starting with /`);
+    } else {
+      if (e.path.global || e.path.sticky) throw new Error(`${def.id}: readOnlyPosts RegExp ${e.path} must not use the g or y flag`);
+      if (!e.path.source.startsWith("^") || !e.path.source.endsWith("$")) throw new Error(`${def.id}: readOnlyPosts RegExp ${e.path} must be anchored with ^ and $`);
+      if (e.graphql) throw new Error(`${def.id}: a graphql readOnlyPosts entry needs an exact string path`);
+    }
+  }
   if (def.auth.kind === "token") {
     for (const f of def.auth.fields) if (!/^[a-z][a-zA-Z0-9]{0,31}$/.test(f.name) || ["label", "csrf", "reconnect", "action"].includes(f.name)) throw new Error(`${def.id}: bad field name ${f.name}`);
     if (!def.auth.fields.some((f) => f.secret)) throw new Error(`${def.id}: a token service needs at least one secret field`);
   }
+}
+
+/** For fakes: whether a request is a declared read-only POST of `def` (fakes leave these out of writes()). */
+export function isDeclaredReadOnlyPost(def: ServiceDef, method: string, url: string | URL): boolean {
+  return method.toUpperCase() === "POST" && matchReadOnlyPost(def.readOnlyPosts, new URL(url).pathname) !== undefined;
 }
 
 export function serviceById(id: string | undefined): ServiceDef | undefined {

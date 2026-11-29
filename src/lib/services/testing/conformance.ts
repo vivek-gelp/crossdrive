@@ -8,7 +8,13 @@ import type { ServiceDef } from "../types";
 export interface ConformanceFake {
   /** Stands in for the network (installed with setProviderFetch). */
   fetch: typeof fetch;
-  /** Non-GET/HEAD requests the fake has received so far. */
+  /**
+   * Requests that change data which the fake has received so far: every method but GET and HEAD, EXCEPT POSTs to the
+   * service's declared `readOnlyPosts` (Notion search, a GraphQL query, ...). Count with
+   * `isDeclaredReadOnlyPost(service, method, url)` from src/lib/services/index.ts, e.g.
+   * `writes: () => requests.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(notion, r.method, r.url)).length`.
+   * A GraphQL fake should count a request whose document holds a mutation as a write.
+   */
   writes(): number;
   /** Every hostname the fake has received a request for. */
   hosts(): Set<string>;

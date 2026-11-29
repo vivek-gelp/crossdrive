@@ -17,7 +17,7 @@ import { registerAllTools, registerReadTools } from "../tools";
 import { UNTRUSTED_SERVICE_NOTICE } from "../untrusted";
 import { connectTokenService } from "./connect";
 import { apiForAccount } from "./context";
-import { SERVICES } from "./index";
+import { isDeclaredReadOnlyPost, SERVICES } from "./index";
 import { clearOAuthTokens } from "./oauth";
 import { registerServiceTools } from "./registrar";
 import type { ConformanceFake, ServiceConformance } from "./testing/conformance";
@@ -93,14 +93,17 @@ describe.each(ids)("service %s", (id) => {
   let def: ServiceDef;
   let fake: ConformanceFake;
   let requests: number;
+  let sent: { method: string; url: string }[];
   let tools: Record<string, Tool>;
   let secretValues: string[];
 
   async function seed() {
     fake = c.fake();
     requests = 0;
+    sent = [];
     setProviderFetch(((input: string | URL | Request, init?: RequestInit) => {
       requests++;
+      sent.push({ method: (init?.method ?? "GET").toUpperCase(), url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url });
       return fake.fetch(input, init);
     }) as typeof fetch);
     setStore(memoryStore());
@@ -126,7 +129,11 @@ describe.each(ids)("service %s", (id) => {
     await upsertAccount({ label: "personal", email: "alex@example.com", refresh_token: "rt-g", connectedAt: "2026-01-01T00:00:00Z", scopes: ["drive"], provider: "google", mode: "write", mail: "draft" });
     await upsertAccount({ label: "db", email: "a@example.com", refresh_token: "rt-s", connectedAt: "2026-01-01T00:00:00Z", scopes: ["supabase"], provider: "supabase", mode: "write", mail: "off", supabaseOrg: { slug: "acme", name: "Acme" } });
     requests = 0;
+    sent = [];
   }
+
+  /** Requests other than GET/HEAD that are not declared read-only POSTs. */
+  const undeclaredWrites = () => sent.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(def, r.method, r.url));
 
   const noSecret = (s: string) => {
     for (const v of secretValues) expect(s.includes(v), "a credential leaked").toBe(false);
@@ -195,6 +202,7 @@ describe.each(ids)("service %s", (id) => {
       noSecret(r.text);
     }
     expect(fake.writes()).toBe(0);
+    expect(undeclaredWrites()).toEqual([]);
   });
 
   it("dry runs every write tool without writing or auditing", async () => {
@@ -206,6 +214,7 @@ describe.each(ids)("service %s", (id) => {
       noSecret(r.text);
     }
     expect(fake.writes()).toBe(0);
+    expect(undeclaredWrites()).toEqual([]);
     expect(await readAudit(10)).toEqual([]);
   });
 
@@ -243,6 +252,15 @@ describe.each(ids)("service %s", (id) => {
     await expect(api.get("https://evil.example.com/x")).rejects.toThrow(/refusing a request/);
     await expect(api.get(base.replace(/^https:/, "http:") + "/x")).rejects.toThrow(/refusing a request/);
     await expect(api.readOnlyView().post("/anything", {})).rejects.toThrow(/may only read/);
+    const host = new URL(base).host;
+    await expect(api.readOnlyView().post(`https://${host}/__crossdrive_undeclared__`, {})).rejects.toThrow(/may only read/);
+    await expect(api.readOnlyView().put(`https://${host}/__crossdrive_undeclared__`, {})).rejects.toThrow(/may only read/);
+    for (const e of def.readOnlyPosts ?? []) {
+      if (!e.graphql || typeof e.path !== "string") continue;
+      for (const query of ["mutation { x }", "query A { a } mutation B { b }", "subscription { s }"]) {
+        await expect(api.readOnlyView().post(`https://${host}${e.path}`, { query })).rejects.toThrow(/GraphQL request was refused/);
+      }
+    }
     expect(requests).toBe(0);
   });
 

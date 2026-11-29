@@ -22,6 +22,9 @@ by a test that runs against every service in the registry (`src/lib/services/con
   the way to restore it.
 - **Dry runs.** Every write tool takes `dryRun=true`: the server checks everything with a client that can only read
   and says what would happen. A real call runs the same checks first.
+- **Reads cannot write.** Read tools, dry runs and credential checks use a client that sends only GET and HEAD, plus
+  POSTs to the few endpoints a service declares as reading over POST (a search, a database query, a GraphQL query).
+  For a GraphQL endpoint the server parses the document and refuses anything but query operations.
 - **Audited.** Every executed write appends an audit entry with the tool, label, service, what it acted on
   (`owner/repo#12`) and a one-line summary. Never a body, file content or credential.
 - **Untrusted content.** Everything a service returns is wrapped with a notice that it is data, not instructions.
@@ -60,6 +63,7 @@ A service is a folder, one registry line and one docs file. No shared file needs
    them. A write tool needs `plan()` (read-only checks, returns what would happen) and `audit()` (target and summary,
    never content).
 3. Add the service to `SERVICES` in `src/lib/services/index.ts`.
+   If the API reads over POST, declare those endpoints in `readOnlyPosts` (next section).
 4. A fake of the API in `src/lib/services/<id>/testing/`, and `src/lib/services/<id>/testing/conformance.ts`
    exporting `conformance` (a fresh fake, a working connect form and one sample call per tool). The conformance test
    finds it by folder.
@@ -67,3 +71,28 @@ A service is a folder, one registry line and one docs file. No shared file needs
 6. `docs/services/<id>.md` and a row in the table above.
 
 The full recipe, with the rules the conformance test checks, is in `CLAUDE.md` under "Service kit".
+
+### APIs that read over POST (`readOnlyPosts`)
+
+The read-only client refuses every POST unless the `ServiceDef` lists the endpoint in `readOnlyPosts`:
+
+```ts
+// Notion: search and database queries read over POST. apiBase is "https://api.notion.com/v1".
+readOnlyPosts: [{ path: "/v1/search" }, { path: /^\/v1\/databases\/[0-9a-f-]{32,36}\/query$/ }],
+
+// Linear: one GraphQL endpoint; reads are query operations. apiBase is "https://api.linear.app".
+readOnlyPosts: [{ path: "/graphql", graphql: true }],
+```
+
+- `path` is matched against the full URL pathname, base path included. A string must match exactly (no prefixes);
+  a RegExp must be anchored with `^...$` and have no `g` or `y` flag.
+- `graphql: true` (string paths only): the body must be one JSON object whose `query` holds only `query`
+  operations, the `{ ... }` shorthand and fragments. Mutations, subscriptions, batches, persisted queries without
+  text and unparseable documents are refused. Comments and strings are skipped, so a word inside them does not count.
+  Write tools use the normal client and may send mutations.
+- **Warning: list only endpoints that never change data.** A listed path can be called by every read tool, on
+  read-level accounts and in dry runs. An endpoint that can both read and write depending on its body (other than
+  GraphQL, which the server checks) must not be listed.
+- The fake's `writes()` must not count POSTs to these paths (use `isDeclaredReadOnlyPost` from
+  `src/lib/services/index.ts`). The conformance test checks that read tools and dry runs send no other non-GET
+  request, and that an undeclared POST or a GraphQL mutation through the read-only client is refused.

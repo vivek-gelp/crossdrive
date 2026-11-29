@@ -45,6 +45,7 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
     secrets: secretValues,
     readOnly: opts.readOnly,
     allowDelete: opts.allowDelete === true,
+    readOnlyPosts: def.readOnlyPosts,
   });
 }
 

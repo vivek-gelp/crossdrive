@@ -2,11 +2,14 @@
  * The guarded HTTP client every service call goes through (the only way a service module reaches the network):
  * - https only, and only to the service's `apiHosts`; redirects are followed by hand and only to those hosts;
  * - HTTP DELETE is refused unless the tool declared a reversible archive/trash (`deletes` on its ToolDef);
- * - read tools, `plan()` and `verify()` get a client that refuses every method but GET and HEAD;
+ * - read tools, `plan()` and `verify()` get a client that refuses every method but GET and HEAD, except POSTs to the
+ *   service's declared `readOnlyPosts` (GraphQL entries: query operations only; readonly-post.ts);
  * - auth headers are added here, a timeout applies, 429/503/504 are retried honouring Retry-After (providers/http.ts);
  * - error messages carry the HTTP status and the service's own message, with every secret value redacted.
  */
 import { fetchWithRetry } from "../providers/http";
+import { assertGraphqlReadBody, matchReadOnlyPost } from "./readonly-post";
+import type { ReadOnlyPost } from "./types";
 
 export const SERVICE_TIMEOUT_MS = 30_000;
 export const MAX_REDIRECTS = 3;
@@ -34,6 +37,8 @@ export interface ServiceApiOptions {
   readOnly: boolean;
   /** HTTP DELETE allowed (a declared reversible archive/trash). */
   allowDelete: boolean;
+  /** POST endpoints the read-only client may call. */
+  readOnlyPosts?: readonly ReadOnlyPost[];
   timeoutMs?: number;
 }
 
@@ -85,12 +90,21 @@ export class ServiceApi {
     return new ServiceApi({ ...this.o, readOnly: true });
   }
 
-  private check(method: string, u: URL): void {
+  private check(method: string, u: URL, body?: string): void {
     if (!hostAllowed(u, this.o.hosts)) throw new Error(`${this.o.service.name}: refusing a request to ${u.protocol}//${u.hostname} (allowed: https to ${this.o.hosts.join(", ")}).`);
     if (method === "DELETE" && !this.o.allowDelete) {
       throw new Error(`${this.o.service.name}: HTTP DELETE is not allowed (nothing in Crossdrive deletes permanently; only a declared, reversible archive or trash may use it).`);
     }
-    if (this.o.readOnly && method !== "GET" && method !== "HEAD") throw new Error(`${this.o.service.name}: this step may only read; a ${method} request was refused and nothing was changed.`);
+    if (!this.o.readOnly || method === "GET" || method === "HEAD") return;
+    const entry = method === "POST" ? matchReadOnlyPost(this.o.readOnlyPosts, u.pathname) : undefined;
+    if (!entry) throw new Error(`${this.o.service.name}: this step may only read; a ${method} request to ${u.pathname} was refused and nothing was changed.`);
+    if (entry.graphql) {
+      try {
+        assertGraphqlReadBody(body);
+      } catch (e) {
+        throw new Error(`${this.o.service.name}: this step may only read; the GraphQL request was refused (${e instanceof Error ? e.message : String(e)}) and nothing was changed.`);
+      }
+    }
   }
 
   url(pathOrUrl: string, query?: RequestOpts["query"]): URL {
@@ -104,7 +118,7 @@ export class ServiceApi {
     const method = (init.method ?? "GET").toUpperCase();
     let u = this.url(pathOrUrl);
     for (let hop = 0; ; hop++) {
-      this.check(method, u);
+      this.check(method, u, init.body);
       const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...this.o.defaultHeaders, ...(await this.o.headers()), ...init.headers };
       const res = await fetchWithRetry(u.toString(), { method, headers, body: init.body, redirect: "manual", signal: AbortSignal.timeout(this.o.timeoutMs ?? SERVICE_TIMEOUT_MS) }).catch((e: unknown) => {
         const why = e instanceof Error ? (e.name === "TimeoutError" ? "timed out" : e.message) : String(e);

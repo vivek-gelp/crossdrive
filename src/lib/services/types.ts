@@ -93,6 +93,27 @@ export interface OAuthAuth extends ConnectGuide {
 
 export type ServiceAuth = TokenAuth | OAuthAuth;
 
+/**
+ * An endpoint that READS over POST (Notion search and database query, HubSpot CRM search, a GraphQL endpoint for
+ * queries). The read-only client (read tools, plan(), verify) refuses every POST except to an allowed API host AND a
+ * path listed here. List ONLY endpoints that never change data: a listed path is callable by every read tool, on
+ * read-level accounts and in dry runs.
+ */
+export interface ReadOnlyPost {
+  /**
+   * Matched against the full URL pathname (including any base path, e.g. "/v1/search" when apiBase is
+   * "https://api.notion.com/v1"). A string must equal the pathname exactly (no prefix matching); a RegExp is tested
+   * against it, so anchor it (`/^\/v1\/databases\/[0-9a-f-]+\/query$/`) and give it no g or y flag.
+   */
+  path: string | RegExp;
+  /**
+   * A GraphQL endpoint: the body must be one JSON object whose `query` holds only query operations (named or the
+   * `{ ... }` shorthand) and fragments. Any mutation, subscription or unparseable document is refused. Needs a
+   * string path.
+   */
+  graphql?: boolean;
+}
+
 /** What `verify` reports: shown on /connect and in status. */
 export interface ServiceIdentity {
   /** Login, e-mail or bot name the credential acts as. */
@@ -120,7 +141,10 @@ export interface ServiceCtx {
   /** Non-secret settings and the identity recorded at connect time. */
   config: Record<string, string>;
   identity?: string;
-  /** Guarded client for the service's API hosts. In read tools and in plan() it refuses every method but GET and HEAD. */
+  /**
+   * Guarded client for the service's API hosts. In read tools and in plan() it refuses every method but GET and HEAD,
+   * and POSTs to the service's declared `readOnlyPosts`.
+   */
   api: ServiceApi;
 }
 
@@ -182,6 +206,8 @@ export interface ServiceDef<Id extends string = string> {
   apiBase: string | ((config: Record<string, string>) => string);
   /** Every host the guarded fetch may reach (https only). */
   apiHosts: readonly string[] | ((config: Record<string, string>) => string[]);
+  /** Endpoints that read over POST, permitted in the read-only client; see ReadOnlyPost. Omit when every read is a GET. */
+  readOnlyPosts?: readonly ReadOnlyPost[];
   /** Sent on every request (API version, Accept). The kit adds a generic User-Agent. */
   defaultHeaders?: Record<string, string>;
   /** A cheap whoami call proving the credential works. Read-only api. */

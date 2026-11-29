@@ -100,7 +100,8 @@ Example to imitate: `src/lib/services/github/` (`service.ts`, `api.ts`, `tools-r
 2. Tools: `readTool({ name: "<id>_x", title, description, input: { ...zod fields }, pagingHint?, run(ctx, args) })`
    and `writeTool({ ..., destructive?, idempotent?, deletes?, plan(ctx, args), run(ctx, args), audit(args, result) })`.
    Never declare `account`/`dryRun`. Use only `ctx.api` (`get`, `post`, `patch`, `put`, `request`, `raw`); in `run` of
-   a read tool and in `plan` it can only GET. `plan` does every check and returns what would happen (it runs for
+   a read tool and in `plan` it can only GET, plus POST to paths the ServiceDef lists in `readOnlyPosts` (only
+   endpoints that never change data; `graphql: true` admits query operations only; see `docs/services/README.md`). `plan` does every check and returns what would happen (it runs for
    dryRun and before every real run); put refusals there. `audit` returns `{ target, summary? }`: ids, titles,
    targets; never bodies, content or credentials. Return plain JSON; the kit wraps it as untrusted.
 3. Register: one line in `SERVICES` in `src/lib/services/index.ts`.
