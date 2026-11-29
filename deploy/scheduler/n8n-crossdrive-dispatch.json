@@ -1,0 +1,131 @@
+{
+  "name": "Crossdrive scheduled sending",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "5b0c8e64-4d1e-4f61-9a43-3c1a6f0d2a01",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-CROSSDRIVE-HOST/api/cron/dispatch",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 70000
+        }
+      },
+      "id": "5b0c8e64-4d1e-4f61-9a43-3c1a6f0d2a02",
+      "name": "Call Crossdrive dispatcher",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "retryOnFail": false,
+      "notes": "Pick (or create) a Header Auth credential: Name = Authorization, Value = Bearer <your CRON_SECRET>. The secret lives only in the n8n credential, never in this file."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5b0c8e64-4d1e-4f61-9a43-3c1a6f0d2a05",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5b0c8e64-4d1e-4f61-9a43-3c1a6f0d2a03",
+      "name": "Not 200?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {},
+      "id": "5b0c8e64-4d1e-4f61-9a43-3c1a6f0d2a04",
+      "name": "Alert (replace with your channel)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [720, -100],
+      "notes": "Stub: replace with an e-mail, Telegram or Slack node that tells you the dispatcher answered something other than 200 (401: wrong secret; 404: CRON_SECRET not set on Vercel; 503: store is not Supabase)."
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Call Crossdrive dispatcher",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Crossdrive dispatcher": {
+      "main": [
+        [
+          {
+            "node": "Not 200?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not 200?": {
+      "main": [
+        [
+          {
+            "node": "Alert (replace with your channel)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -38,11 +38,18 @@ export async function POST(req: Request) {
       case "approve": {
         // "Send again anyway" on an item whose last try may have been sent: an explicit second confirmation.
         const r = await approveItem(label, id, admin, { confirmUnknown: form.get("confirm") === "unknown" });
+        if (r.scheduledFor) return back("notice", `Approved for ${r.scheduledFor.slice(0, 16).replace("T", " ")} UTC; nothing was sent yet from ${label}. It goes out at that time; you can still cancel it here.`);
         return back("notice", `Sent from ${label}: ${r.summary} (audit ${r.auditId}).`);
       }
-      case "reject":
-        await rejectItem(label, id, admin);
-        return back("notice", `Rejected; nothing was sent from ${label}.`);
+      case "send-now": {
+        // A missed item (its time passed without a send): the owner sends it now.
+        const r = await approveItem(label, id, admin, { sendNow: true });
+        return back("notice", `Sent now from ${label}: ${r.summary} (audit ${r.auditId}).`);
+      }
+      case "reject": {
+        const r = await rejectItem(label, id, admin);
+        return back("notice", r.cancelled ? `Cancelled; nothing was sent from ${label}.` : `Rejected; nothing was sent from ${label}.`);
+      }
       case "reject-all": {
         const n = await rejectAll(label, admin);
         return back("notice", `Rejected ${n} item${n === 1 ? "" : "s"} for ${label}; nothing was sent.`);

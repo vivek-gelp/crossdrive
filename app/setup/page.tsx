@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { dropboxConfigured, env, microsoftConfigured, resolveBaseUrl, supabaseOrgsConfigured, VERSION } from "@/lib/config";
 import { googleRedirectUris, setupChecks, type SetupCheck } from "@/lib/setup";
 import { BLOB_HOBBY_LIMITS, MOVE_TO_SUPABASE, STORE_COSTS, storageInfo, SUPABASE_STORE_GUIDE } from "@/lib/storage-info";
+import { SCHEDULING_GUIDE, scheduleGraceMs, schedulerHealth, type SchedulerHealth } from "@/lib/services/schedule";
 import { getStore, loadAccounts } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -30,6 +31,43 @@ function CheckRow({ c }: { c: SetupCheck }) {
   );
 }
 
+function SchedulingSection({ h, base }: { h: SchedulerHealth | null; base: string }) {
+  const [word, tone, mark] =
+    h === null ? ["Cannot be checked", "neutral", "•"] : h.state === "off" ? ["Off", "neutral", "–"] : h.state === "stalled" ? ["Stalled", "err", "✕"] : ["On", "ok", "✓"];
+  const ago = h?.lastTickAt ? Math.max(0, Math.round((Date.now() - Date.parse(h.lastTickAt)) / 60_000)) : null;
+  return (
+    <section className="stack" id="scheduling" aria-labelledby="scheduling-h">
+      <h2 id="scheduling-h" className="section-head">
+        Scheduled sending
+      </h2>
+      <div className="card stack">
+        <p>
+          <span className={`status status-${tone}`}>
+            <span className="status-mark" aria-hidden="true">
+              {mark}
+            </span>
+            {word}
+          </span>
+        </p>
+        {h?.state === "off" && <p>{h.reason}</p>}
+        {h && h.state !== "off" && (
+          <p>
+            {ago === null ? "The timer has not called the dispatcher yet." : `Last tick ${ago < 1 ? "less than a minute" : `${ago} min`} ago.`} {h.scheduled} scheduled
+            {h.missed ? `, ${h.missed} missed` : ""}.{" "}
+            {h.state === "stalled" ? "Items are scheduled but nothing has called the dispatcher for 20 minutes or more: check the timer." : ""}
+          </p>
+        )}
+        <p className="muted">
+          Approve now, post at a set time. A timer outside Vercel calls <code>{base}/api/cron/dispatch</code> every 5 minutes with the header{" "}
+          <code>Authorization: Bearer $CRON_SECRET</code>; posts go out on the first tick at or after their time (up to about 5 minutes late). Items more than{" "}
+          {Math.round(scheduleGraceMs() / 360_000) / 10} hours late are not sent (missed). Needs <code>CRON_SECRET</code> and the Supabase store. Recipes for n8n, Supabase pg_cron and crontab:{" "}
+          <a href={SCHEDULING_GUIDE}>docs/scheduling.md</a>.
+        </p>
+      </div>
+    </section>
+  );
+}
+
 /** First-run doctor. Public: shows pass/fail and counts only, never env values, labels or e-mails. */
 export default async function SetupPage() {
   const h = await headers();
@@ -43,6 +81,12 @@ export default async function SetupPage() {
     accounts = null;
   }
   const checks = setupChecks({ env: process.env, requestOrigin, accounts });
+  let scheduler: SchedulerHealth | null = null;
+  try {
+    scheduler = env("ENC_KEY") ? await schedulerHealth() : null;
+  } catch {
+    scheduler = null;
+  }
   const resolved = resolveBaseUrl();
   const base = resolved.source === "default" ? requestOrigin : resolved.url;
   const providerRedirects = [
@@ -121,6 +165,8 @@ export default async function SetupPage() {
           ))}
         </ul>
       </section>
+
+      <SchedulingSection h={scheduler} base={base} />
 
       <section className="stack" id="storage" aria-labelledby="storage-h">
         <div className="section-head">

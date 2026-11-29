@@ -10,6 +10,7 @@
 import type { z } from "zod";
 import type { ServiceApi } from "./http";
 import type { ServiceRpc } from "./rpc";
+import type { MediaKit } from "./args";
 
 export type ServiceCategory = "Files & mail" | "Code" | "Work tools" | "Social & messaging" | "Money" | "Data";
 export const SERVICE_CATEGORIES: readonly ServiceCategory[] = ["Files & mail", "Work tools", "Social & messaging", "Code", "Money", "Data"];
@@ -104,9 +105,25 @@ export interface OAuthAuth extends ConnectGuide {
   headers?(creds: ServiceCreds): Record<string, string>;
   /**
    * After the code exchange: values to keep in the account's config (a tenant or realm id from the callback query or
-   * a connections call). Runs with an api that may only read.
+   * a connections call). Runs with an api that may only read. `target` is the owner's choice from `connectTarget`
+   * (absent when none was given), carried through the signed state.
    */
-  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string } }): Promise<Record<string, string>>;
+  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string }; target?: string }): Promise<Record<string, string>>;
+  /**
+   * One extra, non-secret choice the owner makes before the sign-in (which LinkedIn page a label posts as), shown as a
+   * field on /connect and passed to `onConnect` as `target`. A reconnect without one reuses the stored config.target.
+   */
+  connectTarget?: { label: string; placeholder: string; help: string; pattern: RegExp; patternHint: string };
+  /**
+   * Services whose apps may not get a refresh token (LinkedIn without programmatic refresh): store the access token
+   * itself, encrypted with the account, until it expires; the card then counts down to the reconnect.
+   */
+  allowNoRefreshToken?: boolean;
+  /**
+   * Record config.reconnectBy at connect time (the refresh token's lifetime, or the access token's when there is no
+   * refresh token), so status and /connect can say "reconnect in N days" and flag it under 10 days.
+   */
+  trackReconnect?: boolean;
 }
 
 /**
@@ -215,6 +232,11 @@ export interface ServiceCtx {
   api: ServiceApi;
   /** Transport services only (ServiceDef.transport): the guarded connection, read-only in read tools and plan(). */
   rpc?: ServiceRpc;
+  /**
+   * Write tools only: media given by URL or as a Google Drive file (args.ts mediaArg, media.ts). In plan() it can only
+   * describe(); publicUrl() and open() work in run() only, so nothing is copied or made public before the real send.
+   */
+  media?: MediaKit;
 }
 
 type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
@@ -251,6 +273,12 @@ export interface WriteToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unkno
    * recommended level. Every write tool, publishing or not, is queued on an approve-level account.
    */
   publishes?: boolean;
+  /**
+   * The tool already schedules with the service's own argument (Facebook `schedule`, YouTube `publishAt`, Slack's
+   * scheduled messages, Postiz). The kit then does not add its `sendAt` argument (scheduled sending, schedule.ts) to
+   * this publishing tool; say in the description which argument schedules.
+   */
+  nativeSchedule?: boolean;
   /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun, at queueing, at approval and before every run. */
   plan(ctx: ServiceCtx, args: Args<S>): Promise<Plan>;
   run(ctx: ServiceCtx, args: Args<S>): Promise<R>;

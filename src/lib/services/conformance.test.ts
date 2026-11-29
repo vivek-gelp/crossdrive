@@ -19,8 +19,9 @@ import { connectTokenService } from "./connect";
 import { apiForAccount } from "./context";
 import { isDeclaredReadOnlyPost, SERVICES } from "./index";
 import { clearOAuthTokens } from "./oauth";
-import { approveItem, listOutbox, OUTBOX_TTL_MS, rejectItem } from "./outbox";
-import { registerServiceTools } from "./registrar";
+import { approveItem, dispatchDue, listOutbox, OUTBOX_TTL_MS, rejectItem } from "./outbox";
+import { registerServiceTools, schedulable } from "./registrar";
+import { scheduleGraceMs } from "./schedule";
 import { rpcFor, setRpcOpener } from "./rpc";
 import type { ConformanceFake, ServiceConformance } from "./testing/conformance";
 import type { AnyToolDef, ServiceDef } from "./types";
@@ -88,7 +89,7 @@ describe("service registry", () => {
   });
 });
 
-const ENV = { VAULT_ENC_KEY: Buffer.alloc(32, 3).toString("base64"), VAULT_JWT_SECRET: Buffer.alloc(32, 7).toString("base64"), VAULT_BASE_URL: "https://crossdrive.example.com" };
+const ENV = { VAULT_ENC_KEY: Buffer.alloc(32, 3).toString("base64"), VAULT_JWT_SECRET: Buffer.alloc(32, 7).toString("base64"), VAULT_BASE_URL: "https://crossdrive.example.com", CRON_SECRET: "conformance-cron-secret" };
 
 describe.each(ids)("service %s", (id) => {
   let c: ServiceConformance;
@@ -362,6 +363,135 @@ describe.each(ids)("service %s", (id) => {
       expect(await listOutbox("svc-approve")).toEqual([]);
       expect((await readAudit(10)).map((e) => e.tool)).toEqual(["outbox_expired"]);
     }
+  });
+
+  // ---- scheduled sending (schedule.ts): every publishing tool without nativeSchedule ----
+  const schedTools = () => writeTools().filter((t) => schedulable(t));
+  const inMinutes = (m: number) => new Date(Math.floor((Date.now() + m * 60_000) / 1000) * 1000).toISOString();
+  const after = (iso: string, ms: number) => new Date(Date.parse(iso) + ms);
+
+  async function schedule(t: AnyToolDef, account: "svc-approve" | "svc-write", sendAt: string): Promise<string> {
+    const r = await call(tools, t.name, { ...c.samples[t.name], account, sendAt });
+    expect(r.isError, `${t.name}: ${r.text}`).toBe(false);
+    expect(r.json?.queued, t.name).toBe(true);
+    expect(r.json?.scheduledFor).toBe(sendAt);
+    noSecret(r.text);
+    return r.json!.approvalId as string;
+  }
+
+  it("scheduled sending: sendAt is offered on exactly the publishing tools without nativeSchedule", () => {
+    for (const t of def.tools) {
+      const shape = (tools[t.name]!.def.inputSchema as unknown as { shape: Record<string, unknown> }).shape;
+      expect("sendAt" in shape, t.name).toBe(t.level === "write" && t.publishes === true && t.nativeSchedule !== true);
+    }
+  });
+
+  it("scheduled sending (approve level): queued with zero writes, approving sends nothing, a tick before its time sends nothing, a tick after sends exactly once", async () => {
+    for (const t of schedTools()) {
+      const expected = await directWrites(t);
+      const at = inMinutes(30);
+      const id = await schedule(t, "svc-approve", at);
+      expect(fake.writes(), t.name).toBe(0);
+      expect((await listOutbox("svc-approve"))[0]).toMatchObject({ state: "pending", sendAt: at });
+      const ok = await approveItem("svc-approve", id, OWNER);
+      expect(ok.scheduledFor).toBe(at);
+      expect(fake.writes(), `${t.name}: approving sent it`).toBe(0);
+      expect((await listOutbox("svc-approve"))[0]).toMatchObject({ state: "scheduled" });
+      await dispatchDue({ now: after(at, -60_000) });
+      expect(fake.writes(), `${t.name}: an early tick sent it`).toBe(0);
+      const r = await dispatchDue({ now: after(at, 60_000) });
+      expect(r.sent.map((x) => x.id), `${t.name}: ${JSON.stringify(r.failed)}`).toEqual([id]);
+      expect(fake.writes(), t.name).toBe(expected);
+      const audit = (await readAudit(20)).filter((e) => e.tool === t.name);
+      expect(audit, t.name).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ account: "svc-approve", actor: OWNER, requestedBy: "agent@example.com", approvalId: id, scheduledFor: at });
+      noSecret(JSON.stringify(audit[0]));
+      expect(await listOutbox("svc-approve")).toEqual([]);
+      await dispatchDue({ now: after(at, 120_000) });
+      expect(fake.writes(), `${t.name} sent twice`).toBe(expected);
+    }
+  });
+
+  it("scheduled sending (write level): stored as scheduled with zero writes, sent once by the first tick after its time", async () => {
+    for (const t of schedTools()) {
+      const expected = await directWrites(t);
+      const at = inMinutes(10);
+      const id = await schedule(t, "svc-write", at);
+      expect(fake.writes(), t.name).toBe(0);
+      expect((await listOutbox("svc-write"))[0]).toMatchObject({ id, state: "scheduled" });
+      const r = await dispatchDue({ now: after(at, 1000) });
+      expect(r.sent, `${t.name}: ${JSON.stringify(r.failed)}`).toHaveLength(1);
+      expect(fake.writes(), t.name).toBe(expected);
+      const audit = (await readAudit(20)).filter((e) => e.tool === t.name);
+      expect(audit, t.name).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ actor: "agent@example.com", approvalId: id, scheduledFor: at });
+    }
+  });
+
+  it("scheduled sending: two overlapping ticks send once", async () => {
+    for (const t of schedTools()) {
+      const expected = await directWrites(t);
+      const at = inMinutes(5);
+      await schedule(t, "svc-write", at);
+      const [a, b] = await Promise.all([dispatchDue({ now: after(at, 1000) }), dispatchDue({ now: after(at, 1000) })]);
+      expect(a.sent.length + b.sent.length, t.name).toBe(1);
+      expect(fake.writes(), t.name).toBe(expected);
+      expect((await readAudit(20)).filter((e) => e.tool === t.name)).toHaveLength(1);
+    }
+  });
+
+  it("scheduled sending: cancelling sends nothing, and a dry run with sendAt stores nothing", async () => {
+    for (const t of schedTools()) {
+      await seed();
+      const at = inMinutes(15);
+      const dry = await call(tools, t.name, { ...c.samples[t.name], account: "svc-write", sendAt: at, dryRun: true });
+      expect(dry.json?.dryRun, `${t.name}: ${dry.text}`).toBe(true);
+      expect(await listOutbox("svc-write")).toEqual([]);
+      const id = await schedule(t, "svc-write", at);
+      const r = await rejectItem("svc-write", id, OWNER);
+      expect(r.cancelled).toBe(true);
+      await dispatchDue({ now: after(at, 60_000) });
+      expect(fake.writes(), t.name).toBe(0);
+      expect(undeclaredWrites()).toEqual([]);
+      expect((await readAudit(20)).map((e) => e.tool)).toContain("outbox_cancel");
+    }
+  });
+
+  it("scheduled sending: a tick later than the grace period marks it missed and sends nothing; so does a time that passes before approval", async () => {
+    for (const t of schedTools()) {
+      await seed();
+      const at = inMinutes(5);
+      const id = await schedule(t, "svc-write", at);
+      const r = await dispatchDue({ now: after(at, scheduleGraceMs() + 60_000) });
+      expect(r.sent).toEqual([]);
+      expect(r.missed.map((m) => m.id)).toEqual([id]);
+      expect((await listOutbox("svc-write"))[0]).toMatchObject({ id, state: "missed" });
+      const pendingId = await schedule(t, "svc-approve", at);
+      await dispatchDue({ now: after(at, 1000) });
+      expect((await listOutbox("svc-approve"))[0]).toMatchObject({ id: pendingId, state: "missed" });
+      await expect(approveItem("svc-approve", pendingId, OWNER)).rejects.toThrow(/missed its time/);
+      expect(fake.writes(), t.name).toBe(0);
+    }
+  });
+
+  it("scheduled sending: refused before any request without CRON_SECRET, and for a time without an offset", async () => {
+    const tool = schedTools()[0];
+    if (!tool) return;
+    for (const sendAt of ["2030-01-01T09:00:00", "2030-01-01 09:00"]) {
+      const r = await call(tools, tool.name, { ...c.samples[tool.name], account: "svc-write", sendAt });
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/offset/);
+    }
+    delete process.env.CRON_SECRET;
+    for (const t of schedTools()) {
+      for (const account of ["svc-write", "svc-approve"]) {
+        const r = await call(tools, t.name, { ...c.samples[t.name], account, sendAt: inMinutes(30) });
+        expect(r.isError, t.name).toBe(true);
+        expect(r.text).toMatch(/CRON_SECRET/);
+      }
+    }
+    expect(requests).toBe(0);
+    expect(await listOutbox()).toEqual([]);
   });
 
   it("only ever reaches the service's API hosts", async () => {

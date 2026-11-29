@@ -23,6 +23,7 @@ tested against live accounts**; the tests run against fakes of each API.
 | Instagram | Social & messaging | System user token reaching an Instagram professional account, one label per account | Publish photos, carousels and reels by URL, reply to and hide comments (Ask me first recommended) | [instagram.md](instagram.md) |
 | YouTube | Social & messaging | Sign-in with your Google OAuth client (`CROSSDRIVE_YOUTUBE_CLIENT_ID` / `_SECRET`, the same values as `GOOGLE_CLIENT_ID` / `_SECRET`, plus one redirect URI) | Video details, privacy and schedule, playlists, comments and replies, hold comments; no uploads (Ask me first recommended) | [youtube.md](youtube.md) |
 | Postiz | Social & messaging | Your self-hosted Postiz address and an API key, one label per Postiz organisation ([deploy kit](../../deploy/postiz/README.md)) | Cross-posts scheduled at least 5 minutes ahead (never "now"), drafts, schedule or unschedule a draft, media import by URL; Postiz publishes on time (Ask me first recommended) | [postiz.md](postiz.md) |
+| LinkedIn | Social & messaging | Sign-in with your own LinkedIn app that has only the Community Management API product (`CROSSDRIVE_LINKEDIN_CLIENT_ID` / `_SECRET`, one redirect URI); one label per page or for your own profile | Posts with a link card, images or a PDF from Google Drive (uploaded straight to LinkedIn), text changes, reshares; at a set time with sendAt (Ask me first recommended) | [linkedin.md](linkedin.md) |
 
 ## What every service guarantees
 
@@ -104,7 +105,7 @@ say that Ask me first is recommended, and services that only publish (Telegram) 
 4. To allow writes, press **Ask me first** (queued for your approval) or **Can act directly** on the account's card.
    To rotate a token, use **Replace token…**.
 
-Services that need a registered app (Xero, QuickBooks, YouTube) show **Needs setup** and the variable names until the
+Services that need a registered app (Xero, QuickBooks, YouTube, LinkedIn) show **Needs setup** and the variable names until the
 app's client id and secret are set; then **Connect…** opens the service's own sign-in screen. Telegram personal
 accounts show **Needs setup** until `CROSSDRIVE_TELEGRAM_USER=1`, then **Connect…** opens a sign-in in several steps.
 
@@ -189,3 +190,13 @@ readOnlyPosts: [{ path: "/graphql", graphql: true }],
 - The fake's `writes()` must not count POSTs to these paths (use `isDeclaredReadOnlyPost` from
   `src/lib/services/index.ts`). The conformance test checks that read tools and dry runs send no other non-GET
   request, and that an undeclared POST or a GraphQL mutation through the read-only client is refused.
+
+## Scheduled sending and media from Drive (kit features)
+
+- Every publishing write tool without its own scheduling takes **`sendAt`** (ISO 8601 with an offset, 2 minutes to 60
+  days ahead). A ToolDef that schedules with the platform's own argument sets `nativeSchedule: true` and gets no
+  `sendAt`. See [../scheduling.md](../scheduling.md).
+- Media arguments declared with **`mediaArg(what, kinds)`** (args.ts) take an https URL or a Drive reference
+  `{ account, fileId }`. In `plan()` call `ctx.media.describe(ref, kinds)`; in `run()` `ctx.media.publicUrl(ref, kinds)`
+  (staged at a random public link for 24 hours, Supabase store only) or, for a service that takes the bytes itself,
+  `ctx.media.open(ref, kinds)` and stream them to the service's own upload host (declared in `apiHosts`).

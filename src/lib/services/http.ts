@@ -12,6 +12,8 @@ import { assertGraphqlReadBody, matchReadOnlyPost } from "./readonly-post";
 import type { ReadOnlyPost } from "./types";
 
 export const SERVICE_TIMEOUT_MS = 30_000;
+/** A media upload streamed from Drive gets longer. */
+export const UPLOAD_TIMEOUT_MS = 120_000;
 export const MAX_REDIRECTS = 3;
 const USER_AGENT = "crossdrive-mcp (self-hosted MCP server)";
 
@@ -158,14 +160,21 @@ export class ServiceApi {
     return u;
   }
 
-  /** Guarded raw request; returns the Response whatever its status. */
-  async fetch(pathOrUrl: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Response> {
+  /**
+   * Guarded raw request; returns the Response whatever its status. A body that is a stream or bytes (media uploads)
+   * is sent once, never retried (it cannot be replayed).
+   */
+  async fetch(pathOrUrl: string, init: { method?: string; headers?: Record<string, string>; body?: string | ReadableStream<Uint8Array> | Uint8Array } = {}): Promise<Response> {
     const method = (init.method ?? "GET").toUpperCase();
+    const textBody = typeof init.body === "string" ? init.body : undefined;
+    const streamed = init.body !== undefined && textBody === undefined;
     let u = this.url(pathOrUrl);
     for (let hop = 0; ; hop++) {
-      this.check(method, u, init.body);
-      if (!this.o.readOnly && method !== "GET" && method !== "HEAD") this.o.onWriteAttempt?.();
+      if (streamed && hop > 0) throw new ServiceHttpError(`${this.o.service.name} ${method} ${this.shown(u)}: refused to follow a redirect with an upload body`, 0);
+      this.check(method, u, textBody);
+      // Credentials first: an expired sign-in fails here, before anything could have reached the service.
       const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...this.o.defaultHeaders, ...(await this.o.headers()), ...init.headers };
+      if (!this.o.readOnly && method !== "GET" && method !== "HEAD") this.o.onWriteAttempt?.();
       const inBody = this.o.retryAfterInBody;
       const policy: RetryPolicy = {
         statuses: RETRY_STATUSES,
@@ -173,7 +182,8 @@ export class ServiceApi {
         giveUp: this.o.longRateLimit,
         ...(inBody ? { bodyWaitMs: async (r: Response) => bodyWait(r, inBody) } : {}),
       };
-      const res = await fetchWithRetry(u.toString(), { method, headers, body: init.body, redirect: "manual", signal: AbortSignal.timeout(this.o.timeoutMs ?? SERVICE_TIMEOUT_MS) }, undefined, policy).catch((e: unknown) => {
+      const reqInit = { method, headers, body: init.body as BodyInit | undefined, redirect: "manual", signal: AbortSignal.timeout(streamed ? UPLOAD_TIMEOUT_MS : (this.o.timeoutMs ?? SERVICE_TIMEOUT_MS)), ...(streamed ? { duplex: "half" } : {}) } as RequestInit;
+      const res = await fetchWithRetry(u.toString(), reqInit, streamed ? 0 : undefined, policy).catch((e: unknown) => {
         const why = e instanceof Error ? (e.name === "TimeoutError" ? "timed out" : e.message) : String(e);
         throw new ServiceHttpError(redact(`${this.o.service.name} ${method} ${this.shown(u)} failed: ${why}`, this.o.secrets), 0);
       });

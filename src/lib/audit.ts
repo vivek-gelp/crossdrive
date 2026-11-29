@@ -72,6 +72,10 @@ export interface AuditEntry {
    */
   approvalId?: string;
   requestedBy?: string;
+  /** Scheduled sending (services/schedule.ts): the time the item was planned for (UTC), on the executed write. */
+  scheduledFor?: string;
+  /** Media from Google Drive used by a kit write (services/media.ts): file ids and sizes only; `staged` when it was made public for the service to fetch. */
+  media?: { account: string; fileId: string; size: number; staged?: boolean }[];
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;

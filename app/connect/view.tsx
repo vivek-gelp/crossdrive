@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   accessWord,
   accountHealth,
+  reconnectDays,
   dashboardSummary,
   groupAccounts,
   groupAccountsByCompany,
@@ -264,6 +265,11 @@ function AccountCard({ a, csrf, details, by = "service" }: { a: AccountStatus; c
           <b>What happened:</b> {health.detail}
         </p>
       )}
+      {a.reconnectBy && health.tone === "ok" && (
+        <p className="acct-meta">
+          Reconnect by {a.reconnectBy.slice(0, 10)} (in {reconnectDays(a)} days): this sign-in cannot renew itself.
+        </p>
+      )}
       <p className="acct-meta">
         Connected {a.connectedAt.slice(0, 10)} ({a.ageDays === 0 ? "today" : a.ageDays === 1 ? "1 day ago" : `${a.ageDays} days ago`})
       </p>
@@ -464,6 +470,15 @@ function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; pri
           </span>
           <input id={`${fid}-email`} name="email" type="email" maxLength={254} placeholder="alex@example.com" defaultValue={s.id === "google" ? prefill.email : undefined} />
           <small>Pre-selects this account on the sign-in screen.</small>
+        </label>
+      )}
+      {s.extra === "target" && s.target && (
+        <label className="field" htmlFor={`${fid}-target`}>
+          <span>
+            {s.target.label} <span className="optional">(optional)</span>
+          </span>
+          <input id={`${fid}-target`} name="target" pattern={s.target.pattern} maxLength={120} placeholder={s.target.placeholder} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <small>{s.target.help}</small>
         </label>
       )}
       {s.extra === "org" && (

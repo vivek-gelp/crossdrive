@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { byCompany } from "@/lib/groups";
 import type { PendingView } from "@/lib/services/outbox";
+import type { SchedulerHealth } from "@/lib/services/schedule";
 import { GroupByToggle } from "../connect/view";
 
 /*
@@ -29,6 +30,8 @@ export interface OutboxProps {
   by?: "service" | "company";
   /** Company per label (Account.group), for by=company. */
   groupOf?: Record<string, string>;
+  /** Scheduled sending: the timer's state (a banner when it has stalled). */
+  scheduler?: SchedulerHealth;
 }
 
 function AccountItems({ label, items, csrf, now, sub }: { label: string; items: OutboxRow[]; csrf: string; now: Date; sub: boolean }) {
@@ -111,6 +114,27 @@ function Hidden({ csrf, action, label, id }: { csrf: string; action: string; lab
   );
 }
 
+/** The planned time in UTC, the offset it was given with, and what happens next. */
+function SendTime({ it, state, now }: { it: PendingView["item"]; state: PendingView["state"]; now: Date }) {
+  const at = it.sendAt!;
+  const offset = it.sendAtGiven && !it.sendAtGiven.endsWith("Z") ? it.sendAtGiven.slice(-6) : null;
+  const left = Date.parse(at) - now.getTime();
+  const rel = left > 0 ? (left < 3_600_000 ? `in ${Math.max(1, Math.round(left / 60_000))} min` : until(at, now)) : `${ago(at, now)}`;
+  return (
+    <p className={`ob-when ob-when-${state}`}>
+      <b>{state === "missed" ? "Was planned for" : state === "scheduled" ? "Goes out at" : "To go out at"}</b> <time dateTime={at}>{when(at)}</time> ({rel})
+      {offset && (
+        <>
+          {" "}
+          · given as <code>{it.sendAtGiven}</code> (offset {offset})
+        </>
+      )}
+      {state === "pending" && <> · approving does not send it now; it is sent at this time</>}
+      {state === "missed" && it.missedWhy && <> · {it.missedWhy}</>}
+    </p>
+  );
+}
+
 function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
   const { view } = row;
   const it = view.item;
@@ -120,7 +144,21 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
     <article className="card ob-item" id={`item-${it.id}`} aria-labelledby={`ob-h-${it.id}`}>
       <header className="ob-head">
         <h3 id={`ob-h-${it.id}`}>{row.toolTitle}</h3>
-        {view.state === "unknown" ? (
+        {view.state === "scheduled" ? (
+          <span className="status status-ok">
+            <span className="status-mark" aria-hidden="true">
+              ◷
+            </span>
+            Scheduled
+          </span>
+        ) : view.state === "missed" ? (
+          <span className="status status-err">
+            <span className="status-mark" aria-hidden="true">
+              ✕
+            </span>
+            Missed its time, not sent
+          </span>
+        ) : view.state === "unknown" ? (
           <span className="status status-err">
             <span className="status-mark" aria-hidden="true">
               ?
@@ -144,6 +182,7 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
         )}
       </header>
       <p className="ob-summary">{it.summary}</p>
+      {it.sendAt && <SendTime it={it} state={view.state} now={now} />}
       {warning && <p className="notice notice-warn">{warning}</p>}
       {view.state === "unknown" && (
         <div className="notice notice-err ob-unknown" role="alert">
@@ -169,11 +208,26 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
       </dl>
       <p className="ob-meta">
         Requested by <b>{it.requestedBy}</b>
-        {it.client && it.client !== it.requestedBy ? <> (client {it.client})</> : null} · {ago(it.createdAt, now)} ({when(it.createdAt)}) · expires {until(it.expiresAt, now)} ·{" "}
-        <code>{it.tool}</code>
+        {it.client && it.client !== it.requestedBy ? <> (client {it.client})</> : null} · {ago(it.createdAt, now)} ({when(it.createdAt)})
+        {view.state === "scheduled" ? (
+          <>
+            {" "}
+            · approved by <b>{it.approvedBy ?? it.requestedBy}</b>
+          </>
+        ) : (
+          <> · expires {until(it.expiresAt, now)}</>
+        )}{" "}
+        · <code>{it.tool}</code>
       </p>
       <div className="ob-actions">
-        {view.state === "unknown" ? (
+        {view.state === "scheduled" ? null : view.state === "missed" ? (
+          <form method="post" action="/outbox/action">
+            <Hidden csrf={csrf} action="send-now" label={it.label} id={it.id} />
+            <button type="submit" className="btn btn-primary">
+              Send now
+            </button>
+          </form>
+        ) : view.state === "unknown" ? (
           <details className="danger">
             <summary className="btn">Send again anyway…</summary>
             <form method="post" action="/outbox/action" className="stack danger-body">
@@ -189,14 +243,14 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
           <form method="post" action="/outbox/action">
             <Hidden csrf={csrf} action="approve" label={it.label} id={it.id} />
             <button type="submit" className="btn btn-primary">
-              {view.state === "failed" ? "Try again: approve and send" : "Approve and send"}
+              {view.state === "failed" ? (it.sendAt ? "Try again: send now" : "Try again: approve and send") : it.sendAt ? `Approve for ${when(it.sendAt)}` : "Approve and send"}
             </button>
           </form>
         )}
         <form method="post" action="/outbox/action">
           <Hidden csrf={csrf} action="reject" label={it.label} id={it.id} />
           <button type="submit" className="btn">
-            Reject
+            {it.sendAt ? "Cancel" : "Reject"}
           </button>
         </form>
       </div>
@@ -218,8 +272,11 @@ export function OutboxSignedOut() {
   );
 }
 
-export function OutboxView({ csrf, rows, notice, error, loadError, now = new Date(), by = "service", groupOf = {} }: OutboxProps) {
+export function OutboxView({ csrf, rows: all, notice, error, loadError, now = new Date(), by = "service", groupOf = {}, scheduler }: OutboxProps) {
+  const scheduled = all.filter((r) => r.view.state === "scheduled").sort((a, b) => (a.view.sendAt ?? "").localeCompare(b.view.sendAt ?? ""));
+  const rows = all.filter((r) => r.view.state !== "scheduled");
   const unknown = rows.filter((r) => r.view.state === "unknown").length;
+  const missed = rows.filter((r) => r.view.state === "missed").length;
   const groups = new Map<string, OutboxRow[]>();
   for (const r of rows) groups.set(r.view.label, [...(groups.get(r.view.label) ?? []), r]);
   const labels = [...groups.keys()].sort((a, b) => a.localeCompare(b));
@@ -228,9 +285,25 @@ export function OutboxView({ csrf, rows, notice, error, loadError, now = new Dat
       <header className="page-head">
         <h1 id="page-h">Outbox</h1>
         <p className="lede">
-          What your AI client prepared on accounts set to <b>Ask me first</b>. Nothing here has been sent{unknown > 0 ? ", except possibly the items marked May have been sent" : ""}. Approve sends it as shown; reject drops it.
+          What your AI client prepared on accounts set to <b>Ask me first</b>, and posts scheduled for a set time. Nothing here has been sent{unknown > 0 ? ", except possibly the items marked May have been sent" : ""}. Approve sends it as shown (or, for an item with a time, approves it for that time); reject drops it.
         </p>
       </header>
+      {scheduler?.state === "stalled" && (
+        <div className="notice notice-err attention" role="alert">
+          <p>
+            <b>The scheduling timer has stopped.</b> {scheduler.scheduled === 1 ? "1 item is" : `${scheduler.scheduled} items are`} scheduled, but the dispatcher has not run
+            {scheduler.lastTickAt ? ` since ${when(scheduler.lastTickAt)} (${ago(scheduler.lastTickAt, now)})` : " yet"}. Nothing goes out until it runs again.
+          </p>
+          <p>
+            Check the timer that calls <code>/api/cron/dispatch</code> (n8n, Supabase pg_cron or crontab; see <a href="/setup#scheduling">Setup</a>). Items more than a few hours late are not sent; they show here as missed.
+          </p>
+        </div>
+      )}
+      {missed > 0 && (
+        <p className="notice notice-warn" role="status">
+          <b>{missed === 1 ? "1 item" : `${missed} items`} missed {missed === 1 ? "its" : "their"} time</b> and {missed === 1 ? "was" : "were"} not sent. Send now or cancel below.
+        </p>
+      )}
       {unknown > 0 && (
         <p className="notice notice-err" role="alert">
           <b>
@@ -257,9 +330,9 @@ export function OutboxView({ csrf, rows, notice, error, loadError, now = new Dat
       )}
       {!loadError && rows.length === 0 && (
         <section className="card stack">
-          <h2>Nothing is waiting</h2>
+          <h2>Nothing is waiting for you</h2>
           <p className="muted">
-            When an account is set to Ask me first on <Link href="/connect">Connections</Link>, the messages and changes your AI client prepares appear here until you approve or reject them. Items expire after 7 days.
+            When an account is set to Ask me first on <Link href="/connect">Connections</Link>, the messages and changes your AI client prepares appear here until you approve or reject them. Items expire after 7 days; scheduled items wait for their time.
           </p>
         </section>
       )}
@@ -274,6 +347,21 @@ export function OutboxView({ csrf, rows, notice, error, loadError, now = new Dat
             </section>
           ))
         : labels.map((label) => <AccountItems key={label} label={label} items={groups.get(label)!} csrf={csrf} now={now} sub={false} />)}
+      {scheduled.length > 0 && (
+        <section className="stack ob-group" aria-labelledby="ob-scheduled">
+          <div className="ob-group-head">
+            <h2 id="ob-scheduled">
+              Scheduled <span className="group-count">{scheduled.length}</span>
+            </h2>
+          </div>
+          <p className="muted">Approved and waiting for their time, earliest first. Each goes out on the first timer tick at or after its time. Cancel stops it; nothing is sent.</p>
+          <div className="ob-list">
+            {scheduled.map((r) => (
+              <Item key={r.view.id} row={r} csrf={csrf} now={now} />
+            ))}
+          </div>
+        </section>
+      )}
       <p className="page-links">
         <Link href="/connect">Connections</Link> · <a href="/health">Health</a>
       </p>

@@ -7,7 +7,7 @@ export const HOME_SERVICES: { name: string; state?: string }[] = [
   { name: "Dropbox", state: "beta" },
   { name: "Supabase", state: "beta" },
   ...["GitHub", "Slack", "Notion", "Linear", "Jira & Confluence", "HubSpot", "Stripe", "Xero", "QuickBooks"].map((name) => ({ name, state: "beta" })),
-  ...["Telegram", "WhatsApp Business", "Facebook Pages", "Instagram", "YouTube", "Postiz"].map((name) => ({ name, state: "beta" })),
+  ...["Telegram", "WhatsApp Business", "Facebook Pages", "Instagram", "YouTube", "LinkedIn", "Postiz"].map((name) => ({ name, state: "beta" })),
 ];
 
 /** The rotating word of the headline, in this order (kept next to the chips so both list the same services). */

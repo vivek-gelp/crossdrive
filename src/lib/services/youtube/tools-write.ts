@@ -166,6 +166,7 @@ export const youtubeVideoPrivacySet = writeTool({
     "Make one of the channel's videos private, unlisted or public, or schedule it: privacy=private with publishAt makes YouTube publish it at that time (only for a private video that was never published). Making a video public is the publishing act. Setting a scheduled video's privacy without publishAt cancels the schedule. The made-for-kids flag is never changed. Quota: 52 units (50 for the update, 2 for reading the video).",
   input: { videoId: videoIdArg, privacy: z.enum(["private", "unlisted", "public"]), publishAt: futureIso.optional() },
   publishes: true,
+  nativeSchedule: true,
   idempotent: true,
   async plan(ctx, a) {
     if (a.publishAt) {

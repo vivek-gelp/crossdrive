@@ -110,6 +110,19 @@ export default function Privacy() {
           without a decision. Approved, rejected and expired items are removed; only the audit entry stays.
         </li>
         <li>
+          <strong>Scheduled items:</strong> a post or message given a time (sendAt) is kept the same way, encrypted, until
+          it is sent at that time or cancelled; scheduled items do not expire. One that missed its time waits 7 days for
+          the operator, then is removed. A small row records when the timer last ran (a time only).
+        </li>
+        <li>
+          <strong>Staged media:</strong> when a post sent to a platform that fetches media by link (Instagram, WhatsApp,
+          Telegram, Facebook) uses a file from a connected Google Drive, a copy of that one file is made public, at a
+          random unguessable link in the operator&apos;s Supabase Storage, only at the moment it is sent, so the platform
+          can download it. Anyone holding that link can open the file until the copy is removed, 24 hours later (or at
+          once if the send fails). Nothing is copied while a post is only previewed, queued or approved for later.
+          LinkedIn posts upload Drive files straight to LinkedIn instead. The audit log records the file id and size.
+        </li>
+        <li>
           <strong>WhatsApp inbox (only when the operator sets up its webhook):</strong> incoming message text, captions
           and replies and delivery statuses, encrypted, at most 500 of each per label and for 7 days; older rows are
           removed. Media is recorded as type and id only.

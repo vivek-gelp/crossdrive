@@ -6,7 +6,7 @@
  * Audit entries carry the chat and the message id, never the text, caption or URL.
  */
 import { z } from "zod";
-import { mediaUrlArg } from "../args";
+import { mediaArg } from "../args";
 import { writeTool } from "../types";
 import { chatArg, chatLabel, checkChat, formatArg, MAX_CAPTION, MAX_TEXT, messageIdArg, sentResult, textFields, tg, type TgChat, type TgMessage } from "./api";
 
@@ -46,22 +46,24 @@ export const telegramMessageSend = writeTool({
   audit: (_a, r) => ({ target: target(r.where, r), summary: "sent a message" }),
 });
 
-const PHOTO_URL = mediaUrlArg("Photo URL (JPEG or PNG, at most 5 MB when sent by URL)");
-const DOC_URL = mediaUrlArg("Document URL (Telegram currently accepts only PDF and ZIP files by URL, at most 20 MB)");
+const PHOTO_URL = mediaArg("Photo (JPEG or PNG, at most 5 MB when sent by URL)", ["image"]);
+const DOC_URL = mediaArg("Document (Telegram currently accepts only PDF and ZIP files by URL, at most 20 MB; from Drive: PDF)", ["pdf"]);
 
 export const telegramPhotoSend = writeTool({
   name: "telegram_photo_send",
   title: "Send a photo by URL",
   description:
-    "Send a photo with an optional caption. Pass an https URL the user gave you: Telegram downloads the image itself (at most 5 MB); Crossdrive never fetches it. Same chat rules as telegram_message_send.",
+    "Send a photo with an optional caption. Pass an https URL the user gave you (Telegram downloads the image itself, at most 5 MB; Crossdrive never fetches it) or a JPEG/PNG on a connected Google Drive ({account, fileId}; made public at a random link for 24 hours when sent). Same chat rules as telegram_message_send.",
   input: { chat: chatArg, photoUrl: PHOTO_URL, caption, format: formatArg, silent },
   publishes: true,
-  async plan({ api }, a) {
+  async plan({ api, media }, a) {
     const { where } = await checkChat(api, a.chat, "post");
-    return `Send the photo at ${new URL(a.photoUrl).hostname} to ${where}${a.caption ? ` with a caption (${a.caption.length} characters)` : ""}.`;
+    const photo = typeof a.photoUrl === "string" ? `the photo at ${new URL(a.photoUrl).hostname}` : `the ${(await media!.describe(a.photoUrl, ["image"])).text}`;
+    return `Send ${photo} to ${where}${a.caption ? ` with a caption (${a.caption.length} characters)` : ""}.`;
   },
-  async run({ api }, a) {
-    const m = await tg<TgMessage>(api, "sendPhoto", { chat_id: a.chat, photo: a.photoUrl, ...(a.caption ? textFields(a.caption, a.format, "caption") : {}), disable_notification: a.silent }, { post: true });
+  async run({ api, media }, a) {
+    const photo = await media!.publicUrl(a.photoUrl, ["image"]);
+    const m = await tg<TgMessage>(api, "sendPhoto", { chat_id: a.chat, photo, ...(a.caption ? textFields(a.caption, a.format, "caption") : {}), disable_notification: a.silent }, { post: true });
     return sentResult(m);
   },
   audit: (_a, r) => ({ target: target(r.where, r), summary: "sent a photo" }),
@@ -71,11 +73,15 @@ export const telegramDocumentSend = writeTool({
   name: "telegram_document_send",
   title: "Send a document by URL",
   description:
-    "Send a file with an optional caption. Pass an https URL the user gave you: Telegram downloads it itself (by URL Telegram currently accepts only PDF and ZIP files, at most 20 MB); Crossdrive never fetches it. Same chat rules as telegram_message_send.",
+    "Send a file with an optional caption. Pass an https URL the user gave you: Telegram downloads it itself (by URL Telegram currently accepts only PDF and ZIP files, at most 20 MB); Crossdrive never fetches it; or a PDF on a connected Google Drive ({account, fileId}; made public at a random link for 24 hours when sent). Same chat rules as telegram_message_send.",
   input: { chat: chatArg, documentUrl: DOC_URL, caption, format: formatArg, silent },
   publishes: true,
-  async plan({ api }, a) {
-    const { where } = await checkChat(api, a.chat, "post");
+  async plan(ctx, a) {
+    const { where } = await checkChat(ctx.api, a.chat, "post");
+    if (typeof a.documentUrl !== "string") {
+      const d = await ctx.media!.describe(a.documentUrl, ["pdf"]);
+      return `Send the ${d.text} to ${where}${a.caption ? ` with a caption (${a.caption.length} characters)` : ""}.`;
+    }
     const u = new URL(a.documentUrl);
     const name = decodeURIComponent(u.pathname.split("/").pop() ?? "") || u.hostname;
     const odd = !/\.(pdf|zip)$/i.test(u.pathname);
@@ -84,8 +90,9 @@ export const telegramDocumentSend = writeTool({
       ...(odd ? { details: { warning: "The URL does not end in .pdf or .zip; Telegram may refuse other files sent by URL." } } : {}),
     };
   },
-  async run({ api }, a) {
-    const m = await tg<TgMessage>(api, "sendDocument", { chat_id: a.chat, document: a.documentUrl, ...(a.caption ? textFields(a.caption, a.format, "caption") : {}), disable_notification: a.silent }, { post: true });
+  async run(ctx, a) {
+    const document = await ctx.media!.publicUrl(a.documentUrl, ["pdf"]);
+    const m = await tg<TgMessage>(ctx.api, "sendDocument", { chat_id: a.chat, document, ...(a.caption ? textFields(a.caption, a.format, "caption") : {}), disable_notification: a.silent }, { post: true });
     return sentResult(m);
   },
   audit: (_a, r) => ({ target: target(r.where, r), summary: "sent a document" }),

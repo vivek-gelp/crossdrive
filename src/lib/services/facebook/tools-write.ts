@@ -7,7 +7,7 @@
  * https://developers.facebook.com/docs/pages-api/posts, .../graph-api/reference/object/comments
  */
 import { z } from "zod";
-import { mediaUrlArg } from "../args";
+import { mediaArg } from "../args";
 import { writeTool } from "../types";
 import { assertOwnComment, assertOwnPost, commentIdArg, FB, pageAccess, pageLabel, postIdArg, scheduleArg, scheduleTime, unixToIso, type FbPost } from "./api";
 import { graph, type Obj } from "./graph";
@@ -27,15 +27,16 @@ export const facebookPostCreate = writeTool({
   input: {
     message: messageArg,
     link: z.string().url().max(2048).refine((v) => v.startsWith("https://"), "an https URL").optional().describe("Link to attach (https). Not together with photoUrl"),
-    photoUrl: mediaUrlArg("Photo for the post (JPEG or PNG)").optional(),
+    photoUrl: mediaArg("Photo for the post (JPEG or PNG)", ["image"]).optional(),
     schedule: scheduleArg.optional(),
   },
   publishes: true,
+  nativeSchedule: true,
   async plan(ctx, a) {
     if (a.link && a.photoUrl) throw new Error(`${FB}: give either link or photoUrl, not both (a photo post has no link preview). Nothing was done.`);
     const when = a.schedule ? scheduleTime(a.schedule) : undefined;
     const page = await pageAccess(ctx);
-    const kind = a.photoUrl ? `a photo post (photo from ${hostOf(a.photoUrl)})` : a.link ? `a link post (${hostOf(a.link)})` : "a text post";
+    const kind = a.photoUrl ? (typeof a.photoUrl === "string" ? `a photo post (photo from ${hostOf(a.photoUrl)})` : `a photo post (${(await ctx.media!.describe(a.photoUrl, ["image"])).text})`) : a.link ? `a link post (${hostOf(a.link)})` : "a text post";
     return `Create ${kind} on ${pageLabel(page)} (${a.message.length} characters), ${when ? `scheduled for ${new Date(when * 1000).toISOString()} (unpublished until then; visible and cancellable in Meta Business Suite, Planner)` : "published now"}.`;
   },
   async run(ctx, a) {
@@ -44,7 +45,8 @@ export const facebookPostCreate = writeTool({
     const sched = when ? { published: false, scheduled_publish_time: when } : {};
     let postId: string;
     if (a.photoUrl) {
-      const r = await graph<{ id: string; post_id?: string }>(ctx.api, FB, `${page.id}/photos`, { method: "POST", body: { url: a.photoUrl, caption: a.message, ...sched }, token: page.token, need: "pages_manage_posts", what: "the photo post" });
+      const url = await ctx.media!.publicUrl(a.photoUrl, ["image"]);
+      const r = await graph<{ id: string; post_id?: string }>(ctx.api, FB, `${page.id}/photos`, { method: "POST", body: { url, caption: a.message, ...sched }, token: page.token, need: "pages_manage_posts", what: "the photo post" });
       postId = r.post_id ?? `${page.id}_${r.id}`;
     } else {
       const r = await graph<{ id: string }>(ctx.api, FB, `${page.id}/feed`, { method: "POST", body: { message: a.message, ...(a.link ? { link: a.link } : {}), ...sched }, token: page.token, need: "pages_manage_posts", what: "the post" });
@@ -68,6 +70,7 @@ export const facebookPostUpdate = writeTool({
   description: "Change the text and/or the time of a post that is scheduled and not yet published (see facebook_scheduled_posts). Meta only lets an app change posts that were created through the same app. Published posts are not changed by this tool.",
   input: { postId: postIdArg, message: messageArg.optional(), schedule: scheduleArg.optional() },
   publishes: true,
+  nativeSchedule: true,
   async plan(ctx, a) {
     if (!a.message && !a.schedule) throw new Error(`${FB}: give a new message, a new schedule, or both. Nothing was done.`);
     const when = a.schedule ? scheduleTime(a.schedule) : undefined;
