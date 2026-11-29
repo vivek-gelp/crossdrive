@@ -25,6 +25,7 @@ tested against live accounts**; the tests run against fakes of each API.
 | Postiz | Social & messaging | Your self-hosted Postiz address and an API key, one label per Postiz organisation ([deploy kit](../../deploy/postiz/README.md)) | Cross-posts scheduled at least 5 minutes ahead (never "now"), drafts, schedule or unschedule a draft, media import by URL; Postiz publishes on time (Ask me first recommended) | [postiz.md](postiz.md) |
 | LinkedIn | Social & messaging | Sign-in with your own LinkedIn app that has only the Community Management API product (`CROSSDRIVE_LINKEDIN_CLIENT_ID` / `_SECRET`, one redirect URI); one label per page or for your own profile | Posts with a link card, images or a PDF from Google Drive (uploaded straight to LinkedIn), text changes, reshares; at a set time with sendAt (Ask me first recommended) | [linkedin.md](linkedin.md) |
 | Bluesky | Social & messaging | Handle and an app password (and your own PDS host, optional), one label per account | Posts with links, mentions and up to 4 Drive images, threads, replies, quotes, likes, reposts (Ask me first recommended) | [bluesky.md](bluesky.md) |
+| Mastodon | Social & messaging | Your instance's host name and an access token from Preferences, Development, one label per account | Statuses with content warnings, polls and Drive images, edit your own, favourite, boost (Ask me first recommended) | [mastodon.md](mastodon.md) |
 
 ## What every service guarantees
 

@@ -240,6 +240,24 @@ with alt text. See [services/bluesky.md](services/bluesky.md).
 | `bluesky_like` | write, publishes, `sendAt` | Like a post |
 | `bluesky_repost` | write, publishes, `sendAt` | Repost a post |
 
+### Mastodon (beta)
+
+One label per account on one instance, with an access token. The instance's limits are enforced before sending. See
+[services/mastodon.md](services/mastodon.md).
+
+| Tool | Level | What it does |
+|---|---|---|
+| `mastodon_account` | read | Handle, name, bio and counts |
+| `mastodon_instance` | read | The instance's limits |
+| `mastodon_statuses` | read | The account's own statuses (`maxId` paging) |
+| `mastodon_status` | read | One status with ancestors and replies |
+| `mastodon_notifications` | read | Mentions and other notifications |
+| `mastodon_home` | read | The home timeline |
+| `mastodon_status_create` | write, publishes, `sendAt` | Text, visibility, content warning, language, reply, Drive images, poll |
+| `mastodon_status_edit` | write, publishes, `sendAt` | Replace the text of an own status |
+| `mastodon_favourite` | write, publishes, `sendAt` | Favourite a status |
+| `mastodon_boost` | write, publishes, `sendAt` | Boost a status |
+
 ### LinkedIn (beta)
 
 One label per author: a company page the signed-in member administers, or the member's own profile (chosen at connect
