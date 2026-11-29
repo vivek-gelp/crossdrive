@@ -4,6 +4,8 @@ import {
   accountHealth,
   dashboardSummary,
   groupAccounts,
+  groupAccountsByCompany,
+  type GroupBy,
   LABEL_PATTERN,
   LABEL_RULE,
   isCoreId,
@@ -24,6 +26,7 @@ import {
   progressSteps,
   suggestLabelFor,
 } from "@/lib/connect-ui";
+import { GROUP_PATTERN, GROUP_RULE } from "@/lib/groups";
 import { storageInfo } from "@/lib/storage-info";
 import type { AdminDetails } from "@/lib/services/types";
 import type { AccountStatus } from "@/lib/status";
@@ -200,7 +203,30 @@ function AdminFacts({ d }: { d: AdminDetails }) {
   );
 }
 
-function AccountCard({ a, csrf, details }: { a: AccountStatus; csrf: string; details?: AdminDetails }) {
+/** The account's company (groups.ts): a free-text field the owner sets; no tool can change it. */
+function GroupForm({ a, csrf, by }: { a: AccountStatus; csrf: string; by: GroupBy }) {
+  const id = `group-${a.label}`;
+  return (
+    <form method="post" action="/connect/action" className="setting">
+      <Hidden csrf={csrf} action="group" label={a.label} />
+      {by === "company" && <input type="hidden" name="by" value="company" />}
+      <label className="setting-legend" htmlFor={id}>
+        Company
+      </label>
+      <div className="row">
+        <input id={id} name="value" defaultValue={a.group ?? ""} placeholder="e.g. Acme" pattern={GROUP_PATTERN} maxLength={40} title={GROUP_RULE} aria-describedby={`${id}-hint`} />
+        <button type="submit" className="btn">
+          Save
+        </button>
+      </div>
+      <p className="setting-hint" id={`${id}-hint`}>
+        Groups this account with the others of the same company, here and for your AI client. Leave empty to remove it.
+      </p>
+    </form>
+  );
+}
+
+function AccountCard({ a, csrf, details, by = "service" }: { a: AccountStatus; csrf: string; details?: AdminDetails; by?: GroupBy }) {
   const health = accountHealth(a);
   const access = accessWord(a);
   const mail = mailWord(a);
@@ -229,6 +255,7 @@ function AccountCard({ a, csrf, details }: { a: AccountStatus; csrf: string; det
         <Status word={health.word} tone={health.tone} />
       </header>
       <ul className="tags" aria-label="What the AI client may do">
+        {a.group && <li className="tag tag-neutral">Company: {a.group}</li>}
         <li className={`tag tag-${access.tone}`}>{access.word}</li>
         {mail && <li className={`tag tag-${mail.tone}`}>{mail.word}</li>}
       </ul>
@@ -289,6 +316,7 @@ function AccountCard({ a, csrf, details }: { a: AccountStatus; csrf: string; det
             }
           />
         )}
+        <GroupForm a={a} csrf={csrf} by={by} />
       </div>
       <div className="acct-actions">
         {svc?.kind === "token" ? (
@@ -619,6 +647,28 @@ export interface AdminViewProps {
   waiting: number | null;
   /** Owner-only setup facts per label (ServiceDef.adminDetails), e.g. a webhook URL and verify token. */
   details?: Record<string, AdminDetails>;
+  /** How the connected accounts are grouped (`?by=`). */
+  by?: GroupBy;
+}
+
+/** Plain links between the two groupings: works without JavaScript. */
+export function GroupByToggle({ by, base }: { by: GroupBy; base: string }) {
+  return (
+    <p className="row chips" aria-label="Group by">
+      <span className="muted">Group by:</span>
+      {(["service", "company"] as const).map((v) =>
+        v === by ? (
+          <span key={v} className="chip" aria-current="page">
+            {v}
+          </span>
+        ) : (
+          <a key={v} className="chip" href={v === "service" ? base : `${base}?by=company`}>
+            {v}
+          </a>
+        ),
+      )}
+    </p>
+  );
 }
 
 function Overview({ p }: { p: AdminViewProps }) {
@@ -654,6 +704,19 @@ function Overview({ p }: { p: AdminViewProps }) {
             </ul>
           )}
         </div>
+        {sum.byCompany.length > 0 && (
+          <div className="tile tile-count">
+            <p className="tile-label">Companies</p>
+            <p className="tile-value">{sum.byCompany.filter((c) => c.company !== "No company").length}</p>
+            <ul className="tile-list">
+              {sum.byCompany.map((c) => (
+                <li key={c.company}>
+                  <span>{c.company}</span> <b>{c.count}</b>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="tile">
           <p className="tile-label">Health</p>
           <p className="tile-status">
@@ -716,6 +779,7 @@ export function AdminView(p: AdminViewProps) {
   const formLabel = p.prefill.label ?? (none && meMissing ? meLabel : undefined);
   const justConnected = p.connected ? accounts.find((a) => a.label === p.connected) : undefined;
   const groups = groupAccounts(accounts);
+  const by: GroupBy = p.by ?? "service";
   const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
 
   return (
@@ -839,8 +903,25 @@ export function AdminView(p: AdminViewProps) {
             Changes apply at once. Options marked with a dashed amber border give the AI client more power.
           </p>
         </div>
+        {!none && <GroupByToggle by={by} base="/connect" />}
         {none ? (
           <p className="empty">None yet. Connect one above.</p>
+        ) : by === "company" ? (
+          groupAccountsByCompany(accounts).map((g) => (
+            <details key={`company-${g.key}`} className="acct-group" open={g.open || undefined}>
+              <summary>
+                <h3 id={`company-${g.key.replace(/\W+/g, "-") || "none"}`}>
+                  {g.company} <span className="group-count">{g.accounts.length}</span>
+                  {g.attention && <Status word="Needs attention" tone="warn" />}
+                </h3>
+              </summary>
+              <div className="acct-grid">
+                {g.accounts.map((a) => (
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} by={by} />
+                ))}
+              </div>
+            </details>
+          ))
         ) : (
           groups.map((g) => (
             <details key={g.service.id} className="acct-group" open={g.open || undefined}>

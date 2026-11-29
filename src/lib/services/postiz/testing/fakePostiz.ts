@@ -114,10 +114,7 @@ export function fakePostiz(): FakePostiz {
   };
   const orgOf = (auth: string) => (auth === POSTIZ_KEY ? "acme" : auth === OTHER_ORG_KEY ? "other" : undefined);
   const mine = (org: string) => channels.filter((c) => c.org === org);
-  const pub = (c: Obj) => {
-    const { org: _org, ...rest } = c;
-    return rest;
-  };
+  const pub = (c: Obj) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== "org"));
 
   self.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);

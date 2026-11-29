@@ -1,5 +1,6 @@
 import { appendAudit } from "./audit";
 import { revokeGoogleToken } from "./google";
+import { normaliseGroup } from "./groups";
 import { clearSupabaseTokens, revokeSupabaseToken } from "./providers/supabase-auth";
 import { revokeDropboxToken, revokeMicrosoftToken } from "./providers/tokens";
 import { revokeServiceAccount } from "./services/connect";
@@ -48,6 +49,7 @@ export function connectedAccountRecord(
   const base: Account = { ...fresh, connectedAt: now.toISOString() };
   if (existing) {
     if (existing.mode !== undefined) base.mode = existing.mode;
+    if (existing.group !== undefined) base.group = existing.group;
     if (fresh.provider === "microsoft") base.mail = !mailGranted(fresh) ? "off" : mailGranted(existing) ? (existing.mail ?? "draft") : "draft";
     else if (fresh.provider !== "google") base.mail = "off";
     else if (existing.mail !== undefined) base.mail = existing.mail;
@@ -85,6 +87,16 @@ export async function setAccountMail(label: string, mail: string, actor: string)
   if (mail !== "off" && accountProvider(cur) === "microsoft" && !mailGranted(cur)) throw new Error(`Outlook mail is not granted for ${label}; use Reconnect on its card first.`);
   const a = await updateAccount(label, { mail: mail as Account["mail"] });
   await appendAudit({ tool: "admin_mail", account: label, actor, note: `mail=${mail}` });
+  return a;
+}
+
+/** Set or clear (empty value) the company an account belongs to. Owner only, from /connect; no tool calls this. */
+export async function setAccountGroup(label: string, value: string, actor: string): Promise<Account> {
+  const group = normaliseGroup(value);
+  const cur = (await loadAccounts(true)).find((a) => a.label === label);
+  if (!cur) throw new Error(`No connected account labelled "${label}"`);
+  const a = await updateAccount(label, { group });
+  await appendAudit({ tool: "admin_group", account: label, actor, note: group ? `group=${group}` : "group removed" });
   return a;
 }
 

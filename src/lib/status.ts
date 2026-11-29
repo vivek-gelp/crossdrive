@@ -50,6 +50,8 @@ export interface AccountStatus {
   /** Kit services only: who the credential acts as and the workspace/org, as verify() reported at connect time. */
   identity?: string;
   detail?: string;
+  /** The company or brand the owner grouped this account under on /connect (groups.ts), when set. */
+  group?: string;
 }
 
 /** Live token check for one provider: resolve with the new access token's lifetime, or throw. */
@@ -186,6 +188,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         ...(a.supabaseOrg ? { organization: { slug: a.supabaseOrg.slug, name: a.supabaseOrg.name } } : {}),
         ...(a.service?.identity ? { identity: a.service.identity } : {}),
         ...(a.service?.detail ? { detail: a.service.detail } : {}),
+        ...(a.group ? { group: a.group } : {}),
       };
     }),
   );

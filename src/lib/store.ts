@@ -40,6 +40,11 @@ export interface Account {
   secrets?: Record<string, string>;
   /** Services only: non-secret settings (site URL, e-mail) and the identity verify() reported (login, workspace). */
   service?: { config?: Record<string, string>; identity?: string; detail?: string };
+  /**
+   * Optional company or brand the account belongs to (any provider), set by the owner on /connect (groups.ts). Lets
+   * the AI client act per company. Absent on older records. No tool can change it.
+   */
+  group?: string;
 }
 
 /** The providers built into Crossdrive before the service kit. */
@@ -310,12 +315,13 @@ export async function replaceRefreshToken(label: string, expected: string, next:
 }
 
 /** Change mode / mail of a stored account. Throws for an unknown label. */
-export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail">>): Promise<Account> {
+export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail" | "group">>): Promise<Account> {
   const accounts = await loadAccounts(true);
   const i = accounts.findIndex((a) => a.label === label);
   const cur = accounts[i];
   if (!cur) throw new Error(`No connected account labelled "${label}"`);
   const next: Account = { ...cur, ...patch };
+  if ("group" in patch && patch.group === undefined) delete next.group;
   accounts[i] = next;
   await saveAccounts(accounts);
   return next;

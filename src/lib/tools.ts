@@ -117,7 +117,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       title: "Connected drives",
       description:
         "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
-        "mode (read|write: read-only accounts refuse every write) and mail (off|draft|send). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
+        "mode (read|write: read-only accounts refuse every write), mail (off|draft|send) and group (the company or brand the owner assigned, when set; only the owner changes it, on /connect). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
           "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
@@ -131,6 +131,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
           if (!isCoreProvider(provider)) {
             return {
               label: a.label,
+              ...(a.group ? { group: a.group } : {}),
               email: a.email,
               provider,
               gmail: false,
@@ -144,6 +145,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
           if (provider === "supabase") {
             return {
               label: a.label,
+              ...(a.group ? { group: a.group } : {}),
               email: a.email,
               provider,
               gmail: false,
@@ -156,6 +158,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
           if (provider !== "google") {
             return {
               label: a.label,
+              ...(a.group ? { group: a.group } : {}),
               email: a.email,
               provider,
               gmail: false,
@@ -172,6 +175,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
             const about = await drive.about();
             return {
               label: a.label,
+              ...(a.group ? { group: a.group } : {}),
               email: a.email,
               provider,
               gmail: gmailGranted(a),
@@ -181,7 +185,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               storageQuota: about.storageQuota?.limit ? Number(about.storageQuota.limit) : null,
             };
           } catch (e) {
-            return { label: a.label, email: a.email, provider, gmail: gmailGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
+            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
           }
         }),
       );
@@ -510,7 +514,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Account status",
       description:
-        "Health of each connected account (or one): connection, token, mode, mail setting and warnings that need attention on /connect. " +
+        "Health of each connected account (or one): connection, token, mode, mail setting, group (company) and warnings that need attention on /connect. " +
         "temporaryGrants lists any temporary read grant Crossdrive created for a cross-account copy that still exists on Drive (it should be none). Read-only.",
       inputSchema: z.object({ account: optLabel }),
       annotations: { readOnlyHint: true },

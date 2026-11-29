@@ -5,13 +5,14 @@
  * one deployment.
  */
 import { allowedRecipients } from "./access";
+import { companySentence } from "./groups";
 import { inboxFolder } from "./ctx";
 import { namingRuleEnabled, NAMING_RULE } from "./naming";
 import { serviceInstructions } from "./services/registrar";
 import { accountMail, accountMode, accountProvider, isCoreProvider, mailGranted, type Account } from "./store";
 
 /** Structural on purpose: labels are free-form strings. */
-type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg">;
+type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg" | "group">;
 
 const PROVIDER_LABEL = { microsoft: "OneDrive", dropbox: "Dropbox" } as const;
 
@@ -40,6 +41,8 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
       ? `This server exposes ${accounts.length} connected account${accounts.length === 1 ? "" : "s"}: ${accounts.map(describeAccount).join("; ")}.`
       : "No accounts are connected yet; an administrator connects them on /connect.",
   );
+  const companies = companySentence(accounts);
+  if (companies) s.push(companies);
   s.push(
     "Paths look like label:/Folder/Sub (My Drive), label:~shared/<Top folder>/Sub (folders shared with the account; see the shared tool) or label:drive/<Shared Drive name>/Sub (see the drives tool). " +
       "Files are addressed by fileId. Every result carries owner, shared and canEdit.",
