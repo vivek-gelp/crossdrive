@@ -48,7 +48,7 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | Tool | Access | Description |
 |---|---|---|
 | `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), mode (read-only or write), mail mode. OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, provider, mode, mail mode, connection age; plus configuration warnings. `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, provider, mode, mail mode, connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing

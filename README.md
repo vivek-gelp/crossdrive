@@ -122,9 +122,12 @@ button creates a copy of the repo and needs a new name.
 1. **Create a Google OAuth client** in your own Google Cloud project, with the Drive and Gmail APIs enabled and the
    consent screen set to Internal (Workspace) or published to Production (personal Gmail).
    [Step by step](docs/setup-google.md).
-2. **Deploy to Vercel** with the button above, create the store (a free Supabase project with
-   [`supabase/schema.sql`](supabase/schema.sql) run once, [step by step](docs/setup-supabase.md); or attach a private
-   Vercel Blob store), and paste the client id (it ends in
+2. **Deploy to Vercel** with the button above and keep the private **Vercel Blob** store it offers: that is the
+   easy start, no extra account. Know its limit: on the free Hobby plan Vercel allows 2,000 advanced operations
+   (writes, listings) and 10,000 simple ones (reads) a month (Vercel's numbers as of 2026-09-23); every write tool call
+   costs one advanced operation, and when the allowance runs out Vercel pauses the store for up to 30 days. For regular
+   use move to a free Supabase project ([step by step](docs/setup-supabase.md#move-to-supabase-free)). Paste the
+   client id (it ends in
    `.apps.googleusercontent.com`) and secret. Generate the two secrets with `openssl rand -base64 32` (run it twice).
    The base URL is taken from Vercel's production domain; set `CROSSDRIVE_BASE_URL` only for a custom domain, and then
    to the deployment's own address, never the GitHub repository URL.
@@ -132,8 +135,9 @@ button creates a copy of the repo and needs a new name.
    secret) and lists the two redirect URIs to add to the Google client: `<your URL>/api/google/callback` and
    `<your URL>/oauth/google-callback`.
 4. **Connect your accounts** at `<your URL>/connect`, in two steps. First sign in with an e-mail from
-   `CROSSDRIVE_ALLOWED_EMAILS`; this only opens the admin page and connects nothing. Then, in **Connect a cloud
-   account**, pick a label (for example `work`, `personal`, `clientco`), click **Connect Google** and choose that
+   `CROSSDRIVE_ALLOWED_EMAILS`; this only opens the admin page and connects nothing. The page opens with an overview
+   (accounts per service, what needs attention, where data is kept). Then, in the **Google Drive & Gmail** card, pick
+   a label (for example `work`, `personal`, `clientco`), click **Connect Google** and choose that
    Google account. The page confirms each connection by e-mail and label. New accounts start as read + write with mail
    as drafts only; switch an account to read-only (do it right away for a work account) or change its mail mode on its
    card. Repeat for each account. Google signs you in with the browser's own
@@ -357,8 +361,8 @@ Copy `.env.example`. The legacy `VAULT_` prefix is still accepted for every `CRO
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT` | OneDrive (BETA, not yet tested against live accounts); `MS_TENANT` is optional, default `common` |
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | Dropbox (BETA, not yet tested against live accounts) |
 | `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID`, `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET` | Supabase organisations as accounts (BETA, not yet tested against a live account; [setup](docs/setup-supabase-orgs.md)). Callback URL `<base>/connect/supabase/callback`. Not the store |
-| `CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY` | Supabase project URL and service-role key: the recommended free store ([setup](docs/setup-supabase.md)). Used when both are set |
-| `BLOB_READ_WRITE_TOKEN` | Set by a Vercel Blob store; used when Supabase is not configured. Hobby plans allow only a few thousand Blob operations a month |
+| `CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY` | Supabase project URL and secret key (`sb_secret_...`, never the publishable key): the recommended free store for regular use ([setup](docs/setup-supabase.md)). Used when both are set |
+| `BLOB_READ_WRITE_TOKEN` | Set by a Vercel Blob store: the easy start; used when Supabase is not configured. Hobby plans allow 2,000 advanced and 10,000 simple Blob operations a month ([limits](docs/setup-supabase.md#vercel-blob-limits-on-the-free-hobby-plan)) |
 
 ## Limits and non-goals
 

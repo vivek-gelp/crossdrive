@@ -1,9 +1,11 @@
 import { cookies } from "next/headers";
-import { baseUrl, dropboxConfigured, env, googleClientProblem, microsoftConfigured, supabaseOrgsConfigured } from "@/lib/config";
+import { baseUrl, env, googleClientProblem, VERSION } from "@/lib/config";
+import { allServiceSetups } from "@/lib/connect-dashboard";
 import { prefillEmail, prefillLabel } from "@/lib/connect-ui";
 import { csrfToken } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 import { accountStatus, NO_ACCOUNTS_WARNING } from "@/lib/status";
+import { getStore } from "@/lib/store";
 import { AdminView, SignedOutView } from "./view";
 
 export const runtime = "nodejs";
@@ -11,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 /*
  * Admin page. Two steps, kept visibly separate: signing in (admin session only) and connecting each cloud account
- * under a label. Data is gathered here; the markup lives in ./view.tsx.
+ * under a label. Data is gathered here; the view model is src/lib/connect-dashboard.ts and the markup ./view.tsx.
  */
 export default async function ConnectPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -32,10 +34,9 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       csrf={csrf}
       accounts={status.accounts}
       warnings={status.warnings.filter((w) => w !== NO_ACCOUNTS_WARNING)}
-      google={googleProblem === null}
-      microsoft={microsoftConfigured()}
-      dropbox={dropboxConfigured()}
-      supabase={supabaseOrgsConfigured()}
+      setups={allServiceSetups()}
+      storage={getStore().kind}
+      version={VERSION}
       mcpUrl={`${baseUrl()}/api/mcp`}
       connected={str("connected")}
       notice={str("notice")}

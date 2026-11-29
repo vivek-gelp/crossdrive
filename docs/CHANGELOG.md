@@ -1,7 +1,33 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-11-29)
 
+- **Redesigned `/connect`.** The admin page opens with an overview in plain words: accounts connected in total and per
+  service, whether everything works or a list of what needs attention (an account that needs reconnecting, mail not
+  granted, Google sign-in not set up, configuration warnings), where Crossdrive keeps its data with a one-line
+  consequence, and the server version. Below it a menu of services (Google Drive & Gmail, Microsoft OneDrive & Outlook,
+  Dropbox, Supabase; the last three marked Beta), each with what it gives, how many accounts are connected and its own
+  Connect form with the label rule spelled out. A service the server lacks variables for shows **Needs setup**, names
+  the missing variables and links its guide instead of a button that would fail. Connected accounts are grouped by
+  service, one card each with a plain status ("Working", "Needs reconnecting", "Read only", "Drafts only", "Mail not
+  granted") and the existing controls as switches with a one-line explanation; options that widen access (edit,
+  sending mail, SQL writes, managing projects) and disconnecting are drawn differently and say so to screen readers.
+  The page is wider on desktop, works at phone width, follows light and dark mode and needs no JavaScript. Routes, form
+  actions, the CSRF and Origin checks and the admin session check are unchanged. `/setup` uses the same visual
+  language and adds a storage section.
+- **Honest about storage.** `/setup` presents Vercel Blob as the easy start and Supabase as the store for regular use,
+  quotes Vercel's Hobby Blob allowances (1 GB storage, 10,000 simple and 2,000 advanced operations, 10 GB transfer a
+  month, as of 2026-09-23; the store is paused until 30 days have passed when exceeded), shows what each kind of call
+  costs in store operations (counted from the code) and a five-step "Move to Supabase (free)" path. The same is in
+  `README.md`, `docs/setup-vercel.md` and `docs/setup-supabase.md`. With Blob, `/health` and the `status` tool add an
+  informational `notices` entry (it does not make `ok` false) and `/connect` shows it in the overview; the in-memory
+  store keeps its loud warning.
+- **Publishable key trap.** A `CROSSDRIVE_SUPABASE_SERVICE_KEY` that starts with `sb_publishable_`, or a legacy JWT key
+  whose role is `anon`, now fails the store check on `/setup`, warns on `/health` and in `status`, and makes the store
+  refuse to start with "looks like the publishable key ... use the secret key that starts with sb_secret_", without
+  ever printing the value. A 401 or `42501` answer from Supabase names the same likely cause.
+- The redesign and the storage changes add no variables, routes, scopes or redirect URIs (the Supabase organisations
+  entry below does).
 - **Supabase organisations (BETA).** Each Supabase organisation can be connected on `/connect` under its own label
   (Supabase's OAuth flow for integrations, PKCE, one authorisation per organisation), so several organisations, paid
   and free, are reachable side by side. New `supabase_*` tools, each taking `account`: read level `supabase_projects`,

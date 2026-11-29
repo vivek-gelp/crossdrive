@@ -5,6 +5,12 @@ import type { Implementation } from "@modelcontextprotocol/server";
 import { VERSION } from "./config";
 
 export const NAME = "Crossdrive";
+export const REPO_URL = "https://github.com/vivek-gelp/crossdrive";
+
+/** Link to a file in the repository's docs/ folder (the guides are not served by the app itself). */
+export function docsUrl(file: string): string {
+  return `${REPO_URL}/blob/main/docs/${file}`;
+}
 export const DESCRIPTION =
   "A self-hosted MCP server that gives your AI one safe connection to every Google Drive and Gmail account you own, plus OneDrive and Dropbox in beta.";
 

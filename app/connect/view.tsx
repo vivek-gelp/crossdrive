@@ -1,5 +1,19 @@
 import Link from "next/link";
 import {
+  accessWord,
+  accountHealth,
+  dashboardSummary,
+  groupAccounts,
+  LABEL_PATTERN,
+  LABEL_RULE,
+  mailWord,
+  SERVICES,
+  type ServiceDef,
+  type ServiceId,
+  type ServiceSetup,
+  type Tone,
+} from "@/lib/connect-dashboard";
+import {
   adminNotConnected,
   availableLabelSuggestions,
   connectedMessage,
@@ -7,24 +21,39 @@ import {
   progressSteps,
   suggestLabelFor,
 } from "@/lib/connect-ui";
+import { storageInfo } from "@/lib/storage-info";
 import type { AccountStatus } from "@/lib/status";
+import type { StoreKind } from "@/lib/store";
 
 /*
- * Presentational parts of /connect. Plain semantic HTML with stable class names (card, btn, btn-primary, btn-danger,
- * badge, badge-ok, badge-warn, badge-err, field, stack, row, muted, plus notice, card-primary, steps) so it can be
- * styled without touching the logic. Every mutating control is a POST form to /connect/action carrying the per-session
- * CSRF token; connecting is a GET to the provider's start route. Confirmation steps use <details>, so they work on
- * phones without JavaScript. Everything rendered from the query string goes through React's text escaping.
+ * Presentational parts of /connect: an overview, the menu of services, and the connected accounts grouped by service.
+ * Plain semantic HTML on the shared classes in app/ui.css. Every mutating control is a POST form to /connect/action
+ * carrying the per-session CSRF token; connecting is a GET to the provider's start route. Confirmation steps use
+ * <details>, so they work on phones without JavaScript. Everything rendered from the query string goes through React's
+ * text escaping. No tokens or secrets reach this file; e-mails and labels do.
  */
 
-function Hidden({ csrf, action, label, value }: { csrf: string; action: string; label?: string; value?: string }) {
+function Hidden({ csrf, action, label }: { csrf: string; action: string; label?: string }) {
   return (
     <>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="action" value={action} />
       {label !== undefined && <input type="hidden" name="label" value={label} />}
-      {value !== undefined && <input type="hidden" name="value" value={value} />}
     </>
+  );
+}
+
+const TONE_MARK: Record<Tone, string> = { ok: "✓", warn: "!", err: "✕", neutral: "•" };
+
+/** Status word with a shape marker, so the state is not carried by colour alone. */
+function Status({ word, tone }: { word: string; tone: Tone }) {
+  return (
+    <span className={`status status-${tone}`}>
+      <span className="status-mark" aria-hidden="true">
+        {TONE_MARK[tone]}
+      </span>
+      {word}
+    </span>
   );
 }
 
@@ -42,174 +71,291 @@ export function Steps({ signedIn, connected }: { signedIn: boolean; connected: n
   );
 }
 
-const LEVEL_TEXT = { read: "read only", write: "read + SQL writes", manage: "read + SQL writes + manage projects" } as const;
+// ---- setting switches ----------------------------------------------------------
 
-/** A Supabase organisation (beta): level switch instead of the read/write toggle, no mail. */
-function SupabaseCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
+interface Choice {
+  value: string;
+  text: string;
+  /** Gives the AI client more power than the option before it. */
+  widens?: boolean;
+}
+
+/**
+ * A row of submit buttons; the pressed one is the current value. Each button posts `value`, so no JavaScript is
+ * needed. Options that widen access are drawn differently and say so to screen readers.
+ */
+function Switch({ csrf, action, label, legend, hint, current, choices }: { csrf: string; action: "mode" | "mail"; label: string; legend: string; hint: string; current: string; choices: Choice[] }) {
+  const hintId = `${action}-hint-${label}`;
   return (
-    <article className="card stack" id={`account-${a.label}`}>
-      <header className="row">
-        <h3>
-          <code>{a.label}</code>
-        </h3>
-        <span className="badge">supabase</span>
-        <span className={`badge ${a.mode === "read" ? "badge-ok" : "badge-warn"}`}>level: {a.mode}</span>
-        {a.token.ok ? <span className="badge badge-ok">token ok</span> : <span className="badge badge-err">token error</span>}
-      </header>
-      <dl className="stack">
-        <div className="row">
-          <dt>Organisation</dt>
-          <dd>{a.organization ? `${a.organization.name} (${a.organization.slug})` : "unknown: reconnect"}</dd>
+    <form method="post" action="/connect/action" className="setting">
+      <Hidden csrf={csrf} action={action} label={label} />
+      <fieldset aria-describedby={hintId}>
+        <legend>{legend}</legend>
+        <div className="seg">
+          {choices.map((c) => {
+            const on = c.value === current;
+            return (
+              <button key={c.value} type="submit" name="value" value={c.value} aria-pressed={on} className={`seg-btn${on ? " seg-on" : ""}${c.widens && !on ? " seg-widen" : ""}`}>
+                {c.text}
+                {c.widens && !on && <span className="visually-hidden"> (gives more access)</span>}
+              </button>
+            );
+          })}
         </div>
-        {a.email && (
-          <div className="row">
-            <dt>Authorised by</dt>
-            <dd>{a.email}</dd>
-          </div>
-        )}
-        <div className="row">
-          <dt>Connected</dt>
-          <dd>
-            {a.connectedAt.slice(0, 10)} <span className="muted">({a.ageDays} days ago)</span>
-          </dd>
-        </div>
-        <div className="row">
-          <dt>Token</dt>
-          <dd>{a.token.ok ? `ok (checked ${a.token.checkedAt.slice(11, 19)} UTC)` : a.token.error}</dd>
-        </div>
-      </dl>
-      <div className="row">
-        <form method="post" action="/connect/action" className="row">
-          <Hidden csrf={csrf} action="mode" label={a.label} />
-          <label className="field">
-            Level{" "}
-            <select name="value" defaultValue={a.mode}>
-              {(["read", "write", "manage"] as const).map((m) => (
-                <option key={m} value={m}>
-                  {m}: {LEVEL_TEXT[m]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className="btn">
-            Save level
-          </button>
-        </form>
-        <a className="btn" href={`/connect/supabase/start?label=${encodeURIComponent(a.label)}&reconnect=1`}>
-          Reconnect
-        </a>
-      </div>
-      <p className="muted">
-        At level write, SQL can still drop tables and delete rows; keep a label at read unless you need more. No level can delete a project, branch, organisation or backup.
-      </p>
-      <details>
-        <summary className="btn btn-danger">Disconnect…</summary>
-        <form method="post" action="/connect/action" className="stack">
-          <Hidden csrf={csrf} action="disconnect" label={a.label} />
-          <p className="muted">
-            Revokes Crossdrive&apos;s authorisation at Supabase and deletes the stored token for <code>{a.label}</code>. Projects are not touched.
-          </p>
-          <button type="submit" className="btn btn-danger">
-            Disconnect {a.label}
-          </button>
-        </form>
-      </details>
-    </article>
+        <p className="setting-hint" id={hintId}>
+          {hint}
+        </p>
+      </fieldset>
+    </form>
   );
+}
+
+const MODE_CHOICES: Choice[] = [
+  { value: "read", text: "Read only" },
+  { value: "write", text: "Read and edit", widens: true },
+];
+
+const MAIL_CHOICES: Choice[] = [
+  { value: "off", text: "Off" },
+  { value: "draft", text: "Drafts only", widens: true },
+  { value: "send", text: "Can send", widens: true },
+];
+
+const LEVEL_CHOICES: Choice[] = [
+  { value: "read", text: "Read only" },
+  { value: "write", text: "SQL writes", widens: true },
+  { value: "manage", text: "Manage projects", widens: true },
+];
+
+const LEVEL_HINT: Record<string, string> = {
+  read: "Listings, read-only SQL, logs and advisors.",
+  write: "Also runs SQL that changes data. SQL can still drop tables and delete rows.",
+  manage: "Also creates, pauses and restores projects. Creating a project can cost money.",
+};
+
+function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: string }) {
+  return (
+    <details className="danger">
+      <summary className="btn btn-danger">Disconnect…</summary>
+      <form method="post" action="/connect/action" className="stack danger-body">
+        <Hidden csrf={csrf} action="disconnect" label={a.label} />
+        <p>
+          Revokes Crossdrive&apos;s access and deletes the stored sign-in for <code>{a.label}</code>. {what}
+        </p>
+        <button type="submit" className="btn btn-danger btn-solid-danger">
+          Disconnect {a.label}
+        </button>
+      </form>
+    </details>
+  );
+}
+
+function reconnectHref(a: AccountStatus): string {
+  const path = a.provider === "google" ? "/connect/start" : `/connect/${a.provider}/start`;
+  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
 }
 
 function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
-  if (a.provider === "supabase") return <SupabaseCard a={a} csrf={csrf} />;
-  const nextMode = a.mode === "write" ? "read" : "write";
+  const health = accountHealth(a);
+  const access = accessWord(a);
+  const mail = mailWord(a);
+  const supabase = a.provider === "supabase";
+  const mailSwitch = a.provider === "google" || (a.provider === "microsoft" && a.mailGranted);
+  const needsMailGrant = (a.provider === "google" || a.provider === "microsoft") && !a.mailGranted;
+  const who = supabase ? (a.organization ? `${a.organization.name} (${a.organization.slug})` : "Organisation unknown") : a.email;
   return (
-    <article className="card stack" id={`account-${a.label}`}>
-      <header className="row">
-        <h3>
-          <code>{a.label}</code>
-        </h3>
-        <span className="badge">{a.provider}</span>
-        <span className={`badge ${a.mode === "write" ? "badge-ok" : "badge-warn"}`}>{a.mode === "write" ? "read + write" : "read-only"}</span>
-        <span className={`badge ${a.mail === "send" ? "badge-warn" : a.mail === "draft" ? "badge-ok" : ""}`}>mail: {a.mail}</span>
-        {a.token.ok ? <span className="badge badge-ok">token ok</span> : <span className="badge badge-err">token error</span>}
+    <article className="card acct" id={`account-${a.label}`} aria-labelledby={`acct-h-${a.label}`}>
+      <header className="acct-head">
+        <div className="acct-id">
+          <h4 id={`acct-h-${a.label}`}>
+            <code>{a.label}</code>
+          </h4>
+          <p className="acct-who">{who}</p>
+          {supabase && a.email && <p className="acct-meta">Authorised by {a.email}</p>}
+        </div>
+        <Status word={health.word} tone={health.tone} />
       </header>
-      <dl className="stack">
-        <div className="row">
-          <dt>E-mail</dt>
-          <dd>{a.email}</dd>
-        </div>
-        <div className="row">
-          <dt>Connected</dt>
-          <dd>
-            {a.connectedAt.slice(0, 10)} <span className="muted">({a.ageDays} days ago)</span>
-          </dd>
-        </div>
-        <div className="row">
-          <dt>Scopes</dt>
-          <dd>{a.scopes.join(", ")}</dd>
-        </div>
-        <div className="row">
-          <dt>Token</dt>
-          <dd>{a.token.ok ? `ok (checked ${a.token.checkedAt.slice(11, 19)} UTC)` : a.token.error}</dd>
-        </div>
-      </dl>
-      <div className="row">
-        <form method="post" action="/connect/action">
-          <Hidden csrf={csrf} action="mode" label={a.label} value={nextMode} />
-          <button type="submit" className="btn">
-            {nextMode === "read" ? "Make read-only" : "Allow writes"}
-          </button>
-        </form>
-        {(a.provider === "google" || (a.provider === "microsoft" && a.mailGranted)) && (
-          <form method="post" action="/connect/action" className="row">
-            <Hidden csrf={csrf} action="mail" label={a.label} />
-            <label className="field">
-              Mail{" "}
-              <select name="value" defaultValue={a.mail}>
-                <option value="off">off</option>
-                <option value="draft">draft only</option>
-                <option value="send">draft and send</option>
-              </select>
-            </label>
-            <button type="submit" className="btn">
-              Save mail
-            </button>
-          </form>
-        )}
-        {a.provider === "google" ? (
-          <a className="btn" href={`/connect/start?label=${encodeURIComponent(a.label)}&reconnect=1`}>
-            {a.gmail ? "Reconnect" : "Reconnect (grant Gmail)"}
-          </a>
+      <ul className="tags" aria-label="What the AI client may do">
+        <li className={`tag tag-${access.tone}`}>{access.word}</li>
+        {mail && <li className={`tag tag-${mail.tone}`}>{mail.word}</li>}
+      </ul>
+      {health.detail && (
+        <p className="acct-problem">
+          <b>What happened:</b> {health.detail}
+        </p>
+      )}
+      <p className="acct-meta">
+        Connected {a.connectedAt.slice(0, 10)} ({a.ageDays === 0 ? "today" : a.ageDays === 1 ? "1 day ago" : `${a.ageDays} days ago`})
+      </p>
+      <div className="settings">
+        {supabase ? (
+          <Switch csrf={csrf} action="mode" label={a.label} legend="Level" current={a.mode} choices={LEVEL_CHOICES} hint={`${LEVEL_HINT[a.mode] ?? ""} No level can delete a project, branch, organisation or backup.`} />
         ) : (
-          <a className="btn" href={`/connect/${a.provider}/start?label=${encodeURIComponent(a.label)}&reconnect=1`}>
-            {a.provider === "microsoft" && !a.mailGranted ? "Reconnect (grant Outlook mail)" : "Reconnect"}
-          </a>
+          <Switch
+            csrf={csrf}
+            action="mode"
+            label={a.label}
+            legend="Files"
+            current={a.mode === "read" ? "read" : "write"}
+            choices={MODE_CHOICES}
+            hint={a.mode === "read" ? "The AI client can find and read files but change nothing." : "The AI client can also create, move, rename, share and trash files. Nothing is ever deleted for good."}
+          />
+        )}
+        {mailSwitch && (
+          <Switch
+            csrf={csrf}
+            action="mail"
+            label={a.label}
+            legend="Mail"
+            current={a.mail}
+            choices={MAIL_CHOICES}
+            hint={
+              a.mail === "send"
+                ? "The AI client can send e-mail as this account without you seeing it first."
+                : a.mail === "draft"
+                  ? "The AI client can read mail and write drafts; you send them yourself."
+                  : "Mail is hidden from the AI client."
+            }
+          />
         )}
       </div>
-      <details>
-        <summary className="btn btn-danger">Disconnect…</summary>
-        <form method="post" action="/connect/action" className="stack">
-          <Hidden csrf={csrf} action="disconnect" label={a.label} />
-          <p className="muted">
-            Revokes Crossdrive&apos;s access at {a.provider} and deletes the stored token for <code>{a.label}</code>. Files are not touched.
-          </p>
-          <button type="submit" className="btn btn-danger">
-            Disconnect {a.label}
-          </button>
-        </form>
-      </details>
+      <div className="acct-actions">
+        <a className="btn" href={reconnectHref(a)}>
+          {needsMailGrant ? "Grant mail access" : "Reconnect"}
+        </a>
+        <Disconnect csrf={csrf} a={a} what={supabase ? "Projects are not touched." : "Files and mail are not touched."} />
+      </div>
     </article>
   );
 }
 
+// ---- services menu ---------------------------------------------------------------
+
+function LabelField({ id, defaultValue, placeholder, list, autoFocus }: { id: string; defaultValue?: string; placeholder: string; list?: string; autoFocus?: boolean }) {
+  return (
+    <label className="field" htmlFor={id}>
+      <span>Label</span>
+      <input
+        id={id}
+        name="label"
+        required
+        pattern={LABEL_PATTERN}
+        maxLength={24}
+        placeholder={placeholder}
+        defaultValue={defaultValue}
+        list={list}
+        title={LABEL_RULE}
+        aria-describedby={`${id}-rule`}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        autoFocus={autoFocus}
+      />
+      <small id={`${id}-rule`}>{LABEL_RULE}</small>
+    </label>
+  );
+}
+
+function ServiceCard({
+  s,
+  setup,
+  count,
+  primary,
+  prefill,
+  suggestions,
+}: {
+  s: ServiceDef;
+  setup: ServiceSetup;
+  count: number;
+  primary: boolean;
+  prefill: { label?: string; email?: string };
+  suggestions: string[];
+}) {
+  const fid = `connect-${s.id}`;
+  return (
+    <article className={`card service${setup.ready ? "" : " service-off"}${primary ? " service-primary" : ""}`} id={`service-${s.id}`} aria-labelledby={`${fid}-h`}>
+      <header className="service-head">
+        <h3 id={`${fid}-h`}>{s.name}</h3>
+        {s.beta && <span className="badge">Beta</span>}
+        <span className="service-count">{count === 0 ? "none connected" : `${count} connected`}</span>
+      </header>
+      <p className="service-gives">{s.gives}</p>
+      {setup.ready ? (
+        <form method="get" action={s.startPath} className="connect-form">
+          <LabelField
+            id={`${fid}-label`}
+            defaultValue={s.id === "google" ? prefill.label : undefined}
+            placeholder={s.id === "supabase" ? "db-main" : s.id === "google" ? (suggestions[0] ?? "work") : s.id === "dropbox" ? "files" : "office"}
+            list={s.id === "google" && suggestions.length > 0 ? "label-suggestions" : undefined}
+          />
+          {s.extra === "email" ? (
+            <label className="field" htmlFor={`${fid}-email`}>
+              <span>
+                E-mail <span className="optional">(optional)</span>
+              </span>
+              <input id={`${fid}-email`} name="email" type="email" maxLength={254} placeholder="alex@example.com" defaultValue={s.id === "google" ? prefill.email : undefined} />
+              <small>Pre-selects this account on the sign-in screen.</small>
+            </label>
+          ) : (
+            <label className="field" htmlFor={`${fid}-org`}>
+              <span>
+                Organisation slug <span className="optional">(optional)</span>
+              </span>
+              <input id={`${fid}-org`} name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              <small>Binds the label to this organisation. Needed when you can see more than one.</small>
+            </label>
+          )}
+          <div className="connect-submit">
+            <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
+              Connect {s.id === "google" ? "Google" : s.id === "microsoft" ? "Microsoft" : s.id === "dropbox" ? "Dropbox" : "Supabase"}
+            </button>
+            <p className="service-note">{s.startsAs}</p>
+          </div>
+        </form>
+      ) : (
+        <div className="needs-setup">
+          <p>
+            <Status word="Needs setup" tone="neutral" />
+          </p>
+          {setup.problem ? (
+            <p>{setup.problem}</p>
+          ) : (
+            <p>
+              This server is missing{" "}
+              {setup.missing.map((m, i) => (
+                <span key={m}>
+                  {i > 0 && (i === setup.missing.length - 1 ? " and " : ", ")}
+                  <code>{m}</code>
+                </span>
+              ))}
+              . Set {setup.missing.length === 1 ? "it" : "them"} in the hosting settings and redeploy.
+            </p>
+          )}
+          <p>
+            <a href={s.guide} rel="noopener">
+              Setup guide for {s.name}
+            </a>
+          </p>
+        </div>
+      )}
+    </article>
+  );
+}
+
+// ---- pages ---------------------------------------------------------------------
+
 export function SignedOutView({ error, googleProblem }: { error: string | null; googleProblem: string | null }) {
   return (
-    <main className="stack">
+    <main className="stack page-connect" aria-labelledby="page-h">
       <Steps signedIn={false} connected={0} />
-      <h1>Connect a cloud account</h1>
-      <ol className="stack">
-        <li>Sign in to manage this instance.</li>
-        <li>Then connect each cloud account under a label. Signing in does not connect anything by itself.</li>
-      </ol>
+      <header className="page-head">
+        <h1 id="page-h">Connect a cloud account</h1>
+        <p className="lede">Two steps, kept apart on purpose:</p>
+        <ol className="stack plain-steps">
+          <li>Sign in to manage this instance.</li>
+          <li>Then connect each cloud account under a label. Signing in does not connect anything by itself.</li>
+        </ol>
+      </header>
       {error && (
         <p className="notice notice-err" role="alert">
           {describeConnectError(error)}
@@ -226,7 +372,7 @@ export function SignedOutView({ error, googleProblem }: { error: string | null; 
           {googleProblem} See <a href="/setup">/setup</a>.
         </p>
       )}
-      <p>
+      <p className="page-links">
         <Link href="/">Home</Link> · <a href="/setup">Setup</a>
       </p>
     </main>
@@ -238,11 +384,10 @@ export interface AdminViewProps {
   csrf: string;
   accounts: AccountStatus[];
   warnings: string[];
-  google: boolean;
-  microsoft: boolean;
-  dropbox: boolean;
-  /** Supabase organisations (Management API OAuth app) configured. */
-  supabase?: boolean;
+  /** Per service: is the server configured for it, and if not, which variables are missing. */
+  setups: Record<ServiceId, ServiceSetup>;
+  storage: StoreKind;
+  version: string;
   mcpUrl: string;
   /** `connected=` from a provider callback. */
   connected: string | null;
@@ -252,25 +397,99 @@ export interface AdminViewProps {
   prefill: { label?: string; email?: string };
 }
 
+function Overview({ p }: { p: AdminViewProps }) {
+  const sum = dashboardSummary(p.accounts, p.setups, p.warnings);
+  const store = storageInfo(p.storage);
+  const storeTone: Tone = store.tone === "ok" ? "ok" : store.tone === "warn" ? "err" : "neutral";
+  return (
+    <section className="overview" aria-labelledby="overview-h">
+      <h2 id="overview-h" className="visually-hidden">
+        Overview
+      </h2>
+      <div className="tiles">
+        <div className="tile tile-count">
+          <p className="tile-label">Connected accounts</p>
+          <p className="tile-value">{sum.total}</p>
+          <ul className="tile-list">
+            {sum.byService.map((b) => (
+              <li key={b.id}>
+                <span>{b.name}</span> <b>{b.count}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="tile">
+          <p className="tile-label">Health</p>
+          <p className="tile-status">
+            <Status word={sum.healthy ? "Everything works" : sum.attention.length === 1 ? "1 thing needs attention" : `${sum.attention.length} things need attention`} tone={sum.healthy ? "ok" : "warn"} />
+          </p>
+          <p className="tile-note">
+            {sum.healthy
+              ? sum.total === 0
+                ? "Nothing is connected yet, so your AI client sees no accounts."
+                : "Every connected account answered just now."
+              : "Details are listed below."}
+          </p>
+        </div>
+        <div className="tile">
+          <p className="tile-label">Data is kept in</p>
+          <p className="tile-status">
+            <Status word={store.name} tone={storeTone} />
+          </p>
+          <p className="tile-note">
+            {store.consequence}
+            {store.guide && (
+              <>
+                {" "}
+                <a href="/setup#storage">Storage options</a>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="tile">
+          <p className="tile-label">Server</p>
+          <p className="tile-value tile-value-sm">v{p.version}</p>
+          <p className="tile-note">
+            <a href="/setup">Setup checklist</a> · <a href="/health">Health</a>
+          </p>
+        </div>
+      </div>
+      {!sum.healthy && (
+        <div className="notice notice-warn attention" role="status">
+          <h3>Needs attention</h3>
+          <ul>
+            {sum.attention.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function AdminView(p: AdminViewProps) {
   const { email, csrf, accounts } = p;
   const labels = accounts.map((a) => a.label);
   const suggestions = availableLabelSuggestions(labels);
-  const meMissing = p.google && adminNotConnected(email, accounts);
+  const meMissing = p.setups.google.ready && adminNotConnected(email, accounts);
   const meLabel = suggestLabelFor(email, labels);
   const none = accounts.length === 0;
-  // With nothing connected the add form is the only primary control, so it carries the admin's own account.
+  // With nothing connected the Google form is the only primary control, so it carries the admin's own account.
   const formEmail = p.prefill.email ?? (none && meMissing ? email : undefined);
   const formLabel = p.prefill.label ?? (none && meMissing ? meLabel : undefined);
   const justConnected = p.connected ? accounts.find((a) => a.label === p.connected) : undefined;
+  const groups = groupAccounts(accounts);
+  const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
 
   return (
-    <main className="stack">
-      <Steps signedIn connected={accounts.length} />
-      <h1>Connect a cloud account</h1>
-      <p className="muted">
-        Signed in as <b>{email}</b> to manage this instance.
-      </p>
+    <main className="stack page-connect page-wide" aria-labelledby="page-h">
+      <header className="page-head">
+        <h1 id="page-h">Connections</h1>
+        <p className="lede">
+          Signed in as <b>{email}</b> to manage this instance.
+        </p>
+      </header>
 
       {p.connected && (
         <section className="notice notice-ok stack" role="status">
@@ -295,12 +514,12 @@ export function AdminView(p: AdminViewProps) {
       )}
 
       {meMissing && (
-        <section className="notice notice-warn stack">
+        <section className="notice notice-info stack">
           <p>
-            You are signed in as <b>{email}</b>. Signing in only opens this admin page — <b>{email}</b> is not connected yet.
+            Signing in only opens this page: <b>{email}</b> is not connected yet.
           </p>
           {none ? (
-            <p>The form below is filled in for it; check the label and press Connect Google.</p>
+            <p>The Google form below is filled in for it; check the label and press Connect Google.</p>
           ) : (
             <form method="get" action="/connect/start" className="row">
               <input type="hidden" name="email" value={email} />
@@ -312,13 +531,13 @@ export function AdminView(p: AdminViewProps) {
                 className="input-label"
                 name="label"
                 required
-                pattern="[a-z][a-z0-9\-]{0,23}"
+                pattern={LABEL_PATTERN}
                 maxLength={24}
                 defaultValue={meLabel}
+                title={LABEL_RULE}
                 autoCapitalize="none"
                 autoCorrect="off"
                 aria-label="Label"
-                autoFocus
               />
               <button type="submit" className="btn btn-primary">
                 Connect
@@ -328,116 +547,74 @@ export function AdminView(p: AdminViewProps) {
         </section>
       )}
 
-      {p.warnings.length > 0 && (
-        <div className="stack">
-          {p.warnings.map((w) => (
-            <p key={w} className="notice notice-warn">
-              {w}
-            </p>
+      <Overview p={p} />
+
+      <section className="stack" id="add" aria-labelledby="services-h">
+        <div className="section-head">
+          <h2 id="services-h">{none ? "Connect your first account" : "Connect a service"}</h2>
+          <p className="section-sub">
+            Give each account a short <b>label</b> such as <code>work</code> or <code>personal</code>; your AI client then addresses it as <code>work:/Folder</code>. You can connect
+            several accounts of the same service under different labels.
+          </p>
+        </div>
+        <datalist id="label-suggestions">
+          {suggestions.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+        {suggestions.length > 0 && p.setups.google.ready && (
+          <p className="row chips">
+            <span className="muted">Label ideas:</span>
+            {suggestions.map((s) => (
+              <a key={s} className="chip" href={`/connect?label=${s}${formEmail ? `&email=${encodeURIComponent(formEmail)}` : ""}#service-google`}>
+                {s}
+              </a>
+            ))}
+          </p>
+        )}
+        <div className="services">
+          {SERVICES.map((s) => (
+            <ServiceCard
+              key={s.id}
+              s={s}
+              setup={p.setups[s.id]}
+              count={count(s.id)}
+              primary={s.id === "google"}
+              prefill={{ label: formLabel, email: formEmail }}
+              suggestions={suggestions}
+            />
           ))}
         </div>
-      )}
-
-      <section className="card card-primary stack" id="add">
-        <h2>{none ? "Connect your first account" : "Add an account"}</h2>
-        {none && <p>No accounts are connected yet, so your AI client would see nothing. Connect one here.</p>}
-        <p className="muted">
-          New Google and Microsoft accounts start with read + write and mail (Gmail or Outlook) as drafts only; change that on the account&apos;s card afterwards.
-        </p>
-        <form method="get" action="/connect/start" className="stack">
-          <label className="field">
-            <span>Label</span>
-            <input
-              name="label"
-              required
-              pattern="[a-z][a-z0-9\-]{0,23}"
-              maxLength={24}
-              placeholder={suggestions[0] ?? "work"}
-              defaultValue={formLabel}
-              list="label-suggestions"
-              autoCapitalize="none"
-              autoCorrect="off"
-            />
-            <small>
-              A short name you choose, e.g. <code>work</code> or <code>personal</code>. You will address files as <code>work:/Folder</code>.
-              Lower-case letters, digits and hyphens, starting with a letter.
-            </small>
-          </label>
-          <datalist id="label-suggestions">
-            {suggestions.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
-          {suggestions.length > 0 && (
-            <p className="row chips">
-              <span className="muted">Suggestions:</span>
-              {suggestions.map((s) => (
-                <a key={s} className="chip" href={`/connect?label=${s}${formEmail ? `&email=${encodeURIComponent(formEmail)}` : ""}#add`}>
-                  {s}
-                </a>
-              ))}
-            </p>
-          )}
-          <label className="field">
-            <span>E-mail (optional)</span>
-            <input name="email" type="email" maxLength={254} placeholder="alex@example.com" defaultValue={formEmail} />
-            <small>Optional: pre-selects this Google account on the next screen.</small>
-          </label>
-          <div className="row">
-            {p.google && (
-              <button type="submit" className="btn btn-primary">
-                Connect Google
-              </button>
-            )}
-            {p.microsoft && (
-              <button type="submit" formAction="/connect/microsoft/start" className="btn">
-                Connect Microsoft
-              </button>
-            )}
-            {p.dropbox && (
-              <button type="submit" formAction="/connect/dropbox/start" className="btn">
-                Connect Dropbox
-              </button>
-            )}
-          </div>
-          {(p.microsoft || p.dropbox) && <p className="muted">Microsoft (OneDrive) and Dropbox support is beta and not yet tested against live accounts.</p>}
-        </form>
       </section>
 
-      {p.supabase && (
-        <section className="card stack" id="add-supabase">
-          <h2>Add a Supabase organisation</h2>
-          <p className="muted">
-            One label per organisation. New labels start at level read (listings, read-only SQL, logs, advisors); raise it on the card afterwards. Beta: not yet tested
-            against a live Supabase account.
+      <section className="stack" id="accounts" aria-labelledby="accounts-h">
+        <div className="section-head">
+          <h2 id="accounts-h">Connected accounts</h2>
+          <p className="section-sub">
+            Changes apply at once. Options marked with a dashed amber border give the AI client more power.
           </p>
-          <form method="get" action="/connect/supabase/start" className="stack">
-            <label className="field">
-              <span>Label</span>
-              <input name="label" required pattern="[a-z][a-z0-9\-]{0,23}" maxLength={24} placeholder="db-main" autoCapitalize="none" autoCorrect="off" />
-            </label>
-            <label className="field">
-              <span>Organisation slug (optional)</span>
-              <input name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/<slug>" autoCapitalize="none" autoCorrect="off" />
-              <small>Pre-selects the organisation on Supabase&apos;s screen and binds the label to it. Needed when your authorisation covers more than one organisation.</small>
-            </label>
-            <div className="row">
-              <button type="submit" className="btn">
-                Connect Supabase
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
-
-      <section className="stack">
-        <h2>Connected accounts</h2>
-        {none ? <p className="muted">None yet.</p> : accounts.map((a) => <AccountCard key={a.label} a={a} csrf={csrf} />)}
+        </div>
+        {none ? (
+          <p className="empty">None yet. Connect one above.</p>
+        ) : (
+          groups.map((g) => (
+            <section key={g.service.id} className="acct-group" aria-labelledby={`group-${g.service.id}`}>
+              <h3 id={`group-${g.service.id}`}>
+                {g.service.name} <span className="group-count">{g.accounts.length}</span>
+              </h3>
+              <div className="acct-grid">
+                {g.accounts.map((a) => (
+                  <AccountCard key={a.label} a={a} csrf={csrf} />
+                ))}
+              </div>
+            </section>
+          ))
+        )}
       </section>
 
       {!none && (
-        <section className="card stack">
-          <h2>Add Crossdrive to your AI client</h2>
+        <section className="card stack" aria-labelledby="client-h">
+          <h2 id="client-h">Add Crossdrive to your AI client</h2>
           <p className="muted">Add this URL as a custom connector (remote MCP server). The client asks you to sign in and approve it.</p>
           <pre className="endpoint" aria-label="MCP endpoint URL" title="Click to select">
             <code>{p.mcpUrl}</code>
@@ -446,20 +623,20 @@ export function AdminView(p: AdminViewProps) {
       )}
 
       {!none && (
-        <section className="card stack">
-          <h2>Disconnect everything</h2>
+        <section className="card card-danger stack" aria-labelledby="kill-h">
+          <h2 id="kill-h">Disconnect everything</h2>
           <p className="muted">
-            Kill switch: revokes every connected account&apos;s access and deletes all stored tokens. AI clients keep their Crossdrive login
-            but see no accounts; to sign them out as well, rotate CROSSDRIVE_JWT_SECRET and redeploy.
+            Kill switch: revokes every connected account&apos;s access and deletes all stored sign-ins. AI clients keep their Crossdrive login but see no accounts; to sign
+            them out as well, rotate CROSSDRIVE_JWT_SECRET and redeploy.
           </p>
-          <details>
+          <details className="danger">
             <summary className="btn btn-danger">Disconnect everything…</summary>
-            <form method="post" action="/connect/action" className="stack">
+            <form method="post" action="/connect/action" className="stack danger-body">
               <Hidden csrf={csrf} action="disconnect-all" />
               <label className="row">
                 <input type="checkbox" name="confirm" value="yes" required /> Yes, disconnect all {accounts.length} account(s)
               </label>
-              <button type="submit" className="btn btn-danger">
+              <button type="submit" className="btn btn-danger btn-solid-danger">
                 Disconnect everything
               </button>
             </form>
@@ -467,7 +644,7 @@ export function AdminView(p: AdminViewProps) {
         </section>
       )}
 
-      <p>
+      <p className="page-links">
         <Link href="/">Home</Link> · <a href="/setup">Setup</a> · <a href="/health">Health</a>
       </p>
     </main>
