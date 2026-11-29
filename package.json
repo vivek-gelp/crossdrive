@@ -19,7 +19,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@mtcute/node": "0.32.8",
     "@vercel/blob": "^2.8.2",
-    "jose": "^6.2.16",
+    "jose": "^6.2.18",
     "mammoth": "^1.13.0",
     "mcp-handler": "^2.3.1",
     "next": "^15.5.29",
