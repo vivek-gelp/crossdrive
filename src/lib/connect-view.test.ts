@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AdminView, SignedOutView, type AdminViewProps } from "../../app/connect/view";
 import { allServiceSetups } from "./connect-dashboard";
+import { SERVICES as KIT_SERVICES } from "./services/index";
 import type { AccountStatus } from "./status";
 
 function account(label: string, email: string): AccountStatus {
@@ -73,7 +74,7 @@ describe("/connect view", () => {
     expect(html).toContain("docs/setup-supabase-orgs.md");
     expect(html).not.toContain('action="/connect/microsoft/start"');
     expect(html).not.toContain('action="/connect/dropbox/start"');
-    expect(t.match(/Beta/g)?.length).toBe(4);
+    expect(t.match(/Beta/g)?.length).toBe(3 + KIT_SERVICES.filter((s) => s.beta).length);
   });
 
   it("token services: a password form posting to the generic route, with steps and minimal permissions", () => {

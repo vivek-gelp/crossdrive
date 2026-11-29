@@ -132,8 +132,10 @@ describe.each(ids)("service %s", (id) => {
     sent = [];
   }
 
-  /** Requests other than GET/HEAD that are not declared read-only POSTs. */
-  const undeclaredWrites = () => sent.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(def, r.method, r.url));
+  /** The kit's own OAuth refresh POSTs to the token endpoint; that is credential upkeep, not a call to the service API. */
+  const isTokenRefresh = (r: { method: string; url: string }) => def.auth.kind === "oauth" && r.method === "POST" && r.url.split("?")[0] === def.auth.tokenUrl;
+  /** Requests other than GET/HEAD that are not declared read-only POSTs (or the OAuth token refresh). */
+  const undeclaredWrites = () => sent.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !isDeclaredReadOnlyPost(def, r.method, r.url) && !isTokenRefresh(r));
 
   const noSecret = (s: string) => {
     for (const v of secretValues) expect(s.includes(v), "a credential leaked").toBe(false);

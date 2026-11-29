@@ -12,6 +12,7 @@ import {
   serviceSetup,
   serviceState,
 } from "./connect-dashboard";
+import { SERVICE_CATEGORIES } from "./services/types";
 import type { AccountStatus } from "./status";
 
 function acct(label: string, over: Partial<AccountStatus> = {}): AccountStatus {
@@ -115,7 +116,15 @@ describe("dashboard summary and grouping", () => {
       "work: needs reconnecting (the stored sign-in no longer works).",
       'old: Gmail not granted; use "Grant mail access" on its card if you want mail.',
     ]);
-    expect(s.notSetUp).toEqual(["Microsoft OneDrive & Outlook", "Supabase"]);
+    // Every OAuth service without its env vars is listed, core and kit alike; token services never are.
+    const expected = SERVICES.filter((x) => x.id !== "google" && x.envVars.length > 0 && setups[x.id]?.ready === false).map((x) => x.name);
+    expect(expected).toEqual(expect.arrayContaining(["Microsoft OneDrive & Outlook", "Supabase"]));
+    expect(s.notSetUp).toEqual(expected);
+    for (const x of SERVICES.filter((x) => x.kind === "token")) expect(s.notSetUp).not.toContain(x.name);
+    for (const x of SERVICES.filter((x) => x.kind === "redirect" && x.id !== "google")) {
+      expect(setups[x.id]?.ready === false).toBe(s.notSetUp.includes(x.name));
+      if (!setups[x.id]?.ready) expect(setups[x.id]?.missing).toEqual(x.envVars.map((v) => v.name));
+    }
   });
 
   it("healthy when every account works and Google is set up; Google missing is attention", () => {
@@ -128,7 +137,9 @@ describe("dashboard summary and grouping", () => {
   it("token services are always ready; the catalogue groups by category; a service shows its state", () => {
     const setups0 = allServiceSetups({});
     expect(setups0.github).toEqual({ ready: true, missing: [] });
-    expect(servicesByCategory().map((g) => g.category)).toEqual(["Files & mail", "Code", "Data"]);
+    const cats = servicesByCategory().map((g) => g.category);
+    expect(cats).toEqual(SERVICE_CATEGORIES.filter((c) => cats.includes(c)));
+    expect(cats).toEqual(expect.arrayContaining(["Files & mail", "Code", "Data"]));
     expect(serviceState(setups0.github, 0).word).toBe("Ready to connect");
     expect(serviceState(setups0.microsoft, 0).word).toBe("Needs setup");
     expect(serviceState(setups0.github, 2)).toEqual({ word: "2 connected", tone: "ok" });

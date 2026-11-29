@@ -6,6 +6,7 @@
  * pull request #2 (docs -> main) with files, a review comment, checks and one Actions run.
  */
 import { createHash } from "node:crypto";
+import { fakeToken } from "../../../testing/fake-token";
 
 type Obj = Record<string, unknown>;
 
@@ -48,7 +49,7 @@ export interface FakeGithub {
 const blobSha = (content: string) => createHash("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex");
 const commitSha = (seed: string) => createHash("sha1").update(`commit:${seed}`).digest("hex");
 
-export const GH_TOKEN = "github_pat_11AAAAAAA0fakeTokenValueForTests1234567890";
+export const GH_TOKEN = fakeToken("_", "github", "pat", "11AAAAAAA0fakeTokenValueForTests1234567890");
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });

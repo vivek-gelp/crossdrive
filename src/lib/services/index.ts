@@ -4,11 +4,27 @@
  * conformance test (conformance.test.ts) all read this list.
  */
 import { github } from "./github/service";
+import { slack } from "./slack/service";
+import { notion } from "./notion/service";
+import { linear } from "./linear/service";
+import { atlassian } from "./atlassian/service";
+import { hubspot } from "./hubspot/service";
+import { stripe } from "./stripe/service";
+import { xero } from "./xero/service";
+import { quickbooks } from "./quickbooks/service";
 import { matchReadOnlyPost } from "./readonly-post";
 import type { ServiceDef } from "./types";
 
 export const SERVICES = [
   github,
+  slack,
+  notion,
+  linear,
+  atlassian,
+  hubspot,
+  stripe,
+  xero,
+  quickbooks,
   // Add one line per service above this comment, e.g. `slack,` (imported from "./slack/service").
 ] as const satisfies readonly ServiceDef[];
 
