@@ -105,6 +105,31 @@ Agents have deleted data they were told to leave alone. The rule is that safety 
 - The append-only audit log records each completed write: tool, account, affected item and actor, grouped by batch id.
   Mail entries also carry the recipients, the subject and attachment file names; never bodies.
 
+### Supabase organisations (beta)
+
+Supabase labels (see [setup-supabase-orgs.md](setup-supabase-orgs.md)) reach databases, so the same rules apply with
+SQL in place of files. **BETA: not yet tested against a live Supabase account.**
+
+- Each label is bound to one organisation at connect time; every project tool first fetches the project and refuses it
+  unless it belongs to that organisation, even when the token itself could reach it.
+- Levels are enforced in code and read fresh before every Management API call: `read` (default), `write` (arbitrary
+  SQL and migrations), `manage` (create, pause, restore projects). Read-only MCP tokens only get the read-level tools.
+  The OAuth app's scopes at Supabase are a second, outer limit.
+- **SQL at level `write` can still drop tables and delete rows**, and Crossdrive cannot undo it. That is why new
+  labels start at `read`. Both SQL write tools accept `dryRun`.
+- `supabase_query` has two gates: the server refuses anything but one SELECT-like statement without data- or
+  schema-changing keywords or side-effect functions (comments, literals and quoted identifiers are blanked before the
+  check), and the statement then runs through Supabase's read-only endpoint as `supabase_read_only_user`.
+- Creating a project needs level `manage`, a dry run shows the organisation's plan, and the real run needs
+  `confirmCost: true`. The generated database password is never stored or returned.
+- No tool deletes a project, branch, organisation or backup, and none may be added.
+- Rows, catalog names, generated types and log lines are returned under an untrusted-content notice.
+- No tool returns secret or service-role keys, JWT secrets or database passwords: `supabase_api_info` keeps only
+  publishable keys and the legacy anon key, and drops anything that looks like a secret key.
+- The audit log records SQL as a SHA-256, length, statement count and leading keywords only, never the text or rows.
+- Disconnecting revokes the authorisation at Supabase. A rotated refresh token is saved compare-and-set before it is
+  used, so concurrent instances and level changes cannot lock the label out or be undone.
+
 ### Hosting and availability
 
 - Responses are size-capped and paged; Google rate-limit responses are retried with backoff.
@@ -185,7 +210,7 @@ only against in-memory fakes of their APIs; do not rely on it for the only copy 
 
 ## Deliberately not built
 
-- Permanent delete, in any form, on any provider.
+- Permanent delete, in any form, on any provider; for Supabase, deleting a project, branch, organisation or backup.
 - Forwarding filters or mail rules.
 - Fetching URLs found inside documents or mail.
 - Unattended or arbitrary-recipient mail send as a default.
@@ -197,6 +222,7 @@ only against in-memory fakes of their APIs; do not rely on it for the only copy 
 ## Your responsibilities
 
 - Keep `CROSSDRIVE_ALLOWED_EMAILS` short.
-- Use read-only mode and mail mode `off` or `draft` for accounts where you do not need more.
+- Use read-only mode and mail mode `off` or `draft` for accounts where you do not need more; keep Supabase labels at
+  level `read` unless a task needs `write` or `manage`, and lower them again afterwards.
 - Publish the Google app to Production so tokens do not expire, and keep the client secret private.
 - Review the audit log occasionally with the `audit` tool.

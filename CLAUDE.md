@@ -3,8 +3,8 @@
 Guide for people and AI agents working on Crossdrive. User-facing documentation is in `README.md` and `docs/`.
 
 Crossdrive is a self-hosted remote MCP server (Streamable HTTP) that exposes several Google Drive and Gmail accounts,
-and in beta OneDrive and Dropbox accounts, under user-chosen labels. Stack: Next.js (app router), TypeScript (strict),
-`mcp-handler`, `jose`, `@vercel/blob`, raw Drive v3 and Gmail v1 REST over `fetch`, pnpm 10, Node 24. Deployed on Vercel.
+and in beta OneDrive and Dropbox accounts and Supabase organisations, under user-chosen labels. Stack: Next.js (app
+router), TypeScript (strict), `mcp-handler`, `jose`, `@vercel/blob`, raw Drive v3 and Gmail v1 REST over `fetch`, pnpm 10, Node 24. Deployed on Vercel.
 The MCP endpoint is `/api/mcp`; admin pages are `/connect` and `/setup`; `/health` reports status without secrets.
 
 ## Commands
@@ -35,22 +35,28 @@ before opening a pull request.
 | `src/lib/ops.ts`, `batch.ts`, `permissions.ts`, `copytree.ts`, `upload.ts`, `duplicates.ts`, `changes.ts` | Write and read logic shared by single tools and `batch` |
 | `src/lib/drive.ts`, `gmail.ts`, `google.ts` | Google REST clients and OAuth helpers |
 | `src/lib/mail.ts`, `mime.ts` | Mail composition, attachments, MIME building |
-| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_*` are set, else private Blob, else memory; schema in `supabase/schema.sql`), append-only audit log |
+| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`), append-only audit log |
 | `src/lib/jwt.ts`, `oauth.ts` | HS256 JWT artefacts with a `use` claim; OAuth logic |
 | `src/lib/paths.ts`, `naming.ts`, `readers.ts` | `label:/path` resolution, optional naming rule, PDF/docx/xlsx/text extraction |
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |
 | `scripts/bulk-upload.mjs`, `scripts/lib/` | Local bulk uploader (Node 20+, no dependencies) and its tested helpers |
+| `src/lib/providers/supabase-*.ts` | Supabase organisations (BETA): `supabase-auth.ts` OAuth, refresh with rotation, revoke; `supabase-connect.ts` connect flow and organisation binding (routes under `app/connect/supabase/`); `supabase-api.ts` Management API client; `supabase-ops.ts` level gate, organisation check, read-only SQL gate, SQL fingerprints for the audit log, operations; `supabase-tools.ts` the `supabase_*` tools; fake API in `providers/testing/fakeSupabaseApi.ts` |
 | `docs/` | Setup guides, security, tools reference, changelog, Google verification pack |
 
 Provider code for OneDrive and Dropbox (BETA, not yet tested against live accounts) lives in `src/lib/providers/`; see
 `docs/providers.md`. `providers/guards.ts` `assertGoogleAccount` keeps non-Google labels out of the Drive/Gmail tools
-(called in `ctxFor` and `mailCtxFor`). Token checks and revocation for those providers are registered in `status.ts`
-and `accounts.ts`.
+(called in `ctxFor` and `mailCtxFor`), `assertStorageAccount` keeps Supabase labels out of the `cloud_*` tools and
+`transfer`, and `assertSupabaseAccount` keeps other labels out of the `supabase_*` tools. Token checks and revocation
+for those providers are registered in `status.ts` and `accounts.ts`. Supabase organisations (BETA, not yet tested
+against a live account) are one label each, bound to one organisation; `mode` on them is a level (`read` default,
+`write`, `manage`); see `docs/setup-supabase-orgs.md`. Do not confuse them with the Supabase storage backend
+(`store-supabase.ts`, `docs/setup-supabase.md`).
 
 ## Invariants (do not break these)
 
 1. **Trash is the only delete.** No tool may permanently delete a file or message, on any provider, and none may be
-   added. `drive.ts` deliberately has no `files.delete`. `unshare` removes a permission, never a file.
+   added; no `supabase_*` tool may delete a project, branch, organisation or backup. `drive.ts` deliberately has no
+   `files.delete`. `unshare` removes a permission, never a file.
 2. **Gate in code, not prompts.** Read-only accounts, mail modes, the recipient allowlist and the naming rule are
    enforced by the server before any provider call. Never rely on tool annotations (`readOnlyHint`, `destructiveHint`)
    or on instructions in descriptions for safety; set annotations honestly but treat them as advisory.
@@ -81,7 +87,7 @@ parsers belong in `serverExternalPackages` in `next.config.ts`.
 - Tools use a zod `inputSchema` and a handler wrapped in `wrap()` so errors become `isError` text.
 - Route handlers export `runtime = "nodejs"` and `dynamic = "force-dynamic"`.
 - Tests sit beside the code as `*.test.ts`. Mock Drive with `fetchImpl` or `setDriveFetch()`, Gmail with
-  `setMailFetch()` and the fakes in `src/lib/testing/`, OneDrive/Dropbox with `src/lib/providers/testing/`, the store
+  `setMailFetch()` and the fakes in `src/lib/testing/`, OneDrive/Dropbox/Supabase Management API with `src/lib/providers/testing/`, the store
   with `setStore()`. No network in tests. Tests configure the legacy `VAULT_` names; `vitest.setup.ts` drops any
   `CROSSDRIVE_` variable from the environment so those take effect.
 - Write the test first when changing behaviour.
