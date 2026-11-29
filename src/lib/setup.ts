@@ -10,6 +10,7 @@ import {
   type EnvSource,
 } from "./config";
 import { baseUrlMismatch } from "./status";
+import { supabaseConfig, supabaseConfigProblem } from "./store-supabase";
 
 /**
  * First-run checklist for /setup. Public page, so it reports presence (true/false) only: never values, labels or
@@ -34,7 +35,9 @@ export const ENV_VARS: { key: string; prefixed: boolean; why: string; optional?:
   { key: "ALLOWED_EMAILS", prefixed: true, why: "comma-separated Google e-mails allowed to sign in" },
   { key: "GOOGLE_CLIENT_ID", prefixed: false, why: "Google OAuth web client" },
   { key: "GOOGLE_CLIENT_SECRET", prefixed: false, why: "Google OAuth web client" },
-  { key: "BLOB_READ_WRITE_TOKEN", prefixed: false, why: "set by attaching a private Vercel Blob store" },
+  { key: "SUPABASE_URL", prefixed: true, why: "https://<project-ref>.supabase.co; with the service key, selects the free Supabase store (recommended)", optional: true },
+  { key: "SUPABASE_SERVICE_KEY", prefixed: true, why: "Supabase service-role (secret) key; server-side only", optional: true },
+  { key: "BLOB_READ_WRITE_TOKEN", prefixed: false, why: "set by attaching a private Vercel Blob store; used when Supabase is not configured", optional: true },
   { key: "STATIC_TOKENS", prefixed: true, why: "optional full-access bearer tokens for clients without OAuth", optional: true },
   { key: "READONLY_TOKENS", prefixed: true, why: "optional read-only bearer tokens", optional: true },
 ];
@@ -68,6 +71,23 @@ function googleEnvCheck(key: string, value: string | undefined, why: string): Pi
   return { ok: true, detail: why };
 }
 
+/** Check id stays "blob" (its pre-Supabase name) so it is stable. */
+function storeCheck(src: EnvSource): SetupCheck {
+  const title = "Persistent store configured (accounts and the audit log survive restarts)";
+  const problem = supabaseConfigProblem(src);
+  if (problem) return { id: "blob", title, ok: false, detail: problem };
+  if (supabaseConfig(src)) {
+    return { id: "blob", title, ok: true, detail: "Supabase. Run supabase/schema.sql in the project's SQL editor once; a daily cron on /health keeps the free project awake." };
+  }
+  if (src.BLOB_READ_WRITE_TOKEN) return { id: "blob", title, ok: true, detail: "Vercel Blob. Supabase is the recommended free store; see docs/setup-supabase.md." };
+  return {
+    id: "blob",
+    title,
+    ok: false,
+    detail: `Set ${envName("SUPABASE_URL")} and ${envName("SUPABASE_SERVICE_KEY")} (recommended, see docs/setup-supabase.md) or attach a private Vercel Blob store.`,
+  };
+}
+
 export function setupChecks(opts: { env: EnvSource; requestOrigin: string; accounts: number | null }): SetupCheck[] {
   const src = opts.env;
   const out: SetupCheck[] = [];
@@ -95,7 +115,7 @@ export function setupChecks(opts: { env: EnvSource; requestOrigin: string; accou
   if (jwt) out.push({ id: "jwt-length", title: `${envName("JWT_SECRET")} decodes to at least 32 bytes`, ok: decodedLength(jwt) >= 32 });
   const enc = env("ENC_KEY", src);
   if (enc) out.push({ id: "enc-length", title: `${envName("ENC_KEY")} decodes to exactly 32 bytes`, ok: decodedLength(enc) === 32 });
-  out.push({ id: "blob", title: "Blob store attached (accounts persist)", ok: !!src.BLOB_READ_WRITE_TOKEN });
+  out.push(storeCheck(src));
   out.push({ id: "google", title: "Google OAuth client configured", ok: googleClientProblem(src) === null });
   const baseTitle = `${envName("BASE_URL")} matches the address you opened this page on`;
   if (resolved.source === "default") {

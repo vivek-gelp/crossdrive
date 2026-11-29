@@ -55,7 +55,7 @@ compares the other ways, including ones that need no new software.
 | | |
 |---|---|
 | **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project. No scope that permits permanent deletion is requested. |
-| **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in a private Vercel Blob store in your own Vercel account. The key is an environment variable only you hold. |
+| **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in your own store: a free Supabase project (recommended) or a private Vercel Blob store. The key is an environment variable only you hold. |
 | **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
 | **Defaults** | No permanent delete (trash only). Mail is draft-only for new accounts, and new accounts start read + write: switch a work account to read-only on its card right after connecting it. A "disconnect everything" button revokes every token. |
 
@@ -122,7 +122,9 @@ button creates a copy of the repo and needs a new name.
 1. **Create a Google OAuth client** in your own Google Cloud project, with the Drive and Gmail APIs enabled and the
    consent screen set to Internal (Workspace) or published to Production (personal Gmail).
    [Step by step](docs/setup-google.md).
-2. **Deploy to Vercel** with the button above, attach a Blob store, and paste the client id (it ends in
+2. **Deploy to Vercel** with the button above, create the store (a free Supabase project with
+   [`supabase/schema.sql`](supabase/schema.sql) run once, [step by step](docs/setup-supabase.md); or attach a private
+   Vercel Blob store), and paste the client id (it ends in
    `.apps.googleusercontent.com`) and secret. Generate the two secrets with `openssl rand -base64 32` (run it twice).
    The base URL is taken from Vercel's production domain; set `CROSSDRIVE_BASE_URL` only for a custom domain, and then
    to the deployment's own address, never the GitHub repository URL.
@@ -343,7 +345,8 @@ Copy `.env.example`. The legacy `VAULT_` prefix is still accepted for every `CRO
 | `CROSSDRIVE_OPERATOR`, `CROSSDRIVE_CONTACT` | Name and contact shown on the privacy and terms pages |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT` | OneDrive (BETA, not yet tested against live accounts); `MS_TENANT` is optional, default `common` |
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | Dropbox (BETA, not yet tested against live accounts) |
-| `BLOB_READ_WRITE_TOKEN` | Set by the Vercel Blob store |
+| `CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY` | Supabase project URL and service-role key: the recommended free store ([setup](docs/setup-supabase.md)). Used when both are set |
+| `BLOB_READ_WRITE_TOKEN` | Set by a Vercel Blob store; used when Supabase is not configured. Hobby plans allow only a few thousand Blob operations a month |
 
 ## Limits and non-goals
 

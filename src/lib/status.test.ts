@@ -115,6 +115,13 @@ describe("configWarnings", () => {
     expect(w.join(" ")).toMatch(/in-memory storage/);
     expect(w.join(" ")).not.toContain("cid");
   });
+  it("accepts Supabase instead of Blob and flags a half-configured Supabase store", () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    expect(configWarnings({ ...process.env, VAULT_SUPABASE_URL: "https://ref.supabase.co", VAULT_SUPABASE_SERVICE_KEY: "k" })).toEqual([]);
+    const w = configWarnings({ ...process.env, VAULT_SUPABASE_URL: "https://ref.supabase.co" }).join(" ");
+    expect(w).toMatch(/CROSSDRIVE_SUPABASE_SERVICE_KEY is not/);
+    expect(w).toMatch(/in-memory storage/);
+  });
   it("flags VAULT_BASE_URL that differs from the Vercel production host", () => {
     process.env.VERCEL_ENV = "production";
     process.env.VERCEL_PROJECT_PRODUCTION_URL = "my-vault.vercel.app";

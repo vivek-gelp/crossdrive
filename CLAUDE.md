@@ -35,7 +35,7 @@ before opening a pull request.
 | `src/lib/ops.ts`, `batch.ts`, `permissions.ts`, `copytree.ts`, `upload.ts`, `duplicates.ts`, `changes.ts` | Write and read logic shared by single tools and `batch` |
 | `src/lib/drive.ts`, `gmail.ts`, `google.ts` | Google REST clients and OAuth helpers |
 | `src/lib/mail.ts`, `mime.ts` | Mail composition, attachments, MIME building |
-| `src/lib/crypto.ts`, `store.ts`, `audit.ts` | AES-256-GCM token storage in private Blob, append-only audit log |
+| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_*` are set, else private Blob, else memory; schema in `supabase/schema.sql`), append-only audit log |
 | `src/lib/jwt.ts`, `oauth.ts` | HS256 JWT artefacts with a `use` claim; OAuth logic |
 | `src/lib/paths.ts`, `naming.ts`, `readers.ts` | `label:/path` resolution, optional naming rule, PDF/docx/xlsx/text extraction |
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |

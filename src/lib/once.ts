@@ -7,8 +7,9 @@ import { getStore } from "./store";
  * refused. Markers only need to outlive the artefact they guard (minutes), so old markers are never read again and
  * can be removed at any time.
  *
- * With Vercel Blob the create is atomic (allowOverwrite: false). With the in-memory store (no BLOB_READ_WRITE_TOKEN)
- * a marker lives only in the instance that wrote it, so the guarantee holds per instance: best effort, never an error.
+ * With Vercel Blob (allowOverwrite: false) and Supabase (ON CONFLICT DO NOTHING) the create is atomic. With the
+ * in-memory store (no persistent store configured) a marker lives only in the instance that wrote it, so the guarantee
+ * holds per instance: best effort, never an error.
  */
 
 /** `callback`: a Google sign-in return (keyed by Google's code), so Back on the consent screen is recognised. */

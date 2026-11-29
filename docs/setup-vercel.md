@@ -43,16 +43,24 @@ brake).
    `CROSSDRIVE_BASE_URL` is not needed on Vercel: Crossdrive reads the project's production domain from Vercel's
    `VERCEL_PROJECT_PRODUCTION_URL`. See step 4 for custom domains.
 
-3. When the clone flow offers a **Blob** store, create it. If it does not, do it in step 3 below.
+3. Skip the **Blob** store if the clone flow offers one when you use Supabase (step 3 below).
 
-## 3. Create the Blob store
+## 3. Create the store
 
-Crossdrive keeps encrypted tokens and the audit log in Vercel Blob. In the Vercel dashboard open your project, go to
+Crossdrive keeps encrypted tokens and the audit log in a store you own. Two are supported:
+
+- **Supabase (recommended, free).** Create a free project, run [`supabase/schema.sql`](../supabase/schema.sql) in its
+  SQL editor and set `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY`. A daily cron in `vercel.json`
+  keeps the free project from pausing. See [setup-supabase.md](setup-supabase.md).
+- **Vercel Blob.** On the Hobby plan Blob allows only a few thousand operations a month; an active deployment can use
+  them up, and Vercel then blocks the store (`403 Forbidden`) until the next month.
+
+When both are configured, Supabase is used. For Blob: in the Vercel dashboard open your project, go to
 **Storage**, **Create**, **Blob**, and create a store with **private** access. Connect it to the project for all
 environments. This adds `BLOB_READ_WRITE_TOKEN` automatically. The store lives in your Vercel account; nobody else has
 access to it.
 
-Without a Blob token (for example on your laptop) the app uses an in-memory store and forgets everything on restart.
+Without either store (for example on your laptop) the app uses an in-memory store and forgets everything on restart.
 
 ## 4. Check the base URL and add the redirect URIs
 
@@ -72,7 +80,7 @@ Optional variables are described in the [README configuration table](../README.m
 ## 5. First visit
 
 1. Open `<BASE_URL>/setup`. It is a checklist showing which required variables are present (under their `CROSSDRIVE_`
-   names; the legacy `VAULT_` names also count), whether a Blob store token is set, whether the secrets have the right
+   names; the legacy `VAULT_` names also count), whether a persistent store (Supabase or Blob) is configured, whether the secrets have the right
    length, whether the Google client ID and secret look real (not placeholders) and whether the base URL matches the
    address you opened. Fix anything marked fail and redeploy.
 2. Open `<BASE_URL>/connect`. Sign in with an email from `CROSSDRIVE_ALLOWED_EMAILS`. This only opens the admin
@@ -110,7 +118,12 @@ to environment variables or redirect URIs is listed there.
 
 ## Troubleshooting
 
-- `/setup` says the Blob store is missing: the store is not connected to this environment; connect it and redeploy.
+- `/setup` fails the persistent store: neither both Supabase variables nor a Blob token reach this environment; set
+  them (or connect the Blob store) and redeploy.
+- Every call fails with `Vercel Blob: Failed to fetch blob: 403 Forbidden`: the Blob store hit its monthly quota.
+  Switch to Supabase ([setup-supabase.md](setup-supabase.md)).
+- Every call fails with a `Supabase store: ... failed with HTTP ...` error: check the two variables, that
+  `supabase/schema.sql` was run, and that the project is not paused.
 - `/setup` fails `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` with "does not look like" or "placeholder": the variable
   still holds example text or a wrong value. Copy both from Google Cloud Console, Google Auth Platform, Clients, update
   the variables and redeploy. Left as is, Google answers "Error 401: invalid_client".

@@ -3,11 +3,12 @@ import { decryptJson, encryptJson } from "./crypto";
 import { encKey, isValidLabel, LABEL_RE } from "./config";
 import type { AccountLabel } from "./config";
 import { refreshAccessToken } from "./google";
+import { SupabaseStore, supabaseConfig } from "./store-supabase";
 
 /**
- * Persistence. Vercel Blob (private) when BLOB_READ_WRITE_TOKEN is present,
- * otherwise an in-memory map (loudly reported by /health; data is lost on
- * cold start).
+ * Persistence. Supabase Postgres (store-supabase.ts) when CROSSDRIVE_SUPABASE_URL and CROSSDRIVE_SUPABASE_SERVICE_KEY
+ * are both set, else Vercel Blob (private) when BLOB_READ_WRITE_TOKEN is present, otherwise an in-memory map (loudly
+ * reported by /health; data is lost on cold start).
  */
 
 export interface Account {
@@ -62,8 +63,10 @@ const ACCOUNTS_PATH = "accounts.enc";
 
 // ---- raw text store ---------------------------------------------------------
 
+export type StoreKind = "supabase" | "blob" | "memory";
+
 export interface TextStore {
-  kind: "blob" | "memory";
+  kind: StoreKind;
   read(path: string): Promise<string | null>;
   write(path: string, text: string): Promise<void>;
   /** Every path under `prefix`, sorted. */
@@ -187,7 +190,8 @@ let storeSingleton: TextStore | undefined;
 
 export function getStore(): TextStore {
   if (!storeSingleton) {
-    storeSingleton = process.env.BLOB_READ_WRITE_TOKEN ? new BlobStore() : new MemoryStore();
+    const sb = supabaseConfig();
+    storeSingleton = sb ? new SupabaseStore(sb) : process.env.BLOB_READ_WRITE_TOKEN ? new BlobStore() : new MemoryStore();
   }
   return storeSingleton;
 }
