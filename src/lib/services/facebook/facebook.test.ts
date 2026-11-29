@@ -95,6 +95,12 @@ describe("tokens", () => {
     expect(a.service?.identity).toBe("Acme Cafe");
     expect(a.service?.detail).toMatch(/only Page this token sees/);
     expect(JSON.stringify(await readAudit(5))).not.toContain(SU_TOKEN);
+    // The Page found at connect is stored, so the label stays bound even when the token later sees more Pages.
+    expect(a.service?.config).toMatchObject({ pageId: PAGE });
+    fb.pages.push({ id: "1000000000002", name: "Acme Bakery" });
+    const r = await call("facebook_page", { account: "fresh" });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.json?.result).toMatchObject({ id: PAGE });
   });
 
   it("refuses to guess when the token sees several Pages, and accepts a pasted Page token", async () => {

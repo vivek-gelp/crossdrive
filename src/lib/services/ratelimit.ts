@@ -3,7 +3,9 @@
  * marker `sendlimit/<service>/<label>/<slot>` (slot = time / minIntervalSec) with createIfAbsent, so two calls in the
  * same slot cannot both send; the markers of the last hour are the count. Markers older than an hour are removed:
  * they are Crossdrive's own bookkeeping rows (timestamps only, no content). Two calls racing across a slot boundary
- * can still both pass the interval check; the hourly cap holds within one call's margin.
+ * claim neighbouring slots; each, after creating its own marker, looks at both neighbours and backs off (removing its
+ * marker) when one holds a send less than the interval away, so at most one of them sends (possibly neither, never
+ * both). The hourly cap can still be exceeded by calls that race at the very same moment, by at most one per racer.
  */
 import { getStore } from "../store";
 import type { ServiceDef } from "./types";
@@ -55,7 +57,15 @@ export async function claimSend(def: ServiceDef, label: string, now = new Date()
   const slot = Math.floor(now.getTime() / (lim.minIntervalSec * 1000));
   const path = `${prefix(def, label)}${slot}`;
   const created = store.createIfAbsent ? await store.createIfAbsent(path, now.toISOString()) : (await store.read(path)) ? false : (await store.write(path, now.toISOString()), true);
-  if (!created) throw new Error(`${def.name}: another message for ${label} was sent a moment ago; wait ${wait(lim.minIntervalSec)} and try again. Nothing was sent.`);
+  const busy = `${def.name}: another message for ${label} was sent a moment ago; wait ${wait(lim.minIntervalSec)} and try again. Nothing was sent.`;
+  if (!created) throw new Error(busy);
+  for (const n of [slot - 1, slot + 1]) {
+    const at = Date.parse((await store.read(`${prefix(def, label)}${n}`)) ?? "");
+    if (Number.isFinite(at) && Math.abs(now.getTime() - at) < lim.minIntervalSec * 1000) {
+      if (store.remove) await store.remove(path).catch(() => undefined);
+      throw new Error(busy);
+    }
+  }
   if (store.remove) {
     const cutoff = now.getTime() - 2 * HOUR_MS;
     for (const p of await store.listPaths(prefix(def, label))) {

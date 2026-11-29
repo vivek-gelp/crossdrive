@@ -56,7 +56,8 @@ export const instagram = defineService({
   apiHosts: [GRAPH_HOST],
   async verify(api, creds) {
     const a = await igAccount(api, creds.config, "id,username,name");
-    return { identity: a.username ? `@${a.username}` : `Instagram ${a.id}`, detail: `${igLabel(a)}${a.name ? `, ${a.name}` : ""}${creds.config.igUserId ? "" : ", the only Instagram account this token reaches"}` };
+    // Store the account found now, so the label stays bound to it even if the token later reaches more accounts.
+    return { identity: a.username ? `@${a.username}` : `Instagram ${a.id}`, detail: `${igLabel(a)}${a.name ? `, ${a.name}` : ""}${creds.config.igUserId ? "" : ", the only Instagram account this token reaches"}`, config: { igUserId: a.id } };
   },
   levels: {
     read: "Reads the account's details, posts and reels, comments with replies, account and media insights, current stories and media it is tagged in.",

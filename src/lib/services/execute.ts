@@ -38,11 +38,25 @@ export function accountSecrets(account: Account): string[] {
   return [...Object.values(account.secrets ?? {}), account.refresh_token].filter(Boolean);
 }
 
+/**
+ * A failed real run. `writeAttempted` is true when a write request (HTTP other than GET/HEAD, or a declared write
+ * operation) had already been sent, or run() had returned: the service may have acted, so a retry could act twice.
+ */
+export class WriteFailure extends Error {
+  constructor(
+    message: string,
+    readonly writeAttempted: boolean,
+  ) {
+    super(message);
+    this.name = "WriteFailure";
+  }
+}
+
 /** The write clients of one call; transport services share one connection between plan() and run(). */
-function clients(def: ServiceDef, tool: WriteDef, account: Account) {
-  const api = apiForAccount(def, account, { readOnly: false, allowDelete: tool.deletes !== undefined });
+function clients(def: ServiceDef, tool: WriteDef, account: Account, onWriteAttempt?: () => void) {
+  const api = apiForAccount(def, account, { readOnly: false, allowDelete: tool.deletes !== undefined, ...(onWriteAttempt ? { onWriteAttempt } : {}) });
   const creds = credsOf(account);
-  const rpc = rpcFor(def, creds, "write", accountSecrets(account));
+  const rpc = rpcFor(def, creds, "write", accountSecrets(account), onWriteAttempt);
   const ctx = (readOnly: boolean): ServiceCtx => ({
     label: account.label,
     config: creds.config,
@@ -64,15 +78,19 @@ export async function planWrite(def: ServiceDef, tool: WriteDef, account: Accoun
   }
 }
 
-/** plan(), run(), audit. Errors are thrown with every credential redacted. */
+/** plan(), run(), audit. Errors are thrown as WriteFailure with every credential redacted. */
 export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account, args: Record<string, unknown>, meta: WriteMeta): Promise<{ plan: PlanText; result: unknown; auditId: string }> {
   const secrets = accountSecrets(account);
-  const { ctx, close } = clients(def, tool, account);
+  let attempted = false;
+  const { ctx, close } = clients(def, tool, account, () => {
+    attempted = true;
+  });
   try {
     if (tool.publishes) await assertSendAllowed(def, account.label);
     const plan = planText(await tool.plan(ctx(true), args));
     if (tool.publishes) await claimSend(def, account.label);
     const result = await tool.run(ctx(false), args);
+    attempted = true;
     const fields = tool.audit(args, result);
     const entry = await appendAudit({
       tool: tool.name,
@@ -86,7 +104,7 @@ export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account
     });
     return { plan, result, auditId: entry.id };
   } catch (e) {
-    throw new Error(redact(e instanceof Error ? e.message : String(e), secrets));
+    throw new WriteFailure(redact(e instanceof Error ? e.message : String(e), secrets), attempted);
   } finally {
     await close();
   }

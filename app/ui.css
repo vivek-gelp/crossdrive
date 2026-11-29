@@ -1215,6 +1215,33 @@ details.service-connect[open] > summary {
   color: var(--text-muted);
 }
 
+.acct-facts {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.acct-facts dl {
+  margin: 6px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+.acct-facts dt {
+  font-weight: 600;
+}
+
+.acct-facts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.acct-facts code {
+  font-size: 0.82rem;
+  word-break: break-all;
+}
+
 .acct-problem {
   font-size: 0.88rem;
   background: var(--err-bg);

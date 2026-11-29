@@ -36,7 +36,8 @@ export async function POST(req: Request) {
   try {
     switch (form.get("action")) {
       case "approve": {
-        const r = await approveItem(label, id, admin);
+        // "Send again anyway" on an item whose last try may have been sent: an explicit second confirmation.
+        const r = await approveItem(label, id, admin, { confirmUnknown: form.get("confirm") === "unknown" });
         return back("notice", `Sent from ${label}: ${r.summary} (audit ${r.auditId}).`);
       }
       case "reject":

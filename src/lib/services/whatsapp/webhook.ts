@@ -8,13 +8,15 @@
  * metadata.phone_number_id is the label's number are kept. Inbound messages and status updates are stored encrypted
  * (inbox.ts); media is recorded as type and id only, never downloaded. Retried deliveries are ignored by message id.
  *
- * A label that is not a WhatsApp account, or has no app secret stored, has no webhook: 404 for GET and POST alike.
- * Handlers never throw: an unexpected failure after the signature check answers 500, so Meta retries later.
+ * A label that is not a WhatsApp account, or has no app secret stored, has no webhook. So that nobody can probe which
+ * labels exist, every refusal answers the same 404 "Not found": unknown label, wrong verify token, bad signature.
+ * Bodies over MAX_BODY_BYTES are refused (413) before the label is looked up, while reading, never buffered whole.
+ * Every answer is plain text with no-store. Handlers never throw: an unexpected failure answers 500, so Meta retries.
  */
+import { timingSafeEqual } from "node:crypto";
 import { isValidLabel } from "../../config";
-import { getAccount } from "../../store";
 import { digitsOf } from "./api";
-import { contactKey, recordInbound, recordStatus, signatureValid, webhookVerifyToken, whatsappAccountSecret, type InboundRow } from "./inbox";
+import { contactKey, hookAccountOf, recordInbound, recordStatus, signatureValid, webhookVerifyToken, whatsappAccountSecret, type InboundRow } from "./inbox";
 
 type Obj = Record<string, unknown>;
 
@@ -25,7 +27,7 @@ const plain = (status: number, text: string) => new Response(text, { status, hea
 
 async function hookAccount(label: string) {
   if (!isValidLabel(label)) return undefined;
-  const a = await getAccount(label, { fresh: true }).catch(() => undefined);
+  const a = await hookAccountOf(label);
   const appSecret = whatsappAccountSecret(a);
   return a && appSecret ? { account: a, appSecret, phoneNumberId: a.service?.config?.phoneNumberId ?? "" } : undefined;
 }
@@ -35,11 +37,36 @@ export async function handleVerify(req: Request, label: string): Promise<Respons
     if (!(await hookAccount(label))) return plain(404, "Not found");
     const q = new URL(req.url).searchParams;
     const challenge = q.get("hub.challenge") ?? "";
-    if (q.get("hub.mode") !== "subscribe" || q.get("hub.verify_token") !== webhookVerifyToken(label) || !/^[A-Za-z0-9_-]{1,200}$/.test(challenge)) return plain(403, "Forbidden");
+    if (q.get("hub.mode") !== "subscribe" || !sameText(q.get("hub.verify_token") ?? "", webhookVerifyToken(label)) || !/^[A-Za-z0-9_-]{1,200}$/.test(challenge)) return plain(404, "Not found");
     return plain(200, challenge);
   } catch {
     return plain(500, "Error");
   }
+}
+
+function sameText(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** The raw body bytes, or undefined once more than `max` bytes arrived (the rest is not read). */
+export async function readCapped(req: Request, max: number): Promise<Uint8Array | undefined> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts);
 }
 
 const TEXT_TYPES = ["text", "button", "interactive", "reaction"];
@@ -146,16 +173,15 @@ export async function ingest(label: string, phoneNumberId: string, payload: unkn
 
 export async function handleDelivery(req: Request, label: string): Promise<Response> {
   try {
-    const hook = await hookAccount(label);
-    if (!hook) return plain(404, "Not found");
     const len = Number(req.headers.get("content-length") ?? "0");
     if (len > MAX_BODY_BYTES) return plain(413, "Too large");
-    const raw = await req.text();
-    if (raw.length > MAX_BODY_BYTES) return plain(413, "Too large");
-    if (!signatureValid(raw, req.headers.get("x-hub-signature-256"), hook.appSecret)) return plain(401, "Bad signature");
+    const raw = await readCapped(req, MAX_BODY_BYTES);
+    if (!raw) return plain(413, "Too large");
+    const hook = await hookAccount(label);
+    if (!hook || !signatureValid(raw, req.headers.get("x-hub-signature-256"), hook.appSecret)) return plain(404, "Not found");
     let payload: unknown;
     try {
-      payload = JSON.parse(raw);
+      payload = JSON.parse(new TextDecoder().decode(raw));
     } catch {
       return plain(400, "Bad JSON");
     }

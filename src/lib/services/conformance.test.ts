@@ -357,7 +357,7 @@ describe.each(ids)("service %s", (id) => {
       await seed();
       const id = await queue(t);
       const later = new Date(Date.now() + OUTBOX_TTL_MS + 60_000);
-      await expect(approveItem("svc-approve", id, OWNER, later)).rejects.toThrow(/expired/);
+      await expect(approveItem("svc-approve", id, OWNER, { now: later })).rejects.toThrow(/expired/);
       expect(fake.writes(), t.name).toBe(0);
       expect(await listOutbox("svc-approve")).toEqual([]);
       expect((await readAudit(10)).map((e) => e.tool)).toEqual(["outbox_expired"]);

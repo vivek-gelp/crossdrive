@@ -19,7 +19,7 @@ import { redact } from "./http";
 import { serviceById } from "./index";
 import { rpcFor } from "./rpc";
 import { clearOAuthTokens, exchangeCode, isOAuthService, oauthAuthorizeUrl, refreshOAuthToken, revokeOAuthToken, type OAuthService } from "./oauth";
-import type { ServiceCreds, ServiceDef, ServiceIdentity, TokenAuth } from "./types";
+import type { AdminDetails, ServiceCreds, ServiceDef, ServiceIdentity, TokenAuth } from "./types";
 
 export function requireService(id: string): ServiceDef {
   const def = serviceById(id);
@@ -43,9 +43,20 @@ export function readTokenFields(auth: TokenAuth, form: URLSearchParams): Service
   return creds;
 }
 
+/** verify()'s discovered config, kept only when it is plain, short and does not shadow a secret or an entered value. */
+function discoveredConfig(def: ServiceDef, creds: ServiceCreds, who: ServiceIdentity): Record<string, string> {
+  const secretNames = new Set([...Object.keys(creds.secrets), ...(def.auth.kind === "token" ? def.auth.fields.filter((f) => f.secret).map((f) => f.name) : [])]);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(who.config ?? {})) {
+    if (/^[a-z][a-zA-Z0-9]{0,31}$/.test(k) && typeof v === "string" && v.length <= 200 && !secretNames.has(k) && !creds.config[k]) out[k] = v;
+  }
+  return out;
+}
+
 function serviceRecord(def: ServiceDef, label: string, creds: ServiceCreds, who: ServiceIdentity, refreshToken: string, existing: Account | undefined): Account {
   const base = connectedAccountRecord({ label, email: who.identity, refresh_token: refreshToken, scopes: who.scopes?.length ? who.scopes : [def.id], provider: def.id as AccountProvider }, existing);
-  return { ...base, mail: "off", ...(Object.keys(creds.secrets).length ? { secrets: creds.secrets } : {}), service: { config: creds.config, identity: who.identity, ...(who.detail ? { detail: who.detail } : {}) } };
+  const config = { ...discoveredConfig(def, creds, who), ...creds.config };
+  return { ...base, mail: "off", ...(Object.keys(creds.secrets).length ? { secrets: creds.secrets } : {}), service: { config, identity: who.identity, ...(who.detail ? { detail: who.detail } : {}) } };
 }
 
 /** Connect (or, with reconnect, replace the credential of) a token-service label. Returns the label. */
@@ -95,19 +106,46 @@ export async function assertConnectableLabel(def: ServiceDef, label: string, rec
 
 /** Where an unfinished multi-step sign-in waits: one encrypted row per service and label. */
 const PENDING_PREFIX = "connect-pending/";
+/** Each step gives the next one 10 minutes ... */
 export const PENDING_CONNECT_TTL_MS = 10 * 60_000;
+/** ... but a sign-in never stays open longer than 15 minutes from its first step. */
+export const PENDING_CONNECT_MAX_MS = 15 * 60_000;
+
+interface PendingRow {
+  admin: string;
+  state: Record<string, string>;
+  startedAt: string;
+  expiresAt: string;
+}
 
 function pendingPath(def: ServiceDef, label: string): string {
   if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}.`);
   return `${PENDING_PREFIX}${def.id}/${label}`;
 }
 
+async function readPendingRow(def: ServiceDef, label: string): Promise<PendingRow | undefined> {
+  const text = await getStore().read(pendingPath(def, label));
+  if (!text) return undefined;
+  try {
+    return decryptJson<PendingRow>(text, encKey());
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Keep the state between two steps of a sign-in (StepsAuth), encrypted with the accounts key, for at most 10 minutes,
- * bound to the admin who started it. The state may hold secrets (an api hash, a partial session); never log it.
+ * Keep the state between two steps of a sign-in (StepsAuth), encrypted with the accounts key, bound to the admin who
+ * started it: 10 minutes for the next step, at most 15 minutes from the first one. `continued` marks a later step of
+ * the same sign-in (it keeps the first step's start time); without it the sign-in starts afresh. The state may hold
+ * secrets (an api hash, a partial session); never log it.
  */
-export async function savePendingConnect(def: ServiceDef, label: string, admin: string, state: Record<string, string>, now = new Date()): Promise<void> {
-  const row = { admin, state, expiresAt: new Date(now.getTime() + PENDING_CONNECT_TTL_MS).toISOString() };
+export async function savePendingConnect(def: ServiceDef, label: string, admin: string, state: Record<string, string>, opts: { now?: Date; continued?: boolean } = {}): Promise<void> {
+  const now = opts.now ?? new Date();
+  const prev = opts.continued ? await readPendingRow(def, label) : undefined;
+  if (opts.continued && (!prev || prev.admin !== admin)) throw new Error(`No sign-in for "${label}" is waiting; start again from /connect.`);
+  const startedAt = prev && Date.parse(prev.startedAt) ? prev.startedAt : now.toISOString();
+  const expires = Math.min(now.getTime() + PENDING_CONNECT_TTL_MS, Date.parse(startedAt) + PENDING_CONNECT_MAX_MS);
+  const row: PendingRow = { admin, state, startedAt, expiresAt: new Date(expires).toISOString() };
   await getStore().write(pendingPath(def, label), encryptJson(row, encKey()));
 }
 
@@ -116,15 +154,16 @@ export async function readPendingConnect(def: ServiceDef, label: string, admin: 
   const text = await getStore().read(pendingPath(def, label));
   const again = "start again from /connect";
   if (!text) throw new Error(`No sign-in for "${label}" is waiting; ${again}.`);
-  let row: { admin: string; state: Record<string, string>; expiresAt: string };
+  let row: PendingRow;
   try {
     row = decryptJson(text, encKey());
   } catch {
+    await clearPendingConnect(def, label);
     throw new Error(`The waiting sign-in for "${label}" could not be read; ${again}.`);
   }
-  if (Date.parse(row.expiresAt) <= now.getTime()) {
+  if (!(Date.parse(row.expiresAt) > now.getTime())) {
     await clearPendingConnect(def, label);
-    throw new Error(`The sign-in for "${label}" expired (after 10 minutes); ${again}.`);
+    throw new Error(`The sign-in for "${label}" expired (each step has 10 minutes, the whole sign-in 15); ${again}.`);
   }
   if (row.admin !== admin) throw new Error(`This sign-in was started by a different admin session; ${again}.`);
   return row.state;
@@ -224,4 +263,20 @@ function accountSecretValues(account: Account): string[] {
 export async function connectedServiceIds(accounts?: Account[]): Promise<string[]> {
   const list = accounts ?? (await loadAccounts());
   return [...new Set(list.map((a) => a.provider ?? "google").filter((p) => serviceById(p) !== undefined))].sort();
+}
+
+/** ServiceDef.adminDetails of every connected kit account, by label: for the owner's /connect page only. */
+export function adminDetailsFor(accounts: Account[]): Record<string, AdminDetails> {
+  const out: Record<string, AdminDetails> = {};
+  for (const a of accounts) {
+    const def = serviceById(a.provider ?? "");
+    if (!def?.adminDetails) continue;
+    try {
+      const d = def.adminDetails({ label: a.label, config: { ...a.service?.config }, secretNames: Object.keys(a.secrets ?? {}).filter((k) => (a.secrets?.[k] ?? "") !== "") });
+      if (d) out[a.label] = d;
+    } catch {
+      // A card without its extra facts is better than no page.
+    }
+  }
+  return out;
 }

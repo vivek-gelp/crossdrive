@@ -84,12 +84,19 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
     <article className="card ob-item" id={`item-${it.id}`} aria-labelledby={`ob-h-${it.id}`}>
       <header className="ob-head">
         <h3 id={`ob-h-${it.id}`}>{row.toolTitle}</h3>
-        {view.state === "failed" ? (
+        {view.state === "unknown" ? (
+          <span className="status status-err">
+            <span className="status-mark" aria-hidden="true">
+              ?
+            </span>
+            May have been sent
+          </span>
+        ) : view.state === "failed" ? (
           <span className="status status-err">
             <span className="status-mark" aria-hidden="true">
               ✕
             </span>
-            Failed, still waiting
+            Failed, not sent
           </span>
         ) : (
           <span className="status status-warn">
@@ -102,6 +109,13 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
       </header>
       <p className="ob-summary">{it.summary}</p>
       {warning && <p className="notice notice-warn">{warning}</p>}
+      {view.state === "unknown" && (
+        <div className="notice notice-err ob-unknown" role="alert">
+          <p>
+            <b>Check {row.serviceName} before you retry.</b> The last try reached {row.serviceName}, but Crossdrive did not get a clear answer, so this may already have been sent. Sending again could send it twice.
+          </p>
+        </div>
+      )}
       {it.error && (
         <p className="acct-problem" role="status">
           <b>Last try{it.triedAt ? ` (${when(it.triedAt)})` : ""}:</b> {it.error}
@@ -123,12 +137,26 @@ function Item({ row, csrf, now }: { row: OutboxRow; csrf: string; now: Date }) {
         <code>{it.tool}</code>
       </p>
       <div className="ob-actions">
-        <form method="post" action="/outbox/action">
-          <Hidden csrf={csrf} action="approve" label={it.label} id={it.id} />
-          <button type="submit" className="btn btn-primary">
-            {view.state === "failed" ? "Try again: approve and send" : "Approve and send"}
-          </button>
-        </form>
+        {view.state === "unknown" ? (
+          <details className="danger">
+            <summary className="btn">Send again anyway…</summary>
+            <form method="post" action="/outbox/action" className="stack danger-body">
+              <Hidden csrf={csrf} action="approve" label={it.label} id={it.id} />
+              <input type="hidden" name="confirm" value="unknown" />
+              <p>Only if you checked {row.serviceName} and it was not sent. If it was, reject this item instead.</p>
+              <button type="submit" className="btn btn-danger btn-solid-danger">
+                I checked: send it again
+              </button>
+            </form>
+          </details>
+        ) : (
+          <form method="post" action="/outbox/action">
+            <Hidden csrf={csrf} action="approve" label={it.label} id={it.id} />
+            <button type="submit" className="btn btn-primary">
+              {view.state === "failed" ? "Try again: approve and send" : "Approve and send"}
+            </button>
+          </form>
+        )}
         <form method="post" action="/outbox/action">
           <Hidden csrf={csrf} action="reject" label={it.label} id={it.id} />
           <button type="submit" className="btn">

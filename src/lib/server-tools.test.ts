@@ -57,6 +57,21 @@ describe("tool list with every service registered", () => {
     expect(tools).toHaveLength(defs.find((d) => d.id === "slack")!.tools.length + 1);
   });
 
+  it("connecting one account of any single service registers exactly that service's tools plus outbox", async () => {
+    for (const d of defs) {
+      const ids = await connectedServiceIds([acct("personal", "google"), acct("one", d.id)]);
+      expect(ids).toEqual([d.id]);
+      const tools = names((s) => registerServiceTools(s, { full: true, services: ids }));
+      expect(tools.sort()).toEqual([...d.tools.map((t) => t.name), "outbox"].sort());
+    }
+  });
+
+  it("no MCP tool approves, rejects or decides outbox items, or changes a level or mode", () => {
+    const all = [...names(registerAllTools), ...names((s) => registerServiceTools(s, { full: true }))];
+    for (const n of all) expect(n, n).not.toMatch(/(^|_)(approve|approval|reject|decide|level|mode|permission_level|outbox_)/);
+    expect(all.filter((n) => n.includes("outbox"))).toEqual(["outbox"]);
+  });
+
   it("a read-only MCP token never receives a write tool of any service", () => {
     const read = new Set([...names((s) => registerReadTools(s)), ...names((s) => registerServiceTools(s, { full: false }))]);
     for (const d of defs) {
@@ -71,7 +86,7 @@ describe("visit-counter middleware", () => {
     expect(matcher.sort()).toEqual(["/", "/privacy", "/setup", "/terms"]);
     // Literal paths only: no patterns that could widen the match.
     for (const m of matcher) expect(m).toMatch(/^\/[a-z]*$/);
-    for (const p of ["/api/mcp", "/connect", "/connect/service/slack", "/oauth/authorize", "/oauth/token", "/health", "/stats", "/api/stats", "/.well-known/oauth-authorization-server"]) {
+    for (const p of ["/api/mcp", "/connect", "/connect/service/slack", "/oauth/authorize", "/oauth/token", "/health", "/stats", "/api/stats", "/.well-known/oauth-authorization-server", "/outbox", "/api/hooks/whatsapp/acme", "/connect/telegramuser"]) {
       expect(matcher.includes(p), p).toBe(false);
     }
   });

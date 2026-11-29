@@ -7,7 +7,7 @@ import { serviceDef, serviceSetup } from "../../connect-dashboard";
 import { accountStatus } from "../../status";
 import { getAccount, getStore, setStore, upsertAccount, type Account } from "../../store";
 import { memoryStore } from "../../testing/fakeDrive";
-import { PENDING_CONNECT_TTL_MS } from "../connect";
+import { PENDING_CONNECT_MAX_MS, PENDING_CONNECT_TTL_MS } from "../connect";
 import { approveItem } from "../outbox";
 import { registerServiceTools } from "../registrar";
 import { rpcFor, setRpcOpener } from "../rpc";
@@ -174,6 +174,18 @@ describe("the existing-chat gate", () => {
     await approveItem("tg-ask", q.json!.approvalId as string, ADMIN);
     expect(tg.sent).toHaveLength(1);
   });
+
+  it("an approval whose send operation failed is marked unknown (it may have gone out); a failed lookup is not", async () => {
+    const before = await call("telegramuser_message_send", { account: "tg-ask", chatId: "1001", text: "Lookup fails" });
+    tg.failNext("chat", "INTERNAL");
+    tg.failNext("relation", "INTERNAL");
+    await expect(approveItem("tg-ask", before.json!.approvalId as string, ADMIN)).rejects.toThrow(/Not sent/);
+    const q = await call("telegramuser_message_send", { account: "tg-ask", chatId: "1001", text: "Answer lost" });
+    tg.failNext("send", "INTERNAL");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10_000);
+    await expect(approveItem("tg-ask", q.json!.approvalId as string, ADMIN)).rejects.toThrow(/may have been sent/);
+  });
 });
 
 describe("send limit and flood waits", () => {
@@ -328,8 +340,34 @@ describe("sign-in", () => {
     vi.setSystemTime(new Date("2026-11-29T10:00:00Z"));
     await start();
     vi.setSystemTime(new Date(Date.now() + PENDING_CONNECT_TTL_MS + 1000));
-    await expect(finishLogin({ label: "tg-new", code: "12345" }, ADMIN)).rejects.toThrow(/expired \(after 10 minutes\)/);
+    await expect(finishLogin({ label: "tg-new", code: "12345" }, ADMIN)).rejects.toThrow(/expired \(each step has 10 minutes/);
     await expect(getAccount("tg-new")).rejects.toThrow();
+  });
+
+  it("the 2FA step renews the window but the whole sign-in is capped at 15 minutes from the first step", async () => {
+    login.password = "pw-late";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = new Date("2026-11-29T10:00:00Z").getTime();
+    vi.setSystemTime(t0);
+    await start();
+    vi.setSystemTime(t0 + 9 * 60_000);
+    expect(await finishLogin({ label: "tg-new", code: "12345" }, ADMIN)).toMatchObject({ step: "password" });
+    vi.setSystemTime(t0 + PENDING_CONNECT_MAX_MS + 1000);
+    await expect(finishLogin({ label: "tg-new", password: "pw-late" }, ADMIN)).rejects.toThrow(/whole sign-in 15/);
+    expect(await getStore().listPaths("connect-pending/")).toEqual([]);
+    await expect(getAccount("tg-new")).rejects.toThrow();
+  });
+
+  it("the 2FA step within the cap still works after the first window would have ended", async () => {
+    login.password = "pw-ok";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = new Date("2026-11-29T10:00:00Z").getTime();
+    vi.setSystemTime(t0);
+    await start();
+    vi.setSystemTime(t0 + 9 * 60_000);
+    await finishLogin({ label: "tg-new", code: "12345" }, ADMIN);
+    vi.setSystemTime(t0 + 14 * 60_000);
+    expect(await finishLogin({ label: "tg-new", password: "pw-ok" }, ADMIN)).toMatchObject({ step: "done" });
   });
 
   it("another admin session cannot finish the sign-in", async () => {

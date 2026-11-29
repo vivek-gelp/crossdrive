@@ -118,6 +118,31 @@ describe("/outbox", () => {
     expect((await readAudit(5))[0]).toMatchObject({ tool: "slack_message_post", actor: "owner@example.com", requestedBy: "agent@example.com", approvalId });
   });
 
+  it("an item whose last try may have been sent: shown prominently, plain approve refused, the second confirmation sends", async () => {
+    const session = await signIn();
+    const csrf = csrfToken(session, process.env.VAULT_JWT_SECRET!);
+    const { approvalId } = await queue("Lost answer text");
+    setProviderFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await sl.fetch(input, init);
+      if (String(input).includes("chat.postMessage")) throw new Error("socket hang up");
+      return res;
+    }) as typeof fetch);
+    const first = await post(session, { action: "approve", label: "acme", id: approvalId, csrf });
+    expect(decodeURIComponent(first.headers.get("location") ?? "")).toMatch(/error=This may have been sent/);
+    setProviderFetch(sl.fetch);
+    const html = await page();
+    expect(html).toContain("May have been sent");
+    expect(html).toContain("Check Slack before you retry.");
+    expect(html).toContain('name="confirm" value="unknown"');
+    expect(html).not.toContain("Try again: approve and send");
+    const plain = await post(session, { action: "approve", label: "acme", id: approvalId, csrf });
+    expect(decodeURIComponent(plain.headers.get("location") ?? "")).toMatch(/may have been sent already/);
+    expect(sl.writes()).toHaveLength(1);
+    const confirmed = await post(session, { action: "approve", label: "acme", id: approvalId, csrf, confirm: "unknown" });
+    expect(decodeURIComponent(confirmed.headers.get("location") ?? "")).toMatch(/notice=Sent from acme/);
+    expect(sl.writes()).toHaveLength(2);
+  });
+
   it("reject and reject all send nothing", async () => {
     const session = await signIn();
     const csrf = csrfToken(session, process.env.VAULT_JWT_SECRET!);

@@ -71,8 +71,10 @@ const writePaths = () => ig.writes().map((w) => w.path);
 describe("binding and tokens", () => {
   it("connects with the only linked account when no id is given; refuses to guess between two", async () => {
     await connectTokenService(instagram, new URLSearchParams({ label: "fresh", token: IG_TOKEN }), "owner@example.com");
-    expect((await getAccount("fresh")).service).toMatchObject({ identity: "@acmecafe", detail: expect.stringMatching(/only Instagram account/) });
+    expect((await getAccount("fresh")).service).toMatchObject({ identity: "@acmecafe", detail: expect.stringMatching(/only Instagram account/), config: { igUserId: IG_ID } });
     ig.linked.push({ id: "17841400000000002", username: "acmebakery" });
+    const bound = await call("instagram_account", { account: "fresh" });
+    expect(bound.isError, bound.text).toBe(false);
     const r = await call("instagram_account", { account: "gram-auto" });
     expect(r.text).toMatch(/reaches 2 Instagram accounts.*enter the Instagram account id/);
     for (const q of ig.requests) expect(JSON.stringify(q.query)).not.toContain(IG_TOKEN);

@@ -103,7 +103,7 @@ export async function finishLogin(input: FinishInput, admin: string): Promise<St
   assertEnabled();
   const label = input.label.trim().toLowerCase();
   const st = await readPendingConnect(telegramuser, label, admin);
-  const secrets = [st.apiHash ?? "", st.session ?? "", input.password ?? ""].filter(Boolean);
+  const secrets = [st.apiHash ?? "", st.session ?? "", input.password ?? "", (input.code ?? "").replace(/\s/g, "")].filter((v) => v.length >= 4);
   const password = input.password ?? "";
   if (st.step === "password" && !password) throw new Error("Enter the two-step verification password of this Telegram account.");
   const code = (input.code ?? "").replace(/\s/g, "");
@@ -120,7 +120,7 @@ export async function finishLogin(input: FinishInput, admin: string): Promise<St
         if (code === "SESSION_PASSWORD_NEEDED") {
           const session = await client.session();
           secrets.push(session);
-          await savePendingConnect(telegramuser, label, admin, { ...st, session, step: "password", phoneCodeHash: "" });
+          await savePendingConnect(telegramuser, label, admin, { ...st, session, step: "password", phoneCodeHash: "" }, { continued: true });
           if (!password) return { step: "password", label };
           const r = await client.checkPassword(password);
           secrets.push(r.session);

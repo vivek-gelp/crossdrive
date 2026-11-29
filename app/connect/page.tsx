@@ -5,8 +5,9 @@ import { prefillEmail, prefillLabel } from "@/lib/connect-ui";
 import { csrfToken } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 import { accountStatus, NO_ACCOUNTS_WARNING } from "@/lib/status";
+import { adminDetailsFor } from "@/lib/services/connect";
 import { pendingCount } from "@/lib/services/outbox";
-import { getStore } from "@/lib/store";
+import { getStore, loadAccounts } from "@/lib/store";
 import { AdminView, SignedOutView } from "./view";
 
 export const runtime = "nodejs";
@@ -29,6 +30,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   const csrf = csrfToken(session, env("JWT_SECRET") ?? "");
   const status = await accountStatus();
   const waiting = await pendingCount().catch(() => null);
+  const details = adminDetailsFor(await loadAccounts().catch(() => []));
 
   return (
     <AdminView
@@ -45,6 +47,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       error={error}
       prefill={{ label: prefillLabel(sp.label), email: prefillEmail(sp.email) }}
       waiting={waiting}
+      details={details}
     />
   );
 }

@@ -19,6 +19,8 @@ export interface ApiOpts {
   accessToken?: () => Promise<string>;
   /** Extra values to redact from errors. */
   secrets?: string[];
+  /** See ServiceApiOptions.onWriteAttempt. */
+  onWriteAttempt?: () => void;
 }
 
 export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): ServiceApi {
@@ -50,6 +52,7 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
     longRateLimit: def.longRateLimit,
     ...(auth.kind === "token" && auth.pathSecret ? { pathSecret: auth.pathSecret(creds) } : {}),
     ...(def.retryAfterInBody ? { retryAfterInBody: def.retryAfterInBody } : {}),
+    ...(opts.onWriteAttempt ? { onWriteAttempt: opts.onWriteAttempt } : {}),
   });
 }
 

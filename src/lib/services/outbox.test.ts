@@ -170,6 +170,54 @@ describe("approving", () => {
     expect(sl.writes()).toEqual([]);
   });
 
+  it("a failure before any write request: the item stays failed and can simply be approved again", async () => {
+    const id = await queuePost();
+    (sl.channels.find((c) => c.id === "C1") as Record<string, unknown>).is_archived = true;
+    await expect(approveItem("acme", id, OWNER)).rejects.toThrow(/archived/);
+    const [row] = await listOutbox();
+    expect(row).toMatchObject({ id, state: "failed" });
+    (sl.channels.find((c) => c.id === "C1") as Record<string, unknown>).is_archived = false;
+    await approveItem("acme", id, OWNER);
+    expect(sl.writes()).toHaveLength(1);
+  });
+
+  it("a failure during or after the write request: state unknown, never re-sent without a second confirmation", async () => {
+    const id = await queuePost();
+    // The service accepts the message, then the answer is lost (a timeout after the send).
+    setProviderFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await sl.fetch(input, init);
+      if (String(input).includes("chat.postMessage")) throw new Error("socket hang up");
+      return res;
+    }) as typeof fetch);
+    await expect(approveItem("acme", id, OWNER)).rejects.toThrow(/may have been sent/);
+    expect(sl.writes()).toHaveLength(1);
+    const [row] = await listOutbox();
+    expect(row).toMatchObject({ id, state: "unknown" });
+    const [view] = await pendingForAdmin();
+    expect(view!.item.uncertain).toBe(true);
+    // A plain approve is refused and sends nothing.
+    setProviderFetch(sl.fetch);
+    await expect(approveItem("acme", id, OWNER)).rejects.toThrow(/check .* before/i);
+    expect(sl.writes()).toHaveLength(1);
+    const overview = await outboxOverview();
+    expect(overview.find((e) => e.approvalId === id)?.state).toBe("unknown");
+    // Only the explicit confirmation sends it again.
+    await approveItem("acme", id, OWNER, { confirmUnknown: true });
+    expect(sl.writes()).toHaveLength(2);
+    expect(await listOutbox()).toEqual([]);
+  });
+
+  it("an unknown item can still be rejected (nothing more is sent)", async () => {
+    const id = await queuePost();
+    setProviderFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("chat.postMessage")) throw new Error("socket hang up");
+      return sl.fetch(input, init);
+    }) as typeof fetch);
+    await expect(approveItem("acme", id, OWNER)).rejects.toThrow(/may have been sent/);
+    await rejectItem("acme", id, OWNER);
+    expect(await listOutbox()).toEqual([]);
+  });
+
   it("two approvals at once send once", async () => {
     const id = await queuePost();
     const rs = await Promise.allSettled([approveItem("acme", id, OWNER), approveItem("acme", id, OWNER)]);

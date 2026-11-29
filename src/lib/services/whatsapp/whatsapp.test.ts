@@ -2,19 +2,20 @@ import { createHmac } from "node:crypto";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { disconnectAccount } from "../../accounts";
 import { readAudit } from "../../audit";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
-import { getStore, setStore, upsertAccount, type Account } from "../../store";
+import { getAccount, getStore, setStore, upsertAccount, type Account } from "../../store";
 import { memoryStore } from "../../testing/fakeDrive";
 import { fakeToken } from "../../testing/fake-token";
-import { connectTokenService } from "../connect";
+import { adminDetailsFor, connectTokenService } from "../connect";
 import { approveItem, listOutbox } from "../outbox";
 import { registerServiceTools } from "../registrar";
 import { graphFailure, maskNumber } from "./api";
 import { contactHash, contactKey, INBOX_CAP, listRows, recordInbound, RETENTION_MS, signatureValid, webhookVerifyToken, windowFor } from "./inbox";
 import { whatsapp } from "./service";
 import { APP_SECRET, CUSTOMER, fakeWhatsApp, OTHER_PHONE_ID, PHONE_ID, STRANGER, WABA_ID, WHATSAPP_TOKEN, type FakeWhatsApp } from "./testing/fakeWhatsApp";
-import { handleDelivery, handleVerify } from "./webhook";
+import { handleDelivery, handleVerify, MAX_BODY_BYTES } from "./webhook";
 
 type Handler = (args: Record<string, unknown>, ctx: ServerContext) => Promise<{ content: { text: string }[]; isError?: boolean }>;
 type Tool = { def: { inputSchema?: z.ZodType }; handler: Handler };
@@ -145,8 +146,17 @@ describe("reads", () => {
       belongsToWaba: true,
       messagingLimit: { tier: "TIER_250", means: "250 customers per 24 hours" },
       health: { canSendMessage: "AVAILABLE", problems: [] },
-      inbox: { enabled: true, callbackUrl: "https://crossdrive.example.com/api/hooks/whatsapp/acme", verifyToken: webhookVerifyToken("acme"), subscribeField: "messages" },
+      inbox: { enabled: true, callbackUrl: "https://crossdrive.example.com/api/hooks/whatsapp/acme", subscribeField: "messages" },
     });
+    // The verify token is for the owner only: on the /connect card, never in a tool result.
+    expect(r.text).not.toContain(webhookVerifyToken("acme"));
+    const cards = adminDetailsFor([await getAccount("acme"), await getAccount("noinbox")]);
+    expect(cards.acme?.items).toEqual([
+      { name: "Callback URL", value: "https://crossdrive.example.com/api/hooks/whatsapp/acme" },
+      { name: "Verify token", value: webhookVerifyToken("acme") },
+      { name: "Field", value: "messages" },
+    ]);
+    expect(cards.noinbox).toMatchObject({ title: "Inbox webhook: off", items: [] });
     expect(wa.requests[0]!.query.get("fields")).toContain("whatsapp_business_manager_messaging_limit");
     const off = await call("whatsapp_number", { account: "noinbox" });
     expect(off.json?.result?.inbox).toMatchObject({ enabled: false });
@@ -335,25 +345,59 @@ describe("webhook", () => {
     const ok = await handleVerify(new Request(url("acme", `?hub.mode=subscribe&hub.challenge=1158201444&hub.verify_token=${webhookVerifyToken("acme")}`)), "acme");
     expect(ok.status).toBe(200);
     expect(await ok.text()).toBe("1158201444");
-    expect((await handleVerify(new Request(url("acme", "?hub.mode=subscribe&hub.challenge=1&hub.verify_token=guess")), "acme")).status).toBe(403);
-    expect((await handleVerify(new Request(url("acme", `?hub.mode=subscribe&hub.challenge=1&hub.verify_token=${webhookVerifyToken("acme-ask")}`)), "acme")).status).toBe(403);
+    expect((await handleVerify(new Request(url("acme", "?hub.mode=subscribe&hub.challenge=1&hub.verify_token=guess")), "acme")).status).toBe(404);
+    expect((await handleVerify(new Request(url("acme", `?hub.mode=subscribe&hub.challenge=1&hub.verify_token=${webhookVerifyToken("acme-ask")}`)), "acme")).status).toBe(404);
+    // Only the challenge comes back, and only plain text.
+    const odd = await handleVerify(new Request(url("acme", `?hub.mode=subscribe&hub.challenge=%3Cscript%3E&hub.verify_token=${webhookVerifyToken("acme")}`)), "acme");
+    expect(odd.status).toBe(404);
+    expect(ok.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(ok.headers.get("cache-control")).toBe("no-store");
     expect((await handleVerify(new Request(url("noinbox", `?hub.mode=subscribe&hub.challenge=1&hub.verify_token=${webhookVerifyToken("noinbox")}`)), "noinbox")).status).toBe(404);
     expect((await handleVerify(new Request(url("ghost")), "ghost")).status).toBe(404);
     expect(webhookVerifyToken("acme")).not.toBe(webhookVerifyToken("acme-ask"));
   });
 
-  it("stores a validly signed message; refuses invalid, missing and other-secret signatures", async () => {
+  it("stores a validly signed message; refuses invalid, missing and other-secret signatures with the same 404 as an unknown label", async () => {
     const raw = delivery({ messages: [text("wamid.webhook0000001", "Hello from Dana")] });
-    expect((await post("acme", raw, null)).status).toBe(401);
-    expect((await post("acme", raw, "sha256=" + "0".repeat(64))).status).toBe(401);
-    expect((await post("acme", raw, sign(raw, fakeToken("", "ffffffffffffffff", "ffffffffffffffff")))).status).toBe(401);
-    expect((await post("acme", raw + " ", sign(raw))).status).toBe(401);
-    expect(await getStore().listPaths("whatsapp/")).toEqual([]);
+    expect((await post("acme", raw, null)).status).toBe(404);
+    expect((await post("acme", raw, "sha256=" + "0".repeat(64))).status).toBe(404);
+    expect((await post("acme", raw, sign(raw, fakeToken("", "ffffffffffffffff", "ffffffffffffffff")))).status).toBe(404);
+    expect((await post("acme", raw + " ", sign(raw))).status).toBe(404);
+    expect(await getStore().listPaths("service-data/whatsapp/")).toEqual([]);
     expect((await post("acme", raw)).status).toBe(200);
     const w = await windowFor("acme", CUSTOMER);
     expect(w.open).toBe(true);
     expect(wa.requests).toHaveLength(0);
     expect(signatureValid(raw, sign(raw).toUpperCase().replace("SHA256", "sha256"), APP_SECRET)).toBe(true);
+  });
+
+  it("checks the signature over the raw bytes, not a re-encoded string", async () => {
+    // A byte that is not valid UTF-8: decoding to a string and re-encoding would change the bytes Meta signed.
+    const raw = Buffer.concat([Buffer.from('{"object":"whatsapp_business_account","entry":[],"note":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+    const sig = `sha256=${createHmac("sha256", APP_SECRET).update(raw).digest("hex")}`;
+    const res = await handleDelivery(new Request(url("acme"), { method: "POST", body: raw, headers: { "X-Hub-Signature-256": sig } }), "acme");
+    expect(res.status).toBe(200);
+    expect(signatureValid(raw, sig, APP_SECRET)).toBe(true);
+  });
+
+  it("refuses bodies over the cap before looking up the label, also without a Content-Length", async () => {
+    const big = new Uint8Array(MAX_BODY_BYTES + 10);
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (let i = 0; i < big.length; i += 1_000_000) c.enqueue(big.subarray(i, i + 1_000_000));
+        c.close();
+      },
+    });
+    const req = new Request(url("acme"), { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    expect((await handleDelivery(req, "acme")).status).toBe(413);
+    expect((await handleDelivery(new Request(url("ghost"), { method: "POST", body: "x", headers: { "Content-Length": String(MAX_BODY_BYTES + 1) } }), "ghost")).status).toBe(413);
+  });
+
+  it("disconnecting the label removes its inbox records", async () => {
+    await post("acme", delivery({ messages: [text("wamid.webhook0000010", "bye")] }));
+    expect(await getStore().listPaths("service-data/whatsapp/acme/")).toHaveLength(1);
+    await disconnectAccount("acme", "owner@example.com");
+    expect(await getStore().listPaths("service-data/whatsapp/acme/")).toEqual([]);
   });
 
   it("404s for labels without an app secret or of another provider", async () => {
@@ -366,7 +410,7 @@ describe("webhook", () => {
   it("ignores changes for another number and duplicate deliveries", async () => {
     const other = delivery({ phoneId: OTHER_PHONE_ID, messages: [text("wamid.webhook0000003", "for someone else")] });
     expect((await post("acme", other)).status).toBe(200);
-    expect(await getStore().listPaths("whatsapp/")).toEqual([]);
+    expect(await getStore().listPaths("service-data/whatsapp/")).toEqual([]);
     const raw = delivery({ messages: [text("wamid.webhook0000004", "once")] });
     await post("acme", raw);
     await post("acme", raw);
@@ -390,9 +434,9 @@ describe("webhook", () => {
 
   it("encrypts rows at rest and keeps numbers, names and text out of paths", async () => {
     await post("acme", delivery({ messages: [text("wamid.webhook0000006", "My address is 1 Secret Lane")] }));
-    const paths = await getStore().listPaths("whatsapp/");
+    const paths = await getStore().listPaths("service-data/whatsapp/");
     expect(paths).toHaveLength(1);
-    expect(paths[0]).toMatch(/^whatsapp\/acme\/m\/\d{10}~[A-Za-z0-9_-]{16}~[A-Za-z0-9_-]{22}$/);
+    expect(paths[0]).toMatch(/^service-data\/whatsapp\/acme\/m\/\d{10}~[A-Za-z0-9_-]{16}~[A-Za-z0-9_-]{22}$/);
     const stored = (await getStore().read(paths[0]!)) ?? "";
     expect(() => JSON.parse(stored)).toThrow();
     for (const v of ["Secret Lane", "14155550123", "Dana", "webhook0000006"]) {
@@ -412,6 +456,6 @@ describe("webhook", () => {
     expect((await windowFor("acme", STRANGER)).lastInboundAt).toBeNull();
     const later = now + RETENTION_MS + 60_000;
     expect(await listRows("acme", later)).toEqual([]);
-    expect(await getStore().listPaths("whatsapp/acme/")).toEqual([]);
+    expect(await getStore().listPaths("service-data/whatsapp/acme/")).toEqual([]);
   });
 });

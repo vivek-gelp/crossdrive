@@ -3,6 +3,7 @@ import { revokeGoogleToken } from "./google";
 import { clearSupabaseTokens, revokeSupabaseToken } from "./providers/supabase-auth";
 import { revokeDropboxToken, revokeMicrosoftToken } from "./providers/tokens";
 import { revokeServiceAccount } from "./services/connect";
+import { removeServiceRecords } from "./services/records";
 import { serviceById } from "./services/index";
 import { accountProvider, isCoreProvider, loadAccounts, mailGranted, removeAccount, updateAccount, type Account } from "./store";
 
@@ -121,6 +122,7 @@ export async function disconnectAccount(label: string, actor: string): Promise<D
     accounts.filter((a) => a.label !== label),
   );
   await removeAccount(label);
+  if (!isCoreProvider(accountProvider(account))) await removeServiceRecords(accountProvider(account), label);
   clearSupabaseTokens(label);
   await appendAudit({ tool: "admin_disconnect", account: label, actor, email: account.email, note: `revoked=${revoked}` });
   return { label, email: account.email, revoked };
@@ -137,6 +139,7 @@ export async function disconnectAll(actor: string): Promise<DisconnectResult[]> 
     const revoked = seen.has(key) ? "shared" : await revokeFor(a, []);
     seen.add(key);
     await removeAccount(a.label);
+    if (!isCoreProvider(accountProvider(a))) await removeServiceRecords(accountProvider(a), a.label);
     await appendAudit({ tool: "admin_disconnect", account: a.label, actor, email: a.email, note: `kill switch; revoked=${revoked}` });
     out.push({ label: a.label, email: a.email, revoked });
   }

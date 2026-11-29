@@ -50,6 +50,14 @@ const withSupabase = allServiceSetups({
 });
 
 describe("/connect view", () => {
+  it("shows a kit account's owner-only setup facts (the WhatsApp webhook) on its card", () => {
+    const wa: AccountStatus = { ...account("acme-wa", ""), provider: "whatsapp", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "+1 555-010-0001" };
+    const html = render({ accounts: [wa], details: { "acme-wa": { title: "Inbox webhook (for the Meta app dashboard)", items: [{ name: "Verify token", value: "cdwa_example" }] } } });
+    expect(html).toContain("Inbox webhook (for the Meta app dashboard)");
+    expect(html).toContain('<code translate="no">cdwa_example</code>');
+    expect(render({ accounts: [wa] })).not.toContain("Inbox webhook");
+  });
+
   it("Supabase: connect form when configured, card with the level switch and organisation, no mail", () => {
     const sb: AccountStatus = { ...account("db-main", ""), provider: "supabase", mode: "read", mail: "off", mailGranted: false, gmail: false, organization: { slug: "acme", name: "Acme" } };
     const html = render({ setups: withSupabase, accounts: [sb] });

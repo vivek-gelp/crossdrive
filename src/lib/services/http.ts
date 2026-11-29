@@ -46,6 +46,11 @@ export interface ServiceApiOptions {
   /** ServiceDef.retryAfterInBody: the wait (seconds) a 429 body asks for. */
   retryAfterInBody?: (body: unknown) => number | undefined;
   timeoutMs?: number;
+  /**
+   * Called right before a request other than GET/HEAD leaves the write client (after every check passed). The outbox
+   * uses it to tell a failure before any write (safe to retry) from one during or after a write (outcome unknown).
+   */
+  onWriteAttempt?: () => void;
 }
 
 export interface RequestOpts {
@@ -159,6 +164,7 @@ export class ServiceApi {
     let u = this.url(pathOrUrl);
     for (let hop = 0; ; hop++) {
       this.check(method, u, init.body);
+      if (!this.o.readOnly && method !== "GET" && method !== "HEAD") this.o.onWriteAttempt?.();
       const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...this.o.defaultHeaders, ...(await this.o.headers()), ...init.headers };
       const inBody = this.o.retryAfterInBody;
       const policy: RetryPolicy = {

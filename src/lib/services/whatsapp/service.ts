@@ -7,7 +7,8 @@
  */
 import { defineService } from "../types";
 import { GRAPH_API, GRAPH_HOST, getPhoneNumber, numberInWaba } from "./api";
-import { WHATSAPP_READ_TOOLS } from "./tools-read";
+import { webhookVerifyToken } from "./inbox";
+import { WHATSAPP_READ_TOOLS, webhookUrl } from "./tools-read";
 import { WHATSAPP_WRITE_TOOLS } from "./tools-write";
 
 export const TOKEN_RE = /^EA[A-Za-z0-9]{30,1000}$/;
@@ -69,6 +70,18 @@ export const whatsapp = defineService({
     write: "Sends replies and templates from this number directly, without asking you. Never deletes anything or changes templates, numbers or settings.",
   },
   defaultRaiseTo: "approve",
+  adminDetails: ({ label, secretNames }) =>
+    secretNames.includes("appSecret")
+      ? {
+          title: "Inbox webhook (for the Meta app dashboard)",
+          note: "In the Meta app dashboard open WhatsApp, Configuration, Webhook, paste the callback URL and the verify token, then subscribe the messages field. Only you see the verify token here; the AI client never gets it.",
+          items: [
+            { name: "Callback URL", value: webhookUrl(label) },
+            { name: "Verify token", value: webhookVerifyToken(label) },
+            { name: "Field", value: "messages" },
+          ],
+        }
+      : { title: "Inbox webhook: off", note: "No app secret is stored, so Crossdrive accepts no webhook deliveries and only approved templates can be sent. Add the app secret with Replace token to turn the inbox on.", items: [] },
   instructions:
     "One label per business phone number (official WhatsApp Business Platform; personal accounts are not supported). Recipients are E.164 numbers (+14155550123). Free-form replies (whatsapp_text_send, whatsapp_media_send) work only within 24 hours of the customer's last message as recorded in whatsapp_inbox; otherwise send an APPROVED template with whatsapp_template_send (check its placeholders with whatsapp_template first). Meta charges per delivered message. Media goes by an https URL the user gave.",
   docs: "services/whatsapp.md",

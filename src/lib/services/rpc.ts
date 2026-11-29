@@ -34,6 +34,8 @@ export interface ServiceRpcOptions {
   /** Values that must never appear in an error message. */
   secrets: string[];
   access: Access;
+  /** Called right before a declared `write` operation is sent (see ServiceApiOptions.onWriteAttempt). */
+  onWriteAttempt?: () => void;
 }
 
 export class ServiceRpc {
@@ -82,6 +84,7 @@ export class ServiceRpc {
         this.shared.conn.catch(() => undefined);
       }
       const conn = await this.shared.conn;
+      if (this.allowed(method) === "write") this.o.onWriteAttempt?.();
       return (await conn.call(method, params)) as T;
     } catch (e) {
       throw new Error(redact(e instanceof Error ? e.message : String(e), this.o.secrets));
@@ -99,7 +102,7 @@ export class ServiceRpc {
 }
 
 /** A guarded client for `creds`, or undefined for an HTTP service. */
-export function rpcFor(def: { id: string; name: string; transport?: RpcTransport }, creds: ServiceCreds, access: Access, secrets: string[] = []): ServiceRpc | undefined {
+export function rpcFor(def: { id: string; name: string; transport?: RpcTransport }, creds: ServiceCreds, access: Access, secrets: string[] = [], onWriteAttempt?: () => void): ServiceRpc | undefined {
   if (!def.transport) return undefined;
-  return new ServiceRpc({ service: { id: def.id, name: def.name }, transport: def.transport, creds, secrets: [...Object.values(creds.secrets), ...secrets], access });
+  return new ServiceRpc({ service: { id: def.id, name: def.name }, transport: def.transport, creds, secrets: [...Object.values(creds.secrets), ...secrets], access, ...(onWriteAttempt ? { onWriteAttempt } : {}) });
 }

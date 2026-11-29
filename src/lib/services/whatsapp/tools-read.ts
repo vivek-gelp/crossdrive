@@ -6,7 +6,7 @@ import { z } from "zod";
 import { baseUrl } from "../../config";
 import { readTool } from "../types";
 import { digitsOf, e164Arg, getPhoneNumber, graph, numberInWaba, WINDOW_MS } from "./api";
-import { contactKey, conversation, conversations, inboxEnabled, webhookVerifyToken, windowFor } from "./inbox";
+import { contactKey, conversation, conversations, inboxEnabled, windowFor } from "./inbox";
 import { describeTemplate, findTemplate, TEMPLATE_FIELDS, type Template } from "./templates";
 
 export function webhookUrl(label: string): string {
@@ -28,7 +28,7 @@ export const whatsappNumber = readTool({
   name: "whatsapp_number",
   title: "Business number and health",
   description:
-    "The connected business phone number: display number, verified business name and its review status, quality rating (GREEN, YELLOW, RED), messaging limit (how many customers it may start conversations with per rolling 24 hours, shared by all numbers of the business portfolio), connection status, throughput, WhatsApp's health status (whether it can send) with reasons, and the inbox webhook's setup (callback URL and verify token for Meta's app dashboard).",
+    "The connected business phone number: display number, verified business name and its review status, quality rating (GREEN, YELLOW, RED), messaging limit (how many customers it may start conversations with per rolling 24 hours, shared by all numbers of the business portfolio), connection status, throughput, WhatsApp's health status (whether it can send) with reasons, and whether the inbox webhook is on (its callback URL; the owner finds the verify token on the account's card on /connect).",
   input: {},
   async run({ api, config, label }) {
     const p = await getPhoneNumber(api, config.phoneNumberId ?? "");
@@ -60,9 +60,8 @@ export const whatsappNumber = readTool({
         ? {
             enabled: true,
             callbackUrl: webhookUrl(label),
-            verifyToken: webhookVerifyToken(label),
             subscribeField: "messages",
-            note: "Paste the callback URL and verify token in the Meta app dashboard (WhatsApp, Configuration, Webhook) and subscribe the messages field. The verify token only lets Meta confirm the URL; every delivery must also be signed with the app secret. Crossdrive sees only messages that arrive after this is set up.",
+            note: "The owner sets the webhook up in the Meta app dashboard (WhatsApp, Configuration, Webhook) with the callback URL and the verify token shown on this account's card on /connect, and subscribes the messages field. Every delivery must be signed with the app secret. Crossdrive sees only messages that arrive after this is set up.",
           }
         : { enabled: false, note: "No app secret is stored for this label, so the webhook is off: Crossdrive cannot see incoming messages and only approved templates can be sent. Add the app secret with Replace token on /connect to enable it." },
     };

@@ -25,6 +25,7 @@ import {
   suggestLabelFor,
 } from "@/lib/connect-ui";
 import { storageInfo } from "@/lib/storage-info";
+import type { AdminDetails } from "@/lib/services/types";
 import type { AccountStatus } from "@/lib/status";
 import type { StoreKind } from "@/lib/store";
 
@@ -180,7 +181,26 @@ function reconnectHref(a: AccountStatus): string {
   return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
 }
 
-function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
+function AdminFacts({ d }: { d: AdminDetails }) {
+  return (
+    <div className="acct-facts">
+      <p className="setting-legend">{d.title}</p>
+      {d.note && <p className="setting-hint">{d.note}</p>}
+      <dl>
+        {d.items.map((i) => (
+          <div key={i.name}>
+            <dt>{i.name}</dt>
+            <dd>
+              <code translate="no">{i.value}</code>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function AccountCard({ a, csrf, details }: { a: AccountStatus; csrf: string; details?: AdminDetails }) {
   const health = accountHealth(a);
   const access = accessWord(a);
   const mail = mailWord(a);
@@ -220,6 +240,7 @@ function AccountCard({ a, csrf }: { a: AccountStatus; csrf: string }) {
       <p className="acct-meta">
         Connected {a.connectedAt.slice(0, 10)} ({a.ageDays === 0 ? "today" : a.ageDays === 1 ? "1 day ago" : `${a.ageDays} days ago`})
       </p>
+      {details && <AdminFacts d={details} />}
       <div className="settings">
         {supabase ? (
           <Switch csrf={csrf} action="mode" label={a.label} legend="Level" current={a.mode} choices={LEVEL_CHOICES} hint={`${LEVEL_HINT[a.mode] ?? ""} No level can delete a project, branch, organisation or backup.`} />
@@ -579,6 +600,8 @@ export interface AdminViewProps {
   prefill: { label?: string; email?: string };
   /** Outbox items waiting for approval (or null when the count could not be read). */
   waiting: number | null;
+  /** Owner-only setup facts per label (ServiceDef.adminDetails), e.g. a webhook URL and verify token. */
+  details?: Record<string, AdminDetails>;
 }
 
 function Overview({ p }: { p: AdminViewProps }) {
@@ -812,7 +835,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} />
                 ))}
               </div>
             </details>

@@ -5,11 +5,16 @@
  * the audit entry names the admin as actor, who requested it and the approval id.
  *
  * Storage: one row per item in the TextStore,
- *   outbox/<label>/<id>~<service>~<tool>~<expires, Unix seconds>~<pending|failed>
+ *   outbox/<label>/<id>~<service>~<tool>~<expires, Unix seconds>~<pending|failed|unknown>
  * The path holds only metadata (the id starts with the creation time). The row itself holds the tool arguments, which
  * include message and post text, so unlike the audit log it holds content: the whole item is encrypted with the
  * accounts key (AES-256-GCM, crypto.ts). A decision marker `outbox-used/<id>` is created with createIfAbsent before an
  * item is approved or rejected, so a double click or a second tab cannot send twice.
+ *
+ * A failed approval keeps the row. When it failed before any write request left the server (a refusal in plan(), an
+ * expired token, a connection that never opened) the row is `failed` and may simply be approved again. When it failed
+ * during or after a write request (a timeout after the service accepted the message) the row is `unknown`: the service
+ * may have acted, so a plain approve is refused and only an explicit second confirmation sends it again.
  *
  * Approved, rejected and expired rows are removed: they are Crossdrive's own bookkeeping rows, never a user's file or
  * message, so removing them is not a delete in the sense of the "trash is the only delete" rule. The audit log keeps the
@@ -21,7 +26,7 @@ import { appendAudit, readAudit } from "../audit";
 import { encKey, isValidLabel } from "../config";
 import { decryptJson, encryptJson } from "../crypto";
 import { accountMode, accountProvider, getAccount, getStore, listTopOf } from "../store";
-import { runWrite, SUMMARY_MAX, type PlanText, type WriteDef } from "./execute";
+import { runWrite, SUMMARY_MAX, WriteFailure, type PlanText, type WriteDef } from "./execute";
 import { redact } from "./http";
 import { serviceById } from "./index";
 import type { ServiceDef } from "./types";
@@ -34,7 +39,7 @@ export const OUTBOX_MAX_ITEM_BYTES = 200_000;
 export const OUTBOX_MAX_PENDING = 50;
 export const OUTBOX_TTL_MS = 7 * 86_400_000;
 
-export type OutboxRowState = "pending" | "failed";
+export type OutboxRowState = "pending" | "failed" | "unknown";
 /** What the outbox tool reports: rows in the store are pending or failed; decided items come from the audit log. */
 export type OutboxState = OutboxRowState | "approved" | "rejected" | "expired";
 
@@ -58,6 +63,8 @@ export interface OutboxItem {
   error?: string;
   triedAt?: string;
   triedBy?: string;
+  /** The last attempt failed during or after a write request: it may have been sent (row state "unknown"). */
+  uncertain?: boolean;
 }
 
 /** What the path tells without decrypting. */
@@ -73,7 +80,7 @@ export interface OutboxIndex {
 }
 
 const ID_RE = /^(\d{8}T\d{9}Z)-[0-9a-f]{8}$/;
-const ROW_RE = /^outbox\/([a-z][a-z0-9-]{0,23})\/(\d{8}T\d{9}Z-[0-9a-f]{8})~([a-z][a-z0-9]{1,19})~([a-z][a-z0-9_]{1,63})~(\d{1,12})~(pending|failed)$/;
+const ROW_RE = /^outbox\/([a-z][a-z0-9-]{0,23})\/(\d{8}T\d{9}Z-[0-9a-f]{8})~([a-z][a-z0-9]{1,19})~([a-z][a-z0-9_]{1,63})~(\d{1,12})~(pending|failed|unknown)$/;
 
 export function newOutboxId(at = new Date()): string {
   return `${at.toISOString().replace(/[-:.]/g, "")}-${randomBytes(4).toString("hex")}`;
@@ -225,12 +232,17 @@ export interface Approved {
   auditId: string;
 }
 
+export const UNKNOWN_OUTCOME =
+  "may have been sent: the request reached the service, but Crossdrive did not get a clear answer. Check the service before retrying; sending again could send it twice.";
+
 /**
  * Approve one item: claim it, re-read the account fresh, re-check, plan, run, audit, remove the row. A failure after
- * the claim releases it and keeps the row (state failed, with the error), so the owner sees what happened and can try
- * again. Store cost on success: one listing, two reads (row, account), the marker, the audit entry and the removal.
+ * the claim releases it and keeps the row with the error: state failed (nothing was sent; approve again) or unknown
+ * (a write request had left; approving again needs `confirmUnknown`). Store cost on success: one listing, two reads
+ * (row, account), the marker, the audit entry and the removal.
  */
-export async function approveItem(label: string, id: string, admin: string, now = new Date()): Promise<Approved> {
+export async function approveItem(label: string, id: string, admin: string, opts: { now?: Date; confirmUnknown?: boolean } = {}): Promise<Approved> {
+  const now = opts.now ?? new Date();
   const row = await findRow(label, id);
   if (!row) throw new OutboxError(GONE);
   if (isExpired(row, now)) {
@@ -239,6 +251,9 @@ export async function approveItem(label: string, id: string, admin: string, now 
   }
   const item = await readOutboxItem(row);
   if (!item) throw new OutboxError(GONE);
+  if (row.state === "unknown" && !opts.confirmUnknown) {
+    throw new OutboxError("The last try of this item may have been sent already. Check the service before you send it again, then use \"Send again anyway\"; or reject it. Nothing was sent now.");
+  }
   if (!(await claim(id, "approve", admin))) throw new OutboxError(GONE);
   let secrets: string[] = [];
   try {
@@ -257,12 +272,16 @@ export async function approveItem(label: string, id: string, admin: string, now 
     return { id, label, tool: item.tool, summary: done.plan.summary, auditId: done.auditId };
   } catch (e) {
     const msg = redact(e instanceof Error ? e.message : String(e), secrets).slice(0, 600);
-    const failed: OutboxItem = { ...item, error: msg, triedAt: new Date().toISOString(), triedBy: admin };
-    const next = outboxPath(failed, "failed");
+    // Once uncertain, always uncertain: an earlier try may have been sent even if this one failed before writing.
+    const uncertain = (e instanceof WriteFailure && e.writeAttempted) || row.state === "unknown";
+    const { uncertain: _was, ...rest } = item;
+    void _was;
+    const failed: OutboxItem = { ...rest, error: msg, triedAt: new Date().toISOString(), triedBy: admin, ...(uncertain ? { uncertain: true } : {}) };
+    const next = outboxPath(failed, uncertain ? "unknown" : "failed");
     await getStore().write(next, encryptJson(failed, encKey()));
     if (next !== row.path) await removeRow(row.path);
     await release(id);
-    throw new OutboxError(`Not sent: ${msg}`);
+    throw new OutboxError(uncertain ? `This ${UNKNOWN_OUTCOME} (${msg})` : `Not sent: ${msg}`);
   }
 }
 
@@ -344,7 +363,7 @@ export async function outboxOverview(opts: { account?: string; recent?: number }
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
       ...(item?.requestedBy ? { requestedBy: item.requestedBy } : {}),
-      ...(r.state === "failed" && item?.error ? { error: item.error.slice(0, SUMMARY_MAX) } : {}),
+      ...(r.state !== "pending" && item?.error ? { error: item.error.slice(0, SUMMARY_MAX) } : {}),
     });
   }
   for (const e of await readAudit(opts.recent ?? 30)) {

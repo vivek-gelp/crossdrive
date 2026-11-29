@@ -125,6 +125,13 @@ export interface StepsAuth extends ConnectGuide {
 
 export type ServiceAuth = TokenAuth | OAuthAuth | StepsAuth;
 
+/** What ServiceDef.adminDetails shows on the card: a heading, plain words and name/value rows (values as code). */
+export interface AdminDetails {
+  title: string;
+  note?: string;
+  items: { name: string; value: string }[];
+}
+
 /** One connection of a non-HTTP service (see RpcTransport). Operation names and params are the service's own. */
 export interface RpcConnection {
   call(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -177,6 +184,11 @@ export interface ServiceIdentity {
   detail?: string;
   /** Scopes or permissions the service reported for the credential, when it does. */
   scopes?: string[];
+  /**
+   * Non-secret config discovered while verifying (the one Page a token sees), stored with the account at connect time.
+   * Keys the owner entered win; keys may not be secret field names; values are short strings. Ignored by status checks.
+   */
+  config?: Record<string, string>;
 }
 
 /** What a write tool would do, for dryRun and the audit summary. */
@@ -295,6 +307,12 @@ export interface ServiceDef<Id extends string = string> {
   sendLimit?: { perHour: number; minIntervalSec: number };
   /** A plain warning shown on the /connect card (risks the owner must know before connecting). */
   warning?: string;
+  /**
+   * Owner-only setup facts for a connected account's card on /connect (a webhook URL and its verify token). Never
+   * returned by any tool, never in /health or `status`. Gets the label, the stored non-secret config and the names (not
+   * values) of the stored secrets.
+   */
+  adminDetails?(account: { label: string; config: Record<string, string>; secretNames: string[] }): AdminDetails | undefined;
   /**
    * Telegram-style APIs that answer 429 with the wait in the JSON body rather than a Retry-After header: the wait in
    * seconds, read from the parsed body. The kit then honours it like Retry-After (up to 20 s; longer fails at once).

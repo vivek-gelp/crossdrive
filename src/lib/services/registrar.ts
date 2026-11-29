@@ -147,7 +147,7 @@ function registerOutboxTool(server: McpServer): void {
     },
     wrap(async (a: { account?: string; recent?: number }) => {
       const items = await outboxOverview({ account: a.account, recent: a.recent });
-      return { notice: UNTRUSTED_SERVICE_NOTICE, page: "/outbox", items, note: items.some((i) => i.state === "pending" || i.state === "failed") ? "Items in state pending or failed wait for the owner on /outbox." : "Nothing is waiting." };
+      return { notice: UNTRUSTED_SERVICE_NOTICE, page: "/outbox", items, note: items.some((i) => i.state === "pending" || i.state === "failed" || i.state === "unknown") ? "Items in state pending, failed or unknown wait for the owner on /outbox (unknown: the last try may have been sent; the owner checks before retrying)." : "Nothing is waiting." };
     }),
   );
 }
