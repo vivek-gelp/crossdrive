@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- **Services kit (beta).** A shared framework for connecting work tools under labels, next to files and mail. A
+  service is declared once (`src/lib/services/<id>/`, one line in `src/lib/services/index.ts`) and the server applies
+  every rule to every tool: the label must belong to that service, the label's level (`read`, the default, or `write`)
+  is read fresh before any request, write tools get `dryRun` and an audit entry (service, target, summary; never
+  content or credentials), results are wrapped as untrusted content and truncated, and all requests go through one
+  guarded client (https to the service's hosts only, no redirects elsewhere, no HTTP DELETE, timeouts, `Retry-After`,
+  credentials redacted from errors). A conformance test runs these checks against every registered service. Token
+  services are connected by pasting a credential on `/connect` (verified first, stored encrypted, never shown again);
+  oauth services get generic start and callback routes and refresh-token rotation. Tools of a service are offered only
+  while one of its accounts is connected, and the MCP instructions name those labels and levels.
+- **GitHub (beta).** Fine-grained or classic personal access token. Read: `github_repos`, `github_repo`,
+  `github_tree`, `github_file`, `github_search`, `github_issues`, `github_issue`, `github_pulls`, `github_pull`,
+  `github_commits`, `github_workflow_runs`. Write: `github_issue_create`, `github_issue_update`, `github_comment`,
+  `github_branch_create`, `github_file_put` (never on the default branch), `github_pull_create` (draft by default).
+  Nothing merges, deletes, force-pushes or touches settings, secrets or releases. See `docs/services/github.md`.
+- **`/connect` catalogue.** The service menu is now a compact catalogue grouped by category (Files & mail, Code, Data,
+  ...): each service is a small card with its state (connected count, Ready to connect, Needs setup) and its connect
+  form opens in place. Token forms use password inputs, show where to create the token and the minimal permissions per
+  level. The overview counts only services that have accounts; connected-account groups are collapsible and start
+  folded when more than eight accounts are connected, except groups that need attention.
+- New routes: `POST /connect/service/<id>` (token services; admin session, CSRF and Origin checks as on
+  `/connect/action`), `GET /connect/service/<id>/start` and `/callback` (oauth services; redirect URI
+  `<base>/connect/service/<id>/callback`). No new environment variables for GitHub. Audit entries gain `service`,
+  `target` and `summary`.
+
 ## 1.2.0 (2026-11-29)
 
 - **Redesigned `/connect`.** The admin page opens with an overview in plain words: accounts connected in total and per

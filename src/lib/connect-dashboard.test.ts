@@ -8,7 +8,9 @@ import {
   LABEL_PATTERN,
   mailWord,
   SERVICES,
+  servicesByCategory,
   serviceSetup,
+  serviceState,
 } from "./connect-dashboard";
 import type { AccountStatus } from "./status";
 
@@ -33,10 +35,10 @@ function acct(label: string, over: Partial<AccountStatus> = {}): AccountStatus {
 const GOOGLE = { GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef" };
 
 describe("services menu", () => {
-  it("has one entry per provider, Google first and not beta, the others beta", () => {
-    expect(SERVICES.map((s) => s.id)).toEqual(["google", "microsoft", "dropbox", "supabase"]);
-    expect(SERVICES.filter((s) => s.beta).map((s) => s.id)).toEqual(["microsoft", "dropbox", "supabase"]);
-    for (const s of SERVICES) expect(s.guide).toMatch(/^https:\/\/github\.com\/.+\/docs\/[a-z-]+\.md$/);
+  it("has one entry per provider, Google first and not beta, then the kit registry", () => {
+    expect(SERVICES.map((s) => s.id).slice(0, 5)).toEqual(["google", "microsoft", "dropbox", "supabase", "github"]);
+    expect(SERVICES.filter((s) => s.beta).map((s) => s.id).slice(0, 4)).toEqual(["microsoft", "dropbox", "supabase", "github"]);
+    for (const s of SERVICES) expect(s.guide).toMatch(/^https:\/\/github\.com\/.+\/docs\/([a-z-]+\/)?[a-z-]+\.md$/);
   });
 
   it("needs setup names the missing variables per service, never values", () => {
@@ -102,11 +104,10 @@ describe("dashboard summary and grouping", () => {
   it("counts per service and lists what needs attention", () => {
     const s = dashboardSummary(accounts, setups, ["work: token check failed: invalid_grant", "Something else is wrong."]);
     expect(s.total).toBe(4);
+    // Only services that have accounts are counted.
     expect(s.byService.map((b) => [b.id, b.count, b.ready])).toEqual([
       ["google", 3, true],
-      ["microsoft", 0, false],
       ["dropbox", 1, true],
-      ["supabase", 0, false],
     ]);
     expect(s.healthy).toBe(false);
     expect(s.attention).toEqual([
@@ -122,6 +123,34 @@ describe("dashboard summary and grouping", () => {
     const s = dashboardSummary([], allServiceSetups({}));
     expect(s.healthy).toBe(false);
     expect(s.attention[0]).toMatch(/Google sign-in is not set up: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET missing/);
+  });
+
+  it("token services are always ready; the catalogue groups by category; a service shows its state", () => {
+    const setups0 = allServiceSetups({});
+    expect(setups0.github).toEqual({ ready: true, missing: [] });
+    expect(servicesByCategory().map((g) => g.category)).toEqual(["Files & mail", "Code", "Data"]);
+    expect(serviceState(setups0.github, 0).word).toBe("Ready to connect");
+    expect(serviceState(setups0.microsoft, 0).word).toBe("Needs setup");
+    expect(serviceState(setups0.github, 2)).toEqual({ word: "2 connected", tone: "ok" });
+    const gh = SERVICES.find((s) => s.id === "github")!;
+    expect(gh).toMatchObject({ kind: "token", startPath: "/connect/service/github", category: "Code" });
+    expect(gh.token?.fields.map((f) => [f.name, f.secret])).toEqual([["token", true]]);
+  });
+
+  it("kit accounts: read only or read and write, no mail word", () => {
+    expect(accessWord({ provider: "github", mode: "read" })).toEqual({ word: "Read only", tone: "neutral" });
+    expect(accessWord({ provider: "github", mode: "write" })).toEqual({ word: "Read and write", tone: "warn" });
+    expect(mailWord({ provider: "github", mail: "off", mailGranted: false })).toBeNull();
+  });
+
+  it("collapses account groups above eight accounts, except groups that need attention", () => {
+    const many = [...Array.from({ length: 8 }, (_, i) => acct(`g${i}`)), acct("broken", { provider: "github", token: { ok: false, checkedAt: "", error: "401" } })];
+    const g = groupAccounts(many);
+    expect(g.map((x) => [x.service.id, x.open, x.attention])).toEqual([
+      ["google", false, false],
+      ["github", true, true],
+    ]);
+    expect(groupAccounts(many.slice(0, 8))[0]!.open).toBe(true);
   });
 
   it("groups accounts by service in menu order, skipping empty services", () => {

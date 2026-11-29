@@ -905,25 +905,41 @@ body:has(.page-wide) .site-footer {
   margin: 0;
 }
 
-/* Services menu */
-.services {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
+/* Services catalogue: categories of compact cards; each connect form opens in place (<details>). */
+.svc-cat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-@media (min-width: 720px) {
-  .services {
-    grid-template-columns: 1fr 1fr;
-  }
+.svc-cat-h {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.services {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.service:has(details[open]) {
+  grid-column: 1 / -1;
 }
 
 .service {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   box-shadow: var(--shadow);
   min-width: 0;
+  padding: 14px 16px;
 }
 
 .service-primary {
@@ -943,9 +959,9 @@ body:has(.page-wide) .site-footer {
   gap: 6px 10px;
 }
 
-.service-head h3 {
+.service-head h4 {
   margin: 0;
-  font-size: 1.12rem;
+  font-size: 1.02rem;
 }
 
 .service-count {
@@ -958,7 +974,92 @@ body:has(.page-wide) .site-footer {
 .service-gives {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+}
+
+details.service-connect > summary,
+details.reconnect > summary,
+details.acct-group > summary {
+  list-style: none;
+}
+
+details.service-connect > summary::-webkit-details-marker,
+details.reconnect > summary::-webkit-details-marker,
+details.acct-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.btn-quiet {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.86rem;
+  align-self: flex-start;
+}
+
+details.service-connect > summary.btn-quiet {
+  display: inline-flex;
+}
+
+details.service-connect[open] > summary {
+  margin-bottom: 12px;
+}
+
+.service-body {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.service-body > * {
+  max-width: 760px;
+}
+
+.howto {
+  font-size: 0.88rem;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+}
+
+.howto > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.howto p {
+  margin: 8px 0;
+}
+
+.howto-steps {
+  margin: 8px 0;
+  padding-left: 1.3em;
+}
+
+.howto ul {
+  margin: 4px 0 0;
+  padding-left: 1.1em;
+}
+
+.perm-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 4px 16px;
+}
+
+.perm-h {
+  font-weight: 600;
+  margin: 8px 0 0;
+}
+
+.reconnect[open] {
+  flex-basis: 100%;
+}
+
+.reconnect-body {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
 }
 
 .connect-form {
@@ -1000,13 +1101,41 @@ body:has(.page-wide) .site-footer {
   margin-bottom: 0;
 }
 
-/* Connected accounts */
+/* Connected accounts: one collapsible group per service */
+.acct-group > summary {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.acct-group > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .acct-group h3 {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 4px 0 12px;
   font-size: 1.05rem;
+}
+
+.acct-group h3::before {
+  content: "▸";
+  color: var(--text-muted);
+  font-size: 0.9em;
+  transition: transform 0.15s;
+}
+
+.acct-group[open] h3::before {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .acct-group h3::before {
+    transition: none;
+  }
 }
 
 .group-count {

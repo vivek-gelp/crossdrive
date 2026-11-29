@@ -4,6 +4,7 @@ import { encKey, isValidLabel, LABEL_RE } from "./config";
 import type { AccountLabel } from "./config";
 import { refreshAccessToken } from "./google";
 import { SupabaseStore, supabaseConfig } from "./store-supabase";
+import type { ServiceProviderId } from "./services/index";
 
 /**
  * Persistence. Supabase Postgres (store-supabase.ts) when CROSSDRIVE_SUPABASE_URL and CROSSDRIVE_SUPABASE_SERVICE_KEY
@@ -29,17 +30,35 @@ export interface Account {
   mail?: "off" | "draft" | "send";
   /** Supabase only: the organisation this label's token is bound to. Every supabase_* tool refuses projects outside it. */
   supabaseOrg?: { slug: string; name: string };
+  /**
+   * Services of the service kit (src/lib/services) only: the pasted credential fields that are secret (a token, an API
+   * key). Lives in the encrypted accounts record like refresh_token, is never returned by any tool or page, and is
+   * removed with the account. OAuth services keep their refresh token in refresh_token instead.
+   */
+  secrets?: Record<string, string>;
+  /** Services only: non-secret settings (site URL, e-mail) and the identity verify() reported (login, workspace). */
+  service?: { config?: Record<string, string>; identity?: string; detail?: string };
 }
 
-export type AccountProvider = "google" | "microsoft" | "dropbox" | "supabase";
+/** The providers built into Crossdrive before the service kit. */
+export type CoreProvider = "google" | "microsoft" | "dropbox" | "supabase";
+export const CORE_PROVIDERS: readonly CoreProvider[] = ["google", "microsoft", "dropbox", "supabase"];
+/** A core provider or the id of a service in the registry (src/lib/services/index.ts); the type follows the registry. */
+export type AccountProvider = CoreProvider | ServiceProviderId;
 export type AccountMode = "read" | "write" | "manage";
 
 export function accountProvider(a: Pick<Account, "provider">): AccountProvider {
   return a.provider ?? "google";
 }
-/** The account's mode; a Supabase record without one is read-only (new Supabase connections always store "read"). */
+export function isCoreProvider(p: string | undefined): p is CoreProvider {
+  return p === undefined || (CORE_PROVIDERS as readonly string[]).includes(p);
+}
+/**
+ * The account's mode. A record without one is "write" for Google, OneDrive and Dropbox (legacy records) and "read" for
+ * everything else: Supabase and every kit service always store a mode, so an absent one fails closed.
+ */
 export function accountMode(a: Pick<Account, "mode"> & { provider?: Account["provider"] }): AccountMode {
-  return a.mode ?? (a.provider === "supabase" ? "read" : "write");
+  return a.mode ?? (a.provider === undefined || a.provider === "google" || a.provider === "microsoft" || a.provider === "dropbox" ? "write" : "read");
 }
 export function accountMail(a: Pick<Account, "mail">): "off" | "draft" | "send" {
   return a.mail ?? "send";
@@ -320,9 +339,10 @@ export async function refreshAccessTokenFor(account: Account): Promise<{ token: 
 function assertGoogleToken(account: Account): void {
   const p = accountProvider(account);
   if (p === "supabase") throw new Error(`"${account.label}" is a Supabase account; Google-only tools cannot use it. Use the supabase_* tools for it.`);
-  if (p !== "google") {
+  if (p === "microsoft" || p === "dropbox") {
     throw new Error(`"${account.label}" is a ${p === "microsoft" ? "OneDrive" : "Dropbox"} account; Google-only tools cannot use it. Use the cloud_* tools or transfer for it.`);
   }
+  if (p !== "google") throw new Error(`"${account.label}" is a ${p} account; Google-only tools cannot use it. Use the ${p}_* tools for it.`);
 }
 
 export async function accessTokenFor(account: Account): Promise<string> {

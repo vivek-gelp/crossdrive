@@ -7,7 +7,8 @@
 import { allowedRecipients } from "./access";
 import { inboxFolder } from "./ctx";
 import { namingRuleEnabled, NAMING_RULE } from "./naming";
-import { accountMail, accountMode, accountProvider, mailGranted, type Account } from "./store";
+import { serviceInstructions } from "./services/registrar";
+import { accountMail, accountMode, accountProvider, isCoreProvider, mailGranted, type Account } from "./store";
 
 /** Structural on purpose: labels are free-form strings. */
 type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg">;
@@ -23,6 +24,7 @@ function describeAccount(a: AccountInfo): string {
   const parts: string[] = [];
   const provider = accountProvider(a);
   if (provider === "supabase") return `${a.label} (Supabase organisation${a.supabaseOrg ? ` ${a.supabaseOrg.slug}` : ""}, beta, level ${accountMode(a)})`;
+  if (!isCoreProvider(provider)) return `${a.label} (${provider}, ${accountMode(a) === "write" ? "read and write" : "read only"})`;
   if (provider !== "google") parts.push(`${PROVIDER_LABEL[provider]}, beta`);
   if (accountMode(a) === "read") parts.push("read-only");
   const mail = accountMail(a);
@@ -63,6 +65,7 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
           : ""),
     );
   }
+  s.push(...serviceInstructions(accounts, opts.full));
   if (!opts.full) {
     s.push("This token is read-only: only reading tools are available.");
     return s.join(" ");

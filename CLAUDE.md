@@ -3,7 +3,8 @@
 Guide for people and AI agents working on Crossdrive. User-facing documentation is in `README.md` and `docs/`.
 
 Crossdrive is a self-hosted remote MCP server (Streamable HTTP) that exposes several Google Drive and Gmail accounts,
-and in beta OneDrive and Dropbox accounts and Supabase organisations, under user-chosen labels. Stack: Next.js (app
+and in beta OneDrive and Dropbox accounts, Supabase organisations and work-tool services (GitHub, ...; the service
+kit), under user-chosen labels. Stack: Next.js (app
 router), TypeScript (strict), `mcp-handler`, `jose`, `@vercel/blob`, raw Drive v3 and Gmail v1 REST over `fetch`, pnpm 10, Node 24. Deployed on Vercel.
 The MCP endpoint is `/api/mcp`; admin pages are `/connect` and `/setup`; `/health` reports status without secrets.
 
@@ -43,13 +44,16 @@ before opening a pull request.
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |
 | `scripts/bulk-upload.mjs`, `scripts/lib/` | Local bulk uploader (Node 20+, no dependencies) and its tested helpers |
 | `src/lib/providers/supabase-*.ts` | Supabase organisations (BETA): `supabase-auth.ts` OAuth, refresh with rotation, revoke; `supabase-connect.ts` connect flow and organisation binding (routes under `app/connect/supabase/`); `supabase-api.ts` Management API client; `supabase-ops.ts` level gate, organisation check, read-only SQL gate, SQL fingerprints for the audit log, operations; `supabase-tools.ts` the `supabase_*` tools; fake API in `providers/testing/fakeSupabaseApi.ts` |
-| `docs/` | Setup guides, security, tools reference, changelog, Google verification pack |
+| `src/lib/services/` | Service kit (BETA): `types.ts` (`ServiceDef`, `ToolDef`, `readTool`, `writeTool`, `defineService`), `http.ts` (`ServiceApi`, the only network path: host allowlist, no DELETE, read-only views, retry, redaction), `registrar.ts` (`registerServiceTools`: every rule applied per tool), `connect.ts` (token connect, oauth start/callback, verify for status, revoke at disconnect), `oauth.ts` (generic OAuth client, PKCE, refresh with rotation), `context.ts` (`apiFor`, `apiForAccount`), `index.ts` (the registry `SERVICES`), `conformance.test.ts` (runs against every service); one folder per service, e.g. `github/`. Routes: `app/connect/service/[id]/` (POST token form, `start`, `callback`) |
+| `docs/` | Setup guides, security, tools reference, changelog, Google verification pack; `docs/services/` one file per kit service |
 
 Provider code for OneDrive and Dropbox (BETA, not yet tested against live accounts) lives in `src/lib/providers/`; see
 `docs/providers.md`. `providers/guards.ts` `assertGoogleAccount` keeps non-Google labels out of the Drive/Gmail tools
 (called in `ctxFor` and `mailCtxFor`), `assertStorageAccount` keeps Supabase labels out of the `cloud_*` tools and
 `transfer`, and `assertSupabaseAccount` keeps other labels out of the `supabase_*` tools. Token checks and revocation
-for those providers are registered in `status.ts` and `accounts.ts`. Supabase organisations (BETA, not yet tested
+for those providers are registered in `status.ts` and `accounts.ts`. Kit services (GitHub, ...) store the
+service id in `Account.provider`, pasted secrets in `Account.secrets` and non-secret config and identity in
+`Account.service`; the guards refuse their labels generically (`assertNotService`). Supabase organisations (BETA, not yet tested
 against a live account) are one label each, bound to one organisation; `mode` on them is a level (`read` default,
 `write`, `manage`); see `docs/setup-supabase-orgs.md`. Do not confuse them with the Supabase storage backend
 (`store-supabase.ts`, `docs/setup-supabase.md`).
@@ -57,7 +61,9 @@ against a live account) are one label each, bound to one organisation; `mode` on
 ## Invariants (do not break these)
 
 1. **Trash is the only delete.** No tool may permanently delete a file or message, on any provider, and none may be
-   added; no `supabase_*` tool may delete a project, branch, organisation or backup. `drive.ts` deliberately has no
+   added; no `supabase_*` tool may delete a project, branch, organisation or backup. Kit services: `ServiceApi`
+   refuses HTTP DELETE unless a write ToolDef declares `deletes` (a provider-side archive/trash, with its restore
+   path named); tool names may not read as a delete. `drive.ts` deliberately has no
    `files.delete`. `unshare` removes a permission, never a file.
 2. **Gate in code, not prompts.** Read-only accounts, mail modes, the recipient allowlist and the naming rule are
    enforced by the server before any provider call. Never rely on tool annotations (`readOnlyHint`, `destructiveHint`)
@@ -75,6 +81,34 @@ against a live account) are one label each, bound to one organisation; `mode` on
 8. **Secrets by name only.** Never print, log, commit or paste secrets. `.env.local` is gitignored; do not `cat` it.
 9. **Mail tools always take `account`**; the sender is never inferred.
 10. **Labels** match `^[a-z][a-z0-9-]{0,23}$`. Nothing in the code may assume particular labels or companies.
+11. **Kit services go through the kit.** A service module never registers MCP tools, calls `fetch`, reads the store or
+    appends audit entries itself; it declares a `ServiceDef` and the registrar does all of that. New accounts start at
+    level `read` with mail `off`. Every registered service must pass `src/lib/services/conformance.test.ts` unchanged.
+
+## Service kit: adding a service
+
+Example to imitate: `src/lib/services/github/` (`service.ts`, `api.ts`, `tools-read.ts`, `tools-write.ts`,
+`testing/fakeGithub.ts`, `testing/conformance.ts`, `github.test.ts`) and `docs/services/github.md`.
+
+1. `src/lib/services/<id>/service.ts`: `export const <id> = defineService({ id, name, category, blurb, beta, auth,
+   apiBase, apiHosts, defaultHeaders, verify, levels, instructions, docs: "services/<id>.md", tools })`. `id` is
+   lower-case letters/digits, also the tool prefix and `Account.provider`. Token auth: `{ kind: "token", fields,
+   createUrl, steps, readPermissions, writePermissions, headers(creds) }`; OAuth: `{ kind: "oauth", authorizeUrl,
+   tokenUrl, revokeUrl?, scopes, pkce, clientAuth, env: { clientId, clientSecret }, onConnect?, headers? }` (env keys
+   unprefixed; read as `CROSSDRIVE_<key>`; until set the card shows Needs setup). `verify(api, creds)` is a cheap
+   whoami returning `{ identity, detail? }`.
+2. Tools: `readTool({ name: "<id>_x", title, description, input: { ...zod fields }, pagingHint?, run(ctx, args) })`
+   and `writeTool({ ..., destructive?, idempotent?, deletes?, plan(ctx, args), run(ctx, args), audit(args, result) })`.
+   Never declare `account`/`dryRun`. Use only `ctx.api` (`get`, `post`, `patch`, `put`, `request`, `raw`); in `run` of
+   a read tool and in `plan` it can only GET. `plan` does every check and returns what would happen (it runs for
+   dryRun and before every real run); put refusals there. `audit` returns `{ target, summary? }`: ids, titles,
+   targets; never bodies, content or credentials. Return plain JSON; the kit wraps it as untrusted.
+3. Register: one line in `SERVICES` in `src/lib/services/index.ts`.
+4. Tests: a fake under `src/lib/services/<id>/testing/`, `testing/conformance.ts` exporting `conformance:
+   ServiceConformance` (`service`, `fake()`, `form`, `samples` with one succeeding call per tool), and
+   `src/lib/services/<id>/<id>.test.ts` for service-specific rules. Install fakes with `setProviderFetch`.
+5. Docs: `docs/services/<id>.md` (setup, token permissions per level, tool table with levels) and a row in
+   `docs/services/README.md`. CHANGELOG entry under Unreleased.
 
 ## The PDF parser check
 

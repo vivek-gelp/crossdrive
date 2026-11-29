@@ -219,9 +219,15 @@ start at `read`, every project is checked against the label's organisation, and 
 `write` can still drop tables and rows. **Not yet tested against a live Supabase account.** See
 [docs/setup-supabase-orgs.md](docs/setup-supabase-orgs.md).
 
+**BETA: Services (GitHub, more coming).** Connect work tools under labels with a pasted token and reach them through
+their own `<service>_*` tools: GitHub repositories, code, issues, pull requests and Actions runs today. Every service
+gets the same server-enforced safety kit: labels start read only, writes need level `write`, every write has a dry run
+and an audit entry, nothing deletes, and content comes back as untrusted data. GitHub never merges, never writes to a
+default branch and never deletes. **Not yet tested against live accounts.** See [docs/services/](docs/services/README.md).
+
 ## Tools
 
-59 tools. Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+59 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -261,6 +267,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `supabase_projects`, `supabase_project`, `supabase_tables`, `supabase_extensions`, `supabase_migrations`, `supabase_query`, `supabase_logs`, `supabase_advisors`, `supabase_api_info`, `supabase_types` (beta) | read | A Supabase organisation's projects, health, schema, read-only SQL, logs, advisors, publishable keys, types |
 | `supabase_execute_sql`, `supabase_apply_migration` (beta) | write | SQL and migrations; label level `write`, `dryRun`, audited as a fingerprint |
 | `supabase_create_project`, `supabase_pause_project`, `supabase_restore_project` (beta) | write | Project management; label level `manage`; creating needs `confirmCost: true` |
+| `<service>_*` (beta) | read / write | Tools of each connected service, e.g. `github_*`; listed per service in [docs/services/](docs/services/README.md) |
 
 ## Safety model
 

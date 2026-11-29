@@ -3,9 +3,22 @@
  * tools.ts) can import them without an import cycle through the Google
  * adapter (which itself imports ctx.ts).
  */
-import { accountMode, accountProvider, getAccount, type Account, type AccountProvider } from "../store";
+import { serviceName } from "../services/index";
+import { accountMode, accountProvider, getAccount, isCoreProvider, type Account, type CoreProvider } from "../store";
 
-export const PROVIDER_NAMES: Record<AccountProvider, string> = { google: "Google Drive", microsoft: "OneDrive", dropbox: "Dropbox", supabase: "Supabase" };
+const CORE_NAMES: Record<CoreProvider, string> = { google: "Google Drive", microsoft: "OneDrive", dropbox: "Dropbox", supabase: "Supabase" };
+
+/** Display name per provider: the core four, then every service of the kit by its registry name. */
+export const PROVIDER_NAMES: Record<string, string> = new Proxy(CORE_NAMES as Record<string, string>, {
+  get: (t, p) => (typeof p === "string" ? (t[p] ?? serviceName(p)) : undefined),
+});
+
+/** Kit services (GitHub, Slack, ...): refused by the Drive, mail, cloud_* and supabase_* tools with a pointer to their own tools. */
+function assertNotService(account: { label: string; provider?: Account["provider"] }, tools: string): void {
+  const p = accountProvider(account);
+  if (isCoreProvider(p)) return;
+  throw new Error(`"${account.label}" is a ${serviceName(p)} account; ${tools}. Use the ${p}_* tools for ${serviceName(p)} accounts.`);
+}
 
 const SUPABASE_POINTER = "Use the supabase_* tools (supabase_projects, supabase_query, ...) for Supabase accounts.";
 
@@ -17,6 +30,7 @@ const SUPABASE_POINTER = "Use the supabase_* tools (supabase_projects, supabase_
 export function assertGoogleAccount(account: { label: string; provider?: Account["provider"] }): void {
   const p = accountProvider(account);
   if (p === "google") return;
+  assertNotService(account, "this tool works on Google accounts only");
   if (p === "supabase") throw new Error(`"${account.label}" is a Supabase account; this tool works on Google accounts only. ${SUPABASE_POINTER}`);
   throw new Error(
     `"${account.label}" is a ${PROVIDER_NAMES[p]} account; this tool works on Google accounts only. ` +
@@ -26,6 +40,7 @@ export function assertGoogleAccount(account: { label: string; provider?: Account
 
 /** Guard for the cloud_* tools and transfer: they work on file stores (Google Drive, OneDrive, Dropbox), never on a Supabase label. */
 export function assertStorageAccount(account: { label: string; provider?: Account["provider"] }): void {
+  assertNotService(account, "the cloud_* tools and transfer work on Google Drive, OneDrive and Dropbox accounts");
   if (accountProvider(account) !== "supabase") return;
   throw new Error(`"${account.label}" is a Supabase account, not a file store; the cloud_* tools and transfer work on Google Drive, OneDrive and Dropbox accounts. ${SUPABASE_POINTER}`);
 }
@@ -34,6 +49,7 @@ export function assertStorageAccount(account: { label: string; provider?: Accoun
 export function assertSupabaseAccount(account: { label: string; provider?: Account["provider"] }): void {
   const p = accountProvider(account);
   if (p === "supabase") return;
+  assertNotService(account, "the supabase_* tools work on Supabase accounts only");
   throw new Error(`"${account.label}" is a ${PROVIDER_NAMES[p]} account; the supabase_* tools work on Supabase accounts only.`);
 }
 
