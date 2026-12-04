@@ -83,6 +83,10 @@ export interface AuditEntry {
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;
+  /** Scheduled mail (mail-schedule.ts): the schedule row's id, on mail_schedule, the dispatched mail_send and mail_schedule_* entries. */
+  scheduleId?: string;
+  /** mail_merge: the id of the merge call, on its summary entry and on each message entry it wrote. */
+  mergeId?: string;
 }
 
 const ID_RE = /^(\d{4})(\d{2})(\d{2})T\d{9}Z-[0-9a-f]{8}$/;

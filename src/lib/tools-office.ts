@@ -40,7 +40,7 @@ const folderArgs = {
 };
 const mdNote = "Plain text, one paragraph per line; supports `# `, `## `, `### ` headings, `- ` bullets and **bold**.";
 
-async function open(account: string) {
+export async function openOffice(account: string) {
   const c = await ctxFor(account);
   const token = await accessTokenFor(c.account);
   return { c, sheets: new SheetsClient(token, currentDriveFetch()), docs: new DocsClient(token, currentDriveFetch()) };
@@ -62,7 +62,7 @@ function assertKind(f: DriveFile, kind: "sheet" | "doc"): void {
 }
 
 /** Metadata of a Sheet/Doc the account may edit (write tools) or read. */
-async function target(c: Ctx, fileId: string, kind: "sheet" | "doc", write: boolean): Promise<DriveFile> {
+export async function officeTarget(c: Ctx, fileId: string, kind: "sheet" | "doc", write: boolean): Promise<DriveFile> {
   if (write) await assertAccountWritable(c.account);
   const meta = await c.drive.getFile(fileId);
   assertKind(meta, kind);
@@ -110,8 +110,8 @@ export function registerOfficeReadTools(server: McpServer) {
       annotations: { readOnlyHint: true },
     },
     wrap(async (a) => {
-      const { c, sheets } = await open(a.account);
-      const meta = await target(c, a.fileId, "sheet", false);
+      const { c, sheets } = await openOffice(a.account);
+      const meta = await officeTarget(c, a.fileId, "sheet", false);
       let tabs: Awaited<ReturnType<SheetsClient["tabs"]>>["tabs"] | undefined;
       let range = a.range;
       if (!range) {
@@ -169,8 +169,8 @@ export function registerOfficeWriteTools(server: McpServer) {
     },
     wrap(async (a, ctx) => {
       if (!a.sheet === !a.range) throw new Error("Give sheet (a tab title) or range, not both and not neither.");
-      const { c, sheets } = await open(a.account);
-      const meta = await target(c, a.fileId, "sheet", true);
+      const { c, sheets } = await openOffice(a.account);
+      const meta = await officeTarget(c, a.fileId, "sheet", true);
       if (a.sheet) {
         const { tabs } = await sheets.tabs(a.fileId);
         if (!tabs.some((t) => t.title === a.sheet)) throw new Error(`No tab "${a.sheet}" in ${meta.name}; tabs: ${tabs.map((t) => t.title).join(", ")}. Add one with sheet_add_tab.`);
@@ -215,8 +215,8 @@ export function registerOfficeWriteTools(server: McpServer) {
     wrap(async (a, ctx) => {
       const cells = cellCount(a.values);
       if (cells > MAX_UPDATE_CELLS) throw new Error(`values has ${cells} cells; at most ${MAX_UPDATE_CELLS} per call. Split the update into smaller ranges.`);
-      const { c, sheets } = await open(a.account);
-      const meta = await target(c, a.fileId, "sheet", true);
+      const { c, sheets } = await openOffice(a.account);
+      const meta = await officeTarget(c, a.fileId, "sheet", true);
       if (a.dryRun) {
         const cur = await sheets.getValues(a.fileId, a.range);
         const capped = capRows(cur.range, cur.values, MAX_UPDATE_CELLS, READ_CHAR_BUDGET);
@@ -272,7 +272,7 @@ export function registerOfficeWriteTools(server: McpServer) {
       checkName(a.title, SHEET_MIME, false);
       const tabs = a.tabs ?? [];
       if (new Set(tabs).size !== tabs.length) throw new Error("tabs has duplicate titles");
-      const { c, sheets } = await open(a.account);
+      const { c, sheets } = await openOffice(a.account);
       await assertAccountWritable(c.account);
       const rows = a.rows ?? [];
       if (a.dryRun) {
@@ -334,8 +334,8 @@ export function registerOfficeWriteTools(server: McpServer) {
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
-      const { c, sheets } = await open(a.account);
-      const meta = await target(c, a.fileId, "sheet", true);
+      const { c, sheets } = await openOffice(a.account);
+      const meta = await officeTarget(c, a.fileId, "sheet", true);
       const { tabs } = await sheets.tabs(a.fileId);
       if (tabs.some((t) => t.title.toLowerCase() === a.title.toLowerCase())) throw new Error(`${meta.name} already has a tab named "${a.title}".`);
       const headerCells = a.header?.length ?? 0;
@@ -368,8 +368,8 @@ export function registerOfficeWriteTools(server: McpServer) {
     wrap(async (a, ctx) => {
       const paras = parseMarkdown(a.text);
       if (!paras.length) throw new Error("text is empty after trimming; nothing to append.");
-      const { c, docs } = await open(a.account);
-      const meta = await target(c, a.fileId, "doc", true);
+      const { c, docs } = await openOffice(a.account);
+      const meta = await officeTarget(c, a.fileId, "doc", true);
       const doc = await docs.get(a.fileId);
       const { requests, chars } = appendRequests(doc, paras);
       const counts = { paragraphs: paras.length, headings: paras.filter((p) => p.style !== "NORMAL_TEXT").length, bullets: paras.filter((p) => p.bullet).length, characters: chars };
@@ -399,8 +399,8 @@ export function registerOfficeWriteTools(server: McpServer) {
       annotations: { destructiveHint: true },
     },
     wrap(async (a, ctx) => {
-      const { c, docs } = await open(a.account);
-      const meta = await target(c, a.fileId, "doc", true);
+      const { c, docs } = await openOffice(a.account);
+      const meta = await officeTarget(c, a.fileId, "doc", true);
       if (a.dryRun) {
         const texts = documentParagraphs(await docs.get(a.fileId));
         const items = a.replacements.map((r) => ({ find: r.find, matchCase: r.matchCase ?? false, occurrences: countOccurrences(texts, r.find, r.matchCase ?? false) }));
@@ -441,7 +441,7 @@ export function registerOfficeWriteTools(server: McpServer) {
     wrap(async (a, ctx) => {
       checkName(a.title, DOC_MIME, false);
       const paras = a.text ? parseMarkdown(a.text) : [];
-      const { c, docs } = await open(a.account);
+      const { c, docs } = await openOffice(a.account);
       await assertAccountWritable(c.account);
       if (a.dryRun) {
         const f = await previewFolder(c, a);

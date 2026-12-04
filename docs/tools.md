@@ -1,10 +1,10 @@
 # Tool reference
 
-Crossdrive registers 79 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 82 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
-`mail_draft_discard`, `mail_forward`, `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
+`mail_draft_discard`, `mail_forward`, `mail_unschedule`, `mail_merge` (default true), `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
 `calendar_event_respond` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
@@ -130,11 +130,56 @@ decides which of them work.
 | `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and attachments (below; 20 MB total). Body as plain text or HTML (below) |
 | `mail_draft_update` | write | Replace a draft's whole content (same fields as `mail_draft`); a reply draft keeps its thread and reply headers. Mail mode `draft` or `send`. `dryRun` |
 | `mail_draft_discard` | write | Move a draft to Trash (Gmail, restorable for 30 days) or Deleted Items (Outlook). Never a permanent delete. Mail mode `draft` or `send`. `dryRun` |
-| `mail_send` | write | Send a draft (`draftId` alone) or a new message. Requires mail mode `send` and, if configured, an allowed recipient |
-| `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send`; takes `body` and/or `html` too |
-| `mail_forward` | write | Forward a message with a "Forwarded message" block, its body and (by default) its attachments; optional note. Same requirements as `mail_send`, or `asDraft: true` with mail mode `draft`. `dryRun` |
+| `mail_send` | write | Send a draft (`draftId` alone) or a new message. Requires mail mode `send` and, if configured, an allowed recipient. `sendAt` schedules it (below) |
+| `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send`; takes `body` and/or `html` too. `sendAt` |
+| `mail_forward` | write | Forward a message with a "Forwarded message" block, its body and (by default) its attachments; optional note. Same requirements as `mail_send`, or `asDraft: true` with mail mode `draft`. `sendAt`, `dryRun` |
+| `mail_scheduled` | read | Mails scheduled with `sendAt` (one account or all): `scheduleId`, account, `draftId`, `sendAt`, state (`scheduled`, `missed`, `failed`, `unknown`, `gone`), recipient count, drafts link. No subject or body |
+| `mail_unschedule` | write | Remove a mail's schedule; nothing is sent and the draft stays in Drafts. Also dismisses a missed, failed, unknown or gone entry. Mail mode `draft` or `send`. `dryRun` |
+| `mail_merge` | write | One message per row of a Google Sheet or inline rows, from `{{column}}` templates; `deliver` `draft` (default), `send` or `schedule`. `dryRun` defaults to true (below) |
 | `mail_label` | write | Add or remove labels, archive, trash (the `TRASH` label), mark read or unread. No permanent delete |
 | `mail_label_create` | write | Create a Gmail label; returns the existing one when the name is taken (idempotent). Refused on Outlook. `dryRun` |
+
+### Scheduled mail (`sendAt`)
+
+`mail_send` (a new message or `draftId`), `mail_reply` and `mail_forward` take `sendAt`, an ISO 8601 time with its
+offset, 2 minutes to 60 days ahead (the same rules as the service kit, [scheduling.md](scheduling.md)). Instead of
+sending, Crossdrive creates a real draft now (visible and editable in Gmail or Outlook), checks mail mode `send` and
+the recipient allow-list, and stores a small encrypted schedule row: the draft id, the time and the recipients, never
+the subject or body. The result has `scheduleId`, `draftId` and `sendAt`. At its time the dispatcher checks the mail
+mode and the allow-list again (on the draft's current recipients) and sends the draft by id; the audit entry is a
+`mail_send` with `scheduleId`. A draft the owner sent, deleted or discarded meanwhile makes the schedule `gone` (nothing
+sent); a timer more than the grace period late makes it `missed` (the draft stays). Needs scheduled sending set up
+(`CRON_SECRET`, Supabase store); otherwise `sendAt` is refused. `asDraft` and `sendAt` exclude each other. On Outlook,
+`mail_draft_update` gives the draft a new id, so a schedule on the old id becomes `gone`; edit scheduled Outlook
+drafts in Outlook itself.
+
+### Mail merge (`mail_merge`)
+
+Rows come from `sheet` `{fileId, account?, range? or tab?}` (a Google Sheet read with the account given, default the
+sending account; the first row of the range holds the column names) or `rows` (inline objects, at most 500).
+`subject`, `body` and `html` are templates: `{{column}}` matches a column name case-insensitively, `{{column|fallback}}`
+uses the fallback when the cell is empty, and an unknown placeholder is an error that lists the columns. Values are
+HTML-escaped in `html`, used as they are in `body`, and lose line breaks in the subject. `emailColumn` (default
+`email`) is the recipient, `ccColumn` adds Cc addresses; every row is its own message. `attachments`, `from` and
+`signature` apply to every message.
+
+| `deliver` | What it does | Mail mode |
+|---|---|---|
+| `draft` (default) | One draft per row | `draft` or `send` |
+| `send` | Sends each message now | `send` |
+| `schedule` | A draft per row plus a schedule at `sendAt` (+ `spacingSeconds` per message) | `send` |
+
+`dryRun` **defaults to true**: it returns the row count, the first three rendered messages (subject and the first 500
+characters), and each row's problems (missing, invalid or duplicate email, recipients outside the allow-list for
+`send`/`schedule`, unknown placeholders); nothing is written or audited. Rows with problems are skipped in a real run.
+Each call handles at most `limit` rows (default 100, max 500) from `startRow` (1 = the first row under the header) for
+about 45 seconds; while `done` is false call again with `startRow: resume.startRow` (and `sendAt: resume.sendAt` for
+`schedule`). Sends and schedules count against a daily cap per account (`CROSSDRIVE_MERGE_DAILY_CAP`, default 400,
+below Gmail's consumer limit of about 500 a day); the merge stops at the cap or at the provider's first rate or quota
+error and returns `resume`. `trackColumn` (sheet sources, a column that exists, an account that can edit the sheet)
+gets `drafted`, `sent`, `scheduled <time>` or `error: ...` per row in one RAW write; rows already marked `drafted`,
+`sent` or `scheduled` are skipped on a re-run. The audit log gets one `mail_merge` entry per call (counts, mode, sheet
+id) and one entry per message with its recipients and the subject template, never bodies or other row values.
 
 ### Message bodies
 

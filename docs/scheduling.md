@@ -36,6 +36,28 @@ Tools that already schedule with the platform's own feature keep it and do not t
 `facebook_post_create` / `facebook_post_update` (`schedule`), YouTube `youtube_video_privacy_set` (`publishAt`), Slack
 (`slack_message_schedule`; `slack_message_post` sends now) and Postiz (`postiz_post_schedule`, `postiz_post_reschedule`).
 
+## Scheduled mail
+
+Mail tools use the same timer. `mail_send` (a new message or an existing `draftId`), `mail_reply` and `mail_forward`
+take `sendAt`, and `mail_merge` takes `deliver: "schedule"` with `sendAt` and an optional `spacingSeconds`. Mail is
+not queued for approval: the account's mail mode is the gate.
+
+1. At call time Crossdrive checks that the account's mail mode is `send` and that every recipient is allowed
+   (`CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS`), then creates a **real draft** in Gmail or Outlook. You can open, edit, send
+   or discard it in your mail app like any draft.
+2. It stores one small encrypted row: the draft id, the time and the recipients. Never the subject or the body.
+3. At its time the dispatcher (the same `/api/cron/dispatch` tick, after the service kit's items) re-reads the account
+   (mail mode still `send`; otherwise the schedule is **failed** with the reason, nothing sent), re-reads the draft
+   (sent, deleted or discarded meanwhile: **gone**, nothing sent), re-checks the allow-list on the draft's current
+   recipients, and sends the draft by id. The audit entry is a `mail_send` with `scheduleId` and the planned time.
+4. More than the grace period late (`CROSSDRIVE_SCHEDULE_GRACE_HOURS`): **missed**; the draft stays in Drafts.
+
+`mail_scheduled` lists scheduled mail (no subject or body), `mail_unschedule` removes a schedule (the draft stays), and
+`/outbox` shows them under **Scheduled mail** with a Cancel schedule button. Finished entries (missed, failed, gone, or
+**unknown** when the send request left without a clear answer: check Sent) stay for 7 days after their time. On
+Outlook, replacing a draft through `mail_draft_update` gives it a new id, so its schedule becomes gone; edit scheduled
+Outlook drafts in Outlook.
+
 ## States on /outbox
 
 | State | Meaning | What you can do |
@@ -100,7 +122,7 @@ there so a forgotten item is noticed, not as the timer.
 
 | Status | Meaning |
 |---|---|
-| 200 | Tick done: `sent`, `failed`, `missed` (ids and tools only), `skipped`, `remaining` |
+| 200 | Tick done: `sent`, `failed`, `missed` (ids and tools only), `skipped`, `remaining`, and `mail` (the same for scheduled mail, plus `unknown` and `gone`; schedule ids only) |
 | 401 | Wrong or missing `Authorization: Bearer <CRON_SECRET>` |
 | 404 | `CRON_SECRET` is not set on this deployment |
 | 503 | Scheduled sending is off (the store is not Supabase) |
@@ -124,6 +146,9 @@ or more. `/outbox` then shows a red banner, and `/health` reports `"scheduler": 
 | Approving it for its time | 2 + what the check reads | 4 |
 | A tick with nothing due | 0 | 2 (one listing, the heartbeat) |
 | A tick, per item sent | 3 + what the tool reads | 2 + a free removal |
+| Scheduling a mail | 1 listing | 2 (+ the draft and audit entries) |
+| A tick, per scheduled mail sent | 2 | 2 + a free removal |
+| A tick with no mail due | 0 | 0 (two listings) |
 
 On Supabase these are ordinary database requests within the free plan.
 

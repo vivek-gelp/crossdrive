@@ -491,6 +491,8 @@ export interface ComposeArgs {
   signature?: boolean;
   /** Appended after the signature (a forwarded message), with its parts; no body needed when given. */
   forward?: ForwardBlock;
+  /** Attachments already loaded once for many messages (mail_merge); used instead of loading `attachments`. */
+  preloaded?: { parts: MimeAttachment[]; summary: AttachmentSummary[] };
 }
 
 export interface Composed {
@@ -530,11 +532,13 @@ export async function compose(c: MailCtx, a: ComposeArgs, sender?: SenderIdentit
     ({ inReplyTo, references, threadId } = a.keepThreading);
   }
   const fwdParts = a.forward?.parts ?? [];
-  const { parts, summary } = await loadAttachments(
-    a.attachments,
-    c.account.label,
-    fwdParts.reduce((n, p) => n + p.bytes.length, 0),
-  );
+  const { parts, summary } =
+    a.preloaded ??
+    (await loadAttachments(
+      a.attachments,
+      c.account.label,
+      fwdParts.reduce((n, p) => n + p.bytes.length, 0),
+    ));
   const raw = base64Url(
     buildMime({
       from: id.from,
@@ -803,7 +807,7 @@ export function mailAudit(
   actor: string,
   composed: Pick<Composed, "recipients" | "attachments"> & { from?: string },
   subject: string,
-  ids: Partial<Pick<AuditEntry, "messageId" | "threadId" | "draftId" | "note">>,
+  ids: Partial<Pick<AuditEntry, "messageId" | "threadId" | "draftId" | "note" | "mergeId" | "scheduleId">>,
 ) {
   const sender = composed.from ? extractEmail(composed.from) : undefined;
   return appendAudit({

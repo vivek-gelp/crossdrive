@@ -95,6 +95,7 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
     s.push(
       "Mail: mail_search/mail_read/mail_labels/mail_drafts/mail_aliases read, mail_draft creates a draft (mail_draft_update replaces it, mail_draft_discard moves it to Trash), mail_send sends (a draft or a new message), mail_reply answers the newest message of a thread and mail_forward forwards a message (asDraft=true keeps either as a draft), " +
         "mail_label archives/trashes/marks read, mail_label_create adds a Gmail label, mail_attachment reads or saves an incoming attachment. The sender's name and signature are added (signature=false leaves the signature out); from picks a verified send-as alias. " +
+        "sendAt on mail_send/mail_reply/mail_forward schedules the mail as a real draft sent at that time (mail_scheduled lists, mail_unschedule removes a schedule and keeps the draft); mail_merge writes one message per sheet row from {{column}} templates (dryRun by default; follow resume.startRow until done). " +
         "Always pass the account that should send; prefer drafts and let the user send unless told to send.",
     );
     const draftOnly = mailAccounts.filter((a) => accountMail(a) === "draft").map((a) => a.label);

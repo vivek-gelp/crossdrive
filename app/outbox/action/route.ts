@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { baseUrl, env } from "@/lib/config";
 import { checkCsrf, cookieValue } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
+import { cancelMailSchedule } from "@/lib/mail-schedule";
 import { approveItem, rejectAll, rejectItem } from "@/lib/services/outbox";
 
 export const runtime = "nodejs";
@@ -53,6 +54,11 @@ export async function POST(req: Request) {
       case "reject-all": {
         const n = await rejectAll(label, admin);
         return back("notice", `Rejected ${n} item${n === 1 ? "" : "s"} for ${label}; nothing was sent.`);
+      }
+      case "mail-cancel": {
+        // A scheduled mail (mail-schedule.ts): the schedule goes, the draft stays in the mailbox.
+        const r = await cancelMailSchedule(label, id, admin);
+        return back("notice", `Schedule removed; nothing was sent from ${label}. The draft ${r.draftId} is still in Drafts.`);
       }
       default:
         return back("error", "Unknown action.");

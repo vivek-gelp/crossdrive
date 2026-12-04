@@ -1,13 +1,14 @@
 /**
  * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_read, mail_labels,
- * mail_attachment, mail_drafts, mail_aliases. Write: mail_draft, mail_draft_update, mail_draft_discard, mail_send,
- * mail_reply, mail_forward, mail_label, mail_label_create. Every tool takes `account` (the sender is never inferred;
+ * mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
+ * mail_send, mail_reply, mail_forward (all three take sendAt: mail-schedule.ts), mail_unschedule, mail_merge
+ * (mail-merge.ts), mail_label, mail_label_create. Every tool takes `account` (the sender is never inferred;
  * `from` may only pick one of its verified send-as addresses); every write is audit-logged with recipients and
  * subject. Nothing here deletes mail: trash is the TRASH label, and a discarded draft goes to Trash.
  */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { allowedRecipients, assertRecipientsAllowed } from "./access";
+import { allowedRecipients, assertMailAllowed, assertRecipientsAllowed } from "./access";
 import { parseAddressList, parseMessage, summarizeThread, type AttachmentInfo, type ParsedMessage, type ThreadSummary } from "./gmail";
 import {
   attachmentInfo,
@@ -33,9 +34,13 @@ import {
   type MailCtx,
   type SaveTarget,
 } from "./mail";
+import { cancelMailSchedule, checkSendAt, mailScheduleOverview, scheduleDraft } from "./mail-schedule";
+import { MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS, mergeDailyCap, runMerge, type MergeArgs } from "./mail-merge";
 import { actorOf } from "./oauth";
+import { sendAtArg, type SendAt } from "./services/schedule";
 import { label, wrap } from "./toolkit";
 import { inboxFolder } from "./ctx";
+import { getAccount } from "./store";
 import { namingRuleEnabled, NAMING_RULE } from "./naming";
 import { UNTRUSTED_NOTICE } from "./untrusted";
 
@@ -376,6 +381,23 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
       };
     }),
   );
+
+  server.registerTool(
+    "mail_scheduled",
+    {
+      title: "List scheduled mail",
+      description:
+        "List mails scheduled with sendAt (mail_send, mail_reply, mail_forward, mail_merge) for one account or all: scheduleId, account, draftId, sendAt (UTC, and as given), state, recipient count and a link to the drafts. " +
+        "States: scheduled (waiting for its time), missed (the timer did not run in time; the draft is still there), failed (refused at sending, e.g. mail mode no longer send or a recipient not allowed; why says it), unknown (the send may have happened: check Sent), gone (the draft was sent, deleted or discarded in the mail app). Sent mail leaves this list (see audit). No subject or body is stored or shown.",
+      inputSchema: z.object({ account: label.optional().describe("Only this account; default all") }),
+      annotations: { readOnlyHint: true },
+    },
+    wrap(async (a) => {
+      if (a.account) assertMailAllowed(await getAccount(a.account, { fresh: true }), "read");
+      const r = await mailScheduleOverview(a.account);
+      return { ...(a.account ? { account: a.account } : {}), total: r.total, items: r.items, ...(r.total > r.items.length ? { truncated: true } : {}) };
+    }),
+  );
 }
 
 /** What the compose-based write tools add to their result: the From used, the signature source and any warnings. */
@@ -384,6 +406,20 @@ function senderFacts(composed: Composed) {
 }
 
 const draftIdArg = z.string().min(1).describe("draftId from mail_draft, mail_drafts or a reply/forward with asDraft");
+const mailSendAt = sendAtArg
+  .optional()
+  .describe(
+    "Send later instead of now: an ISO 8601 date-time WITH its offset (e.g. 2026-12-01T09:30:00+05:30), 2 minutes to 60 days ahead. A real draft is created now (visible and editable in the mail app) and sent at that time by the server's scheduler; mail mode send and the recipient allow-list are checked now and again at sending. See mail_scheduled and mail_unschedule. Needs scheduled sending set up on the server.",
+  );
+const scheduleIdArg = z.string().regex(/^\d{8}T\d{9}Z-[0-9a-f]{8}$/, "a scheduleId from mail_scheduled").describe("scheduleId from mail_scheduled or the scheduling call");
+
+/** Create the draft for a scheduled mail (audited as mail_draft) and store its schedule (audited as mail_schedule). */
+async function draftAndSchedule(c: MailCtx, composed: Composed, subject: string, when: SendAt, tool: string, actor: string, threadId?: string, note?: string) {
+  const draft = await c.client.createDraft(composed.raw, threadId);
+  await mailAudit(c, "mail_draft", actor, composed, subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, ...(note ? { note } : {}) });
+  const s = await scheduleDraft(c, { draftId: draft.id, threadId: draft.message.threadId, sendAt: when, recipients: composed.recipients, tool, actor, subject });
+  return { sent: false, scheduled: true, scheduleId: s.scheduleId, draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, sendAt: s.sendAt, sendAtGiven: s.sendAtGiven, webLink: mailWebLink(c, draft.message.threadId, "drafts") };
+}
 const dryRunArg = z.boolean().optional().describe("Check and report what would happen; change nothing");
 
 export function registerMailWriteTools(server: McpServer) {
@@ -497,10 +533,10 @@ export function registerMailWriteTools(server: McpServer) {
       description:
         "Send e-mail from the given account: either an existing draft ({account, draftId}) or a new message with the same fields as mail_draft (to, subject, body and/or html, optional cc/bcc/replyToMessageId/attachments/from/signature). " +
         "account is required and is the sender; it is never inferred (from may only pick a verified send-as alias of it). Refused for accounts whose mail setting is draft (create a draft instead) and for recipients outside the server's allow-list when one is configured. " +
-        "Returns messageId and threadId. Audit-logged with recipients and subject.",
+        "sendAt schedules it instead (a draft now, sent at that time; returns scheduleId, draftId, sendAt). Returns messageId and threadId. Audit-logged with recipients and subject.",
       inputSchema: z.object({
         account: label,
-        draftId: z.string().optional().describe("Send this draft (then give no other field)"),
+        draftId: z.string().optional().describe("Send this draft (then give no other field except sendAt)"),
         to: addresses.optional(),
         cc: addresses.optional(),
         bcc: addresses.optional(),
@@ -511,12 +547,27 @@ export function registerMailWriteTools(server: McpServer) {
         attachments,
         from: fromArg,
         signature: signatureArg,
+        sendAt: mailSendAt,
       }),
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
       const c = await mailCtxFor(a.account, "send");
       const actor = actorOf(ctx.http?.authInfo);
+      const when = a.sendAt ? checkSendAt(a.sendAt) : undefined;
+      if (a.draftId && when) {
+        if (a.to || a.subject || a.body || a.html || a.cc || a.bcc || a.attachments || a.replyToMessageId || a.from || a.signature !== undefined) {
+          throw new Error("Give draftId (and sendAt) alone, or the message fields without draftId");
+        }
+        const d = await c.client.getDraft(a.draftId);
+        if (d.message.labelIds?.includes("TRASH")) throw new Error(`Draft ${a.draftId} is in Trash (discarded); restore it first if it should be sent. Nothing was scheduled.`);
+        const dh = (n: string) => d.message.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value;
+        const recipients = ["to", "cc", "bcc"].flatMap((n) => parseAddressList(dh(n)));
+        if (recipients.length === 0) throw new Error(`Draft ${a.draftId} has no recipients. Nothing was scheduled.`);
+        assertRecipientsAllowed(recipients);
+        const s = await scheduleDraft(c, { draftId: a.draftId, threadId: d.message.threadId, sendAt: when, recipients, tool: "mail_send", actor, subject: dh("subject") ?? "" });
+        return { account: a.account, sent: false, scheduled: true, scheduleId: s.scheduleId, draftId: a.draftId, sendAt: s.sendAt, sendAtGiven: s.sendAtGiven, to: recipients, webLink: mailWebLink(c, d.message.threadId, "drafts") };
+      }
       if (a.draftId) {
         if (a.to || a.subject || a.body || a.html || a.cc || a.bcc || a.attachments || a.replyToMessageId || a.from || a.signature !== undefined) {
           throw new Error("Give draftId alone, or the message fields without draftId");
@@ -541,6 +592,10 @@ export function registerMailWriteTools(server: McpServer) {
       if (!a.to?.length || !a.subject || (!a.body && !a.html)) throw new Error("Give draftId, or to + subject + body (or html)");
       assertRecipientsAllowed([...a.to, ...(a.cc ?? []), ...(a.bcc ?? [])]);
       const composed = await compose(c, { ...a, to: a.to, subject: a.subject, attachments: a.attachments as AttachmentRef[] | undefined });
+      if (when) {
+        const r = await draftAndSchedule(c, composed, a.subject, when, "mail_send", actor, composed.threadId);
+        return { account: a.account, ...r, ...senderFacts(composed), to: a.to, cc: a.cc ?? [], bcc: a.bcc ?? [], subject: a.subject, attachments: composed.attachments };
+      }
       const sent = await c.client.sendMessage(composed.raw, composed.threadId);
       await mailAudit(c, "mail_send", actor, composed, a.subject, { messageId: sent.id, threadId: sent.threadId });
       return {
@@ -566,7 +621,7 @@ export function registerMailWriteTools(server: McpServer) {
       description:
         "Reply to the newest message of a thread from the given account and send it immediately. Recipient is that message's Reply-To or From (when the newest message is your own, its To); " +
         "replyAll=true also copies the other To/Cc addresses. Subject gets Re:, In-Reply-To/References are set, attachments come from Drive or contentBase64; body is plain text (tables and headings rendered) or give html (sanitised); the signature is added unless signature=false; from picks a verified send-as alias. asDraft=true saves the reply as a draft instead of sending " +
-        "(required for accounts whose mail setting is draft). Returns messageId and threadId (and draftId for a draft). Audit-logged.",
+        "(required for accounts whose mail setting is draft). sendAt schedules the reply instead (a draft now, sent at that time). Returns messageId and threadId (and draftId for a draft). Audit-logged.",
       inputSchema: z.object({
         account: label,
         threadId: z.string().min(1),
@@ -577,12 +632,15 @@ export function registerMailWriteTools(server: McpServer) {
         from: fromArg,
         signature: signatureArg,
         asDraft: z.boolean().optional().describe("Save the reply as a draft instead of sending it"),
+        sendAt: mailSendAt,
       }),
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
       requireBody(a);
+      if (a.asDraft && a.sendAt) throw new Error("Give asDraft or sendAt, not both (a scheduled reply is a draft until its time).");
       const c = await mailCtxFor(a.account, a.asDraft ? "draft" : "send");
+      const when = a.sendAt ? checkSendAt(a.sendAt) : undefined;
       const sender = await resolveSender(c, { from: a.from, signature: a.signature });
       const target = await replyTarget(c, a.threadId, a.replyAll, [sender.address]);
       if (!a.asDraft) assertRecipientsAllowed([...target.to, ...target.cc]);
@@ -593,6 +651,7 @@ export function registerMailWriteTools(server: McpServer) {
         await mailAudit(c, "mail_draft", actorOf(ctx.http?.authInfo), composed, target.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId });
         return { ...base, sent: false, draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, webLink: mailWebLink(c, draft.message.threadId, "drafts") };
       }
+      if (when) return { ...base, ...(await draftAndSchedule(c, composed, target.subject, when, "mail_reply", actorOf(ctx.http?.authInfo), composed.threadId ?? a.threadId)) };
       const sent = await c.client.sendMessage(composed.raw, composed.threadId ?? a.threadId);
       await mailAudit(c, "mail_reply", actorOf(ctx.http?.authInfo), composed, target.subject, { messageId: sent.id, threadId: sent.threadId });
       return { ...base, sent: true, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
@@ -606,7 +665,7 @@ export function registerMailWriteTools(server: McpServer) {
       description:
         "Forward one message (messageId from mail_search/mail_read) from the given account to new recipients: subject gets Fwd:, an optional note (body and/or html) and the signature come first, then a \"Forwarded message\" block (From, Date, Subject, To) and the original body (its HTML sanitised, else its text). " +
         `includeAttachments (default true) re-attaches the original attachments (total <= ${MAX_ATTACHMENT_BYTES / MB} MB, else refused; inline images stay inline). ` +
-        "Sends immediately: needs mail setting send and allowed recipients, like mail_send; asDraft=true saves it as a draft instead (allowed with mail setting draft). dryRun=true reports recipients, subject and attachments without sending. Audit-logged.",
+        "Sends immediately: needs mail setting send and allowed recipients, like mail_send; asDraft=true saves it as a draft instead (allowed with mail setting draft); sendAt schedules it (a draft now, sent at that time). dryRun=true reports recipients, subject and attachments without sending. Audit-logged.",
       inputSchema: z.object({
         account: label,
         messageId: z.string().min(1),
@@ -619,18 +678,21 @@ export function registerMailWriteTools(server: McpServer) {
         from: fromArg,
         signature: signatureArg,
         asDraft: z.boolean().optional().describe("Save the forward as a draft instead of sending it"),
+        sendAt: mailSendAt,
         dryRun: dryRunArg,
       }),
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
+      if (a.asDraft && a.sendAt) throw new Error("Give asDraft or sendAt, not both (a scheduled forward is a draft until its time).");
       const c = await mailCtxFor(a.account, a.asDraft ? "draft" : "send");
+      const when = a.sendAt ? checkSendAt(a.sendAt) : undefined;
       const recipients = [...a.to, ...(a.cc ?? []), ...(a.bcc ?? [])];
       if (!a.asDraft) assertRecipientsAllowed(recipients);
       const sender = await resolveSender(c, { from: a.from, signature: a.signature });
       const block = await forwardBlock(c, a.messageId, a.includeAttachments, a.dryRun === true);
       if (a.dryRun) {
-        return { dryRun: true, account: a.account, messageId: a.messageId, wouldSend: !a.asDraft, from: sender.from, to: a.to, cc: a.cc ?? [], bcc: a.bcc ?? [], subject: block.subject, attachments: block.summary };
+        return { dryRun: true, account: a.account, messageId: a.messageId, wouldSend: !a.asDraft && !when, ...(when ? { wouldScheduleFor: when.at } : {}), from: sender.from, to: a.to, cc: a.cc ?? [], bcc: a.bcc ?? [], subject: block.subject, attachments: block.summary };
       }
       const composed = await compose(c, { to: a.to, cc: a.cc, bcc: a.bcc, subject: block.subject, body: a.body, html: a.html, forward: block }, sender);
       const actor = actorOf(ctx.http?.authInfo);
@@ -640,6 +702,7 @@ export function registerMailWriteTools(server: McpServer) {
         await mailAudit(c, "mail_draft", actor, composed, block.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, note: `forward of ${a.messageId}` });
         return { ...base, sent: false, draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, webLink: mailWebLink(c, draft.message.threadId, "drafts") };
       }
+      if (when) return { ...base, ...(await draftAndSchedule(c, composed, block.subject, when, "mail_forward", actor, undefined, `forward of ${a.messageId}`)) };
       const sent = await c.client.sendMessage(composed.raw);
       await mailAudit(c, "mail_forward", actor, composed, block.subject, { messageId: sent.id, threadId: sent.threadId, note: `forward of ${a.messageId}` });
       return { ...base, sent: true, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
@@ -682,5 +745,70 @@ export function registerMailWriteTools(server: McpServer) {
       annotations: { destructiveHint: false, idempotentHint: true },
     },
     wrap(async (a, ctx) => createLabel(await mailCtxFor(a.account, "modify"), a.name, a.dryRun === true, actorOf(ctx.http?.authInfo))),
+  );
+
+  server.registerTool(
+    "mail_unschedule",
+    {
+      title: "Cancel scheduled mail",
+      description:
+        "Cancel a mail scheduled with sendAt (scheduleId from mail_scheduled): the schedule is removed and nothing is sent; the draft stays in Drafts (send or discard it there, or with mail_send / mail_draft_discard). Also dismisses a missed, failed, unknown or gone entry. " +
+        "Allowed when the account's mail setting is draft or send. dryRun=true reports what would be removed. Audit-logged.",
+      inputSchema: z.object({ account: label, scheduleId: scheduleIdArg, dryRun: dryRunArg }),
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    wrap(async (a, ctx) => {
+      assertMailAllowed(await getAccount(a.account, { fresh: true }), "draft");
+      return cancelMailSchedule(a.account, a.scheduleId, actorOf(ctx.http?.authInfo), a.dryRun === true);
+    }),
+  );
+
+  server.registerTool(
+    "mail_merge",
+    {
+      title: "Mail merge",
+      description:
+        "One personalised message per row, each to its own recipient (recipients never see each other). Rows come from a Google Sheet (sheet {fileId, account?, range? or tab?}; first row = column names) or inline rows (array of objects). " +
+        "subject, body and/or html are templates: {{column}} (column names match case-insensitively) and {{column|fallback}} (used when the cell is empty); an unknown placeholder is an error listing the columns. Values are HTML-escaped in html, put as they are in body, and stripped of line breaks in the subject. " +
+        "emailColumn (default email) is the recipient; ccColumn adds Cc addresses (comma-separated). attachments, from and signature are the same for every message. " +
+        "deliver: draft (default; one draft per row, allowed with mail setting draft), send (mail setting send), schedule (with sendAt, optional spacingSeconds between messages; a draft per row sent at its time). " +
+        `dryRun DEFAULTS TO TRUE: it returns the row count, the first 3 rendered messages and each row's problems (missing/invalid/duplicate email, recipients not allowed) and writes nothing; call again with dryRun=false to run. Rows with problems are skipped. ` +
+        `At most limit rows per call (default ${MERGE_DEFAULT_LIMIT}, max ${MERGE_MAX_ROWS}), about 45 seconds per call; continue with startRow=resume.startRow while done=false. Sends and schedules count against a daily cap per account (CROSSDRIVE_MERGE_DAILY_CAP, now ${mergeDailyCap()}); the merge stops at the cap or on the provider's rate/quota error and returns resume. ` +
+        "trackColumn (sheet only, a column that exists, account must be able to edit the sheet) receives drafted / sent / scheduled <time> / error: ... per row; rows already marked drafted, sent or scheduled are skipped on a re-run. Audit: one entry per call plus recipients and the subject template per message.",
+      inputSchema: z.object({
+        account: label.describe("The sending account (never inferred)"),
+        from: fromArg,
+        signature: signatureArg,
+        subject: z.string().min(1).max(998).describe("Subject template, e.g. Your quote, {{name|there}}"),
+        body: z.string().min(1).max(MAX_HTML_CHARS).optional().describe("Plain-text template (rendered like mail_draft's body)"),
+        html: z.string().min(1).max(MAX_HTML_CHARS).optional().describe("HTML template (sanitised after filling; values are HTML-escaped)"),
+        sheet: z
+          .object({
+            fileId: z.string().min(1),
+            account: label.optional().describe("Google account that can read the sheet; default the sending account"),
+            range: z.string().min(1).optional().describe("A1 range whose first row is the header, e.g. Leads!A1:F300"),
+            tab: z.string().min(1).optional().describe("Tab title (the whole tab); default the first tab"),
+          })
+          .strict()
+          .optional(),
+        rows: z
+          .array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])))
+          .max(MERGE_MAX_ROWS)
+          .optional()
+          .describe(`Inline rows (at most ${MERGE_MAX_ROWS}), e.g. [{"email":"a@b.example","name":"Ann"}]`),
+        emailColumn: z.string().min(1).max(100).optional().describe("Column with the recipient address (default email)"),
+        ccColumn: z.string().min(1).max(100).optional(),
+        attachments,
+        deliver: z.enum(["draft", "send", "schedule"]).optional().describe("draft (default): one draft per row; send: send now; schedule: send at sendAt"),
+        sendAt: sendAtArg.optional().describe("deliver schedule: time of the first message (ISO 8601 with offset)"),
+        spacingSeconds: z.number().int().min(0).max(86_400).optional().describe("deliver schedule: seconds between consecutive messages (default 0)"),
+        limit: z.number().int().min(1).max(MERGE_MAX_ROWS).optional().describe(`Rows this call (default ${MERGE_DEFAULT_LIMIT})`),
+        startRow: z.number().int().min(1).optional().describe("First data row to handle (1 = the row after the header); use resume.startRow"),
+        trackColumn: z.string().min(1).max(100).optional().describe("Sheet column that receives each row's status"),
+        dryRun: z.boolean().optional().describe("Default TRUE: check and preview only. Pass false to create/send"),
+      }),
+      annotations: { destructiveHint: false, idempotentHint: false },
+    },
+    wrap(async (a, ctx) => runMerge(a as MergeArgs, actorOf(ctx.http?.authInfo))),
   );
 }

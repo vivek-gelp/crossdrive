@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+Scheduled mail and mail merge.
+
+- **Scheduled mail.** `sendAt` on `mail_send` (new message or `draftId`), `mail_reply` and `mail_forward` creates a
+  real draft now and sends it at that time through the service kit's dispatcher (`/api/cron/dispatch`, same
+  `CRON_SECRET` and Supabase store, same time rules and grace window). Only an encrypted row with the draft id, time
+  and recipients is stored, never the subject or body. Mail mode `send` and the recipient allow-list are checked when
+  scheduling and again at sending (on the draft's current recipients); a draft the owner sent or deleted makes the
+  schedule `gone`, a late timer `missed` (draft kept). New tools `mail_scheduled` (read) and `mail_unschedule` (write,
+  `dryRun`, audited; the draft stays). `/outbox` lists scheduled mail with a Cancel schedule button.
+- **`mail_merge`.** One message per Google Sheet row (or inline rows, max 500) from `{{column}}` /
+  `{{column|fallback}}` templates; values HTML-escaped in `html`, line breaks stripped from the subject. `deliver`:
+  `draft` (default), `send` or `schedule` (with `spacingSeconds`). `dryRun` defaults to true and reports previews and
+  per-row problems (missing, invalid, duplicate, not allowed). Gated by mail mode and the allow-list per row; a daily
+  cap per account (`CROSSDRIVE_MERGE_DAILY_CAP`, default 400); stops on the provider's rate/quota error; sliced at
+  about 45 s with `resume.startRow`. Optional `trackColumn` writes each row's status back to the sheet (RAW). Audit:
+  one entry per call plus recipients and the subject template per message, never bodies or other row values.
+- Tool count 79 → 82. No new Google or Microsoft scopes.
+
 Mail parity: sender identity, signatures, aliases, drafts, forwarding, inline images, labels.
 
 - **Sender name.** `From` now carries a display name: the sender name the owner sets on the account's card on

@@ -1,8 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { dispatchDueMail } from "@/lib/mail-schedule";
 import { cleanupStagedMedia } from "@/lib/services/media";
 import { dispatchDue } from "@/lib/services/outbox";
-import { cronSecret, recordTick, schedulingProblem } from "@/lib/services/schedule";
+import { cronSecret, recordTick, schedulingProblem, TICK_BUDGET_MS } from "@/lib/services/schedule";
 import { getStore } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -22,7 +23,8 @@ function authorised(req: Request, secret: string): boolean {
  * The scheduled-sending dispatcher (docs/scheduling.md). An outside timer (n8n, Supabase pg_cron, crontab, and the
  * daily Vercel cron as a safety net) calls it with `Authorization: Bearer <CRON_SECRET>`. Without CRON_SECRET the
  * route does not exist (404). Each tick sends the scheduled items whose time has come and records a heartbeat for
- * /setup, /health and /outbox. Returns counts and ids only, never content.
+ * /setup, /health and /outbox. Scheduled mail (mail-schedule.ts) goes out in the same tick, in the time the kit's items
+ * left. Returns counts and ids only, never content.
  */
 async function tick(req: Request) {
   const secret = cronSecret();
@@ -32,8 +34,15 @@ async function tick(req: Request) {
   if (problem) return NextResponse.json({ enabled: false, reason: problem }, { status: 503, headers });
   try {
     const now = new Date();
+    const started = Date.now();
     const r = await dispatchDue({ now });
-    await recordTick({ at: now.toISOString(), sent: r.sent.length, failed: r.failed.length, missed: r.missed.length });
+    const m = await dispatchDueMail({ now, budgetMs: Math.max(0, TICK_BUDGET_MS - (Date.now() - started)) });
+    await recordTick({
+      at: now.toISOString(),
+      sent: r.sent.length + m.sent.length,
+      failed: r.failed.length + m.failed.length + m.unknown.length,
+      missed: r.missed.length + m.missed.length,
+    });
     // Staged media past its TTL (best effort; a Storage hiccup must not fail the tick).
     const media = await cleanupStagedMedia(now).catch(() => ({ removed: 0, failed: true }));
     return NextResponse.json(
@@ -45,6 +54,15 @@ async function tick(req: Request) {
         missed: r.missed.map((m) => ({ approvalId: m.id, account: m.label, tool: m.tool })),
         skipped: r.skipped,
         remaining: r.remaining,
+        mail: {
+          sent: m.sent.map((s) => ({ scheduleId: s.scheduleId, account: s.account, auditId: s.auditId })),
+          failed: m.failed.map((f) => ({ scheduleId: f.scheduleId, account: f.account })),
+          unknown: m.unknown.map((f) => ({ scheduleId: f.scheduleId, account: f.account })),
+          gone: m.gone,
+          missed: m.missed,
+          skipped: m.skipped,
+          remaining: m.remaining,
+        },
         mediaRemoved: media.removed,
       },
       { headers },
