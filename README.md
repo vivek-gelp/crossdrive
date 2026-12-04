@@ -78,7 +78,7 @@ compares the other ways, including ones that need no new software.
 
 | | |
 |---|---|
-| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project. No scope that permits permanent deletion is requested. |
+| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`. No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
 | **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in your own store: a free Supabase project (recommended) or a private Vercel Blob store. The key is an environment variable only you hold. |
 | **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
 | **Defaults** | No permanent delete (trash only). Mail is draft-only for new accounts, and new accounts start read + write: switch a work account to read-only on its card right after connecting it. A "disconnect everything" button revokes every token. |
@@ -218,6 +218,11 @@ attachments straight into Drive. Outlook mailboxes of connected Microsoft accoun
 several Gmail and Outlook accounts sit side by side under their labels. Sending is off by default and can be limited to
 an allowlist of recipients.
 
+**Calendar (optional grant).** On Google accounts granted Calendar, and in beta on Outlook: list events across every
+account in parallel, find a free slot across all of them with `calendar_freebusy`, create and update events (with a
+Meet or Teams link) and accept or decline invitations. Nobody is e-mailed unless the request asks for it, and there is
+no delete or cancel tool.
+
 **Large files.** `upload_begin` returns a pre-authorised Drive upload URL so the bytes go from your computer straight to
 Google. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
 
@@ -297,7 +302,7 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 
 ## Tools
 
-59 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+65 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -331,6 +336,8 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML |
 | `mail_send`, `mail_reply` | write | Send or reply; only for accounts whose mail mode is `send` |
 | `mail_label` | write | Label, archive, trash, mark read; no permanent delete |
+| `calendar_list`, `calendar_events`, `calendar_freebusy` | read | Calendars, events across accounts, busy blocks and free slots (needs the account's Calendar grant) |
+| `calendar_event_create`, `calendar_event_update`, `calendar_event_respond` | write | Create or change events, respond to invitations; `dryRun`; no delete or cancel |
 | `transfer` (beta) | write | Copy or move files and trees between any two accounts, across providers |
 | `cloud_list`, `cloud_find`, `cloud_read` (beta) | read | List, search and read on OneDrive and Dropbox accounts |
 | `cloud_mkdir`, `cloud_move`, `cloud_rename`, `cloud_trash` (beta) | write | Write operations on OneDrive and Dropbox accounts |

@@ -56,10 +56,27 @@ send scope. If the review rejects send, the product can drop this scope and rema
 
 Data handling: nothing is stored beyond an audit entry with recipients, subject, attachment names and Gmail ids.
 
+## https://www.googleapis.com/auth/calendar.events (optional)
+
+Requested only when the owner grants Calendar for an account on the connect page ("Also grant Calendar" or "Reconnect
+(grant Calendar)"); accounts without it never ask. It lets the assistant list events, read free/busy across the user's
+own accounts to find a slot, create and update events (optionally with a Google Meet link) and accept or decline
+invitations. Google lists it as a sensitive scope (confirm against the current scope table): verification without a
+security assessment.
+
+Why narrower is insufficient: `calendar.events.readonly` and `calendar.freebusy` cannot create events or respond to
+invitations. Why not broader: `calendar` would also allow creating, sharing and deleting whole calendars, which the
+product does not need. The scope technically permits `events.delete`; the server has no tool that calls it, and
+invitations are sent only when the request asks for it (`sendUpdates` defaults to none), subject to the recipient
+allow-list.
+
+Data handling: event data passes through to the user's assistant; the audit log keeps event id, calendar id, summary,
+start time and attendee count, never descriptions.
+
 ## Scopes not requested
 
-`https://mail.google.com/` (would allow permanent deletion), Drive `drive.readonly` as a substitute for `drive`, and
-Calendar, Contacts or any other product scope.
+`https://mail.google.com/` (would allow permanent deletion), Drive `drive.readonly` as a substitute for `drive`, the
+full `calendar` scope, and Contacts or any other product scope.
 
 ## Design fallback if review pushes back
 

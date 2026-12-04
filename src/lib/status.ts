@@ -8,6 +8,7 @@ import {
   accountProvider,
   accountScopes,
   getStore,
+  calendarGranted,
   gmailGranted,
   isCoreProvider,
   mailGranted,
@@ -44,6 +45,8 @@ export interface AccountStatus {
   gmail: boolean;
   /** Gmail on Google, Outlook mail on Microsoft. */
   mailGranted: boolean;
+  /** Google Calendar (calendar.events) or Outlook calendar (Calendars.ReadWrite) granted. */
+  calendarGranted?: boolean;
   storage: StoreKind;
   /** Supabase only: the organisation the label is bound to. */
   organization?: { slug: string; name: string };
@@ -186,6 +189,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         token,
         gmail: accountProvider(a) === "google" && gmailGranted(a),
         mailGranted: mailGranted(a),
+        calendarGranted: calendarGranted(a),
         storage,
         ...(a.supabaseOrg ? { organization: { slug: a.supabaseOrg.slug, name: a.supabaseOrg.name } } : {}),
         ...(a.service?.identity ? { identity: a.service.identity } : {}),

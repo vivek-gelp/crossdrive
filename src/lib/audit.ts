@@ -76,6 +76,8 @@ export interface AuditEntry {
   scheduledFor?: string;
   /** Media from Google Drive used by a kit write (services/media.ts): file ids and sizes only; `staged` when it was made public for the service to fetch. */
   media?: { account: string; fileId: string; size: number; staged?: boolean }[];
+  /** calendar_*: event id, calendar id, start, attendee count, notification choice and (respond) the response; the summary is `subject`. Never descriptions. */
+  event?: { id: string; calendarId: string; start?: string; attendees: number; sendUpdates?: string; response?: string };
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;
