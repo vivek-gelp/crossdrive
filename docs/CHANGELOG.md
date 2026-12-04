@@ -28,6 +28,13 @@ Mail parity: sender identity, signatures, aliases, drafts, forwarding, inline im
 - **`mail_label_create`.** Creates a Gmail label, idempotently; `dryRun`; audited. Refused on Outlook (categories need
   `MailboxSettings.ReadWrite`, which is not requested). No new Google or Microsoft scopes.
 
+- **Edit Google Sheets and Docs.** New tools `sheet_read`, `sheet_append`, `sheet_update`, `sheet_create`,
+  `sheet_add_tab`, `doc_append`, `doc_replace_text` and `doc_create` read and change the content of Google Sheets and
+  Docs on Google accounts (Excel and Word files are refused with a hint). Writes refuse read-only accounts, take
+  `dryRun` and are audited with ids, ranges and counts, never cell values or text. They need the Google Sheets API and
+  Google Docs API enabled in your Google Cloud project (no new scope); until then they answer with an error naming the
+  API to enable. See docs/tools.md, "Sheets and Docs".
+
 ## 1.8.0 (2026-12-04)
 
 Tables and HTML in e-mail.

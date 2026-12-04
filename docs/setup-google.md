@@ -22,6 +22,9 @@ once you know the URL ([setup-vercel.md](setup-vercel.md)).
 1. Open **APIs & Services**, then **Library**.
 2. Search for **Google Drive API**, open it and click **Enable**.
 3. Go back to the library, search for **Gmail API**, open it and click **Enable**.
+4. For the `sheet_*` and `doc_*` tools (editing Google Sheets and Docs), also enable **Google Sheets API** and
+   **Google Docs API** the same way. They use the Drive scope you already grant, so no account needs reconnecting; until
+   they are enabled those tools answer with an error that names the API to enable.
 
 [screenshot: both APIs shown as enabled]
 

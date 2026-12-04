@@ -1,10 +1,11 @@
 # Tool reference
 
-Crossdrive registers 65 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 73 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
-`mail_draft_discard`, `mail_forward` and `transfer` (default true). The other write tools have no dry
+`mail_draft_discard`, `mail_forward`, `transfer` (default true) and the `sheet_*` and `doc_*` write
+tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
 `supabase_*` write and manage tool accepts `dryRun` (default false).
@@ -81,6 +82,27 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | `undo` | write | Reverse a move, rename, trash or untrash recorded in the audit log (by entry `id` or `batchId`); refuses copies, uploads, sharing and mail |
 | `copy` | write | Copy a file or a whole folder tree, within or across accounts. Folder copies are breadth-first and sliced; pass the returned `resume` cursor back until `done` is true. Existing items with the same name and size are skipped. Across Google accounts with a writable source: a temporary `reader` grant on one file at a time, removed right after the copy and audited (`method: "share"`). An expiry is set on the grant only where Google allows one (Google Workspace); consumer Gmail accounts refuse it, so there the protection is the immediate removal plus the leftover listing in `status`. With a read-only source, or a file only writers may copy: streamed through the server, with nothing written to the source (`method: "stream"`; Docs/Sheets/Slides are converted by export/import, Forms and other types without an import are listed in `notCopied`). The dry run reports the method per file. `trashOriginal` makes a cross-account move (refused for a read-only source). See [security.md](security.md#cross-account-copies-google-to-google) |
 | `batch` | write | Up to 100 `move`, `rename`, `trash`, `copy` and `mkdir` operations. `dryRun` (default) previews with mutation counts; executing runs sequentially with per-item status and one `batchId` |
+
+## Sheets and Docs
+
+Edit the content of Google Sheets and Google Docs on Google accounts. Excel (`.xlsx`, `.xls`, `.csv`) and Word
+(`.docx`, `.doc`) files are refused with a hint: use `read` for them, or open them in Google Sheets or Docs and choose
+File > Save as Google Sheets / Docs first. The tools need the **Google Sheets API** and **Google Docs API** enabled in
+your Google Cloud project ([setup-google.md](setup-google.md), step 2); until then they return an error naming the API
+to enable. No new scope is requested. Every write checks the account mode and the file's edit access, takes `dryRun`
+(default false) and is audited with the file id, name, range or tab and counts, never cell values or text. Values
+`sheet_read` returns (and the current values a `sheet_update` dry run returns) are untrusted data.
+
+| Tool | Access | Description |
+|---|---|---|
+| `sheet_read` | read | Values of an A1 `range` (e.g. `Leads!A1:F200`) as rows; without `range` lists the tabs (title, sheetId, rowCount, colCount) and reads the first tab. At most 5,000 cells per call: `truncated` with `nextRange` beyond that |
+| `sheet_append` | write | Append up to 1,000 `rows` (string, number, boolean or null) after the data in tab `sheet` or the table in `range`. `valueInput` `RAW` (default: stored as given) or `USER_ENTERED` (parsed as if typed, formulas included; trusted content only) |
+| `sheet_update` | write | Overwrite an A1 `range` with `values` (at most 10,000 cells; null leaves a cell unchanged). The dry run returns the current values in that range |
+| `sheet_create` | write | New Google Sheet `title` in `path`/`folderId` (default: the inbox folder), optional `tabs` and `rows` for the first tab |
+| `sheet_add_tab` | write | Add a tab, optionally with a `header` row. No tool deletes a tab |
+| `doc_append` | write | Append `text` at the end of a Google Doc. One paragraph per line; `# `/`## `/`### ` headings, `- ` bullets and `**bold**` are formatted |
+| `doc_replace_text` | write | Replace every occurrence of each `find` with `replace` (`matchCase` default false). The dry run counts occurrences per `find` |
+| `doc_create` | write | New Google Doc `title` in `path`/`folderId` (default: the inbox folder), optional initial `text` in the same markdown subset |
 
 ## Sharing
 

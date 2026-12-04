@@ -188,7 +188,7 @@ is out of date. "Not known" means we could not find it documented and have not t
 | Delete | Not assessed here | Not assessed here | Not assessed here | Trash only; no permanent delete tool exists |
 | Dynamic client registration | Not applicable | Not supported | Not assessed here | Yes, stateless OAuth 2.1 with PKCE |
 | Setup effort | None | Programme enrolment and an OAuth client flagged for AI agents (enforced from 11 November 2026) | Your own Google project plus a local or hosted install | Your own Google project plus a Vercel deploy |
-| Breadth of Google products | Drive and Gmail | Drive and Gmail | **Better**: 120+ tools across twelve Google products | Drive and Gmail only, by design |
+| Breadth of Google products | Drive and Gmail | Drive and Gmail | **Better**: 120+ tools across twelve Google products | Drive and Gmail (plus Sheets and Docs content) only, by design |
 | Hosting | Anthropic | Google | Local or self-hosted | Self-hosted (Vercel) |
 
 If you need Docs editing, Sheets formulas or Calendar, use google_workspace_mcp, and consider running both. If you
@@ -327,6 +327,9 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `batch` | write | Up to 100 operations with dry-run and one batch id |
 | `share`, `unshare`, `transfer_ownership` | write | Sharing changes, each audited with email and role |
 | `shortcut` | write | Create a Drive shortcut |
+| `sheet_read` | read | Google Sheet values by A1 range, or the tabs and the first tab |
+| `sheet_append`, `sheet_update`, `sheet_create`, `sheet_add_tab` | write | Add rows, update cells, create a Sheet, add a tab; Google Sheets only, dry run, values never logged |
+| `doc_append`, `doc_replace_text`, `doc_create` | write | Append text (simple markdown), find and replace, create a Doc; Google Docs only, dry run, text never logged |
 | `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail or Outlook search, read, label list, attachment text |
 | `mail_drafts`, `mail_aliases` | read | List drafts; list the send-as addresses usable as `from` |
 | `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML; Drive, generated or inline (`cid:`) attachments |
