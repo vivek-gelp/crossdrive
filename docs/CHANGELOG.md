@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+Mail parity: sender identity, signatures, aliases, drafts, forwarding, inline images, labels.
+
+- **Sender name.** `From` now carries a display name: the sender name the owner sets on the account's card on
+  `/connect` (new, owner-only, audited), else Gmail's send-as display name (Outlook: the account's `/me` display name).
+  The send-as list is read at most once per request.
+- **Signatures.** `signature` (default true) on `mail_draft`, `mail_draft_update`, `mail_send`, `mail_reply` and
+  `mail_forward` appends the sending address's signature: the one set on `/connect` (plain text or HTML; new,
+  owner-only, its text kept out of the audit log), else Gmail's send-as signature, sanitised. Plain part: `-- ` line;
+  HTML part: `<br><br>`. Outlook has no signature API: `/connect` only. Results report `from`, `signature` and
+  `warnings` (sent with the bare address when the settings cannot be read).
+- **Send-as aliases.** New read tool `mail_aliases`; `from` on the compose tools must be the account's own address or a
+  verified send-as alias, checked in code (Outlook: own address only). Name and signature follow the alias; the audit
+  entry records it as `sender`.
+- **Drafts.** New read tool `mail_drafts` (paged). New write tools `mail_draft_update` (replaces the content and keeps a
+  reply draft's thread and headers; on Outlook a new draft replaces the old one, which moves to Deleted Items) and
+  `mail_draft_discard` (moves the draft's message to Trash, or Deleted Items on Outlook; never Gmail's permanent
+  `drafts.delete`). Both take `dryRun`, are audited and work in mail mode `draft`.
+- **`mail_forward`.** Forwards a message with a "Forwarded message" block, the original body (HTML sanitised, else
+  text) and its attachments (`includeAttachments`, default true; inline images stay inline; over 20 MB refused). Gated
+  like `mail_send` (or `asDraft`), recipient allow-list applied, `dryRun`, audited.
+- **Inline images and generated attachments.** `attachments` entries take `inline: true` and `cid` (sent as
+  `multipart/related`, referenced as `cid:` in `html`), and a new `{ filename, mimeType, contentBase64 }` form (10 MB
+  each, counted in the 20 MB total).
+- **`mail_label_create`.** Creates a Gmail label, idempotently; `dryRun`; audited. Refused on Outlook (categories need
+  `MailboxSettings.ReadWrite`, which is not requested). No new Google or Microsoft scopes.
+
 ## 1.8.0 (2026-12-04)
 
 Tables and HTML in e-mail.

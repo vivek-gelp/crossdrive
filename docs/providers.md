@@ -50,7 +50,7 @@ work/school, becomes its own label, so several Outlook mailboxes sit side by sid
   at mail mode `draft`.
 - `/connect/microsoft/start?label=work&mail=0` connects OneDrive only, for tenants that do not let users consent to mail.
 - `Mail.ReadWrite` lets the tools move messages to Deleted Items; no tool deletes mail permanently, the same rule as
-  for Gmail. `Mail.Send` is what `mail_send` and `mail_reply` use, and they are still refused unless the account's mail
+  for Gmail. `Mail.Send` is what `mail_send`, `mail_reply` and `mail_forward` use, and they are still refused unless the account's mail
   mode is `send`.
 
 What differs from Gmail is listed in [tools.md](tools.md#outlook-accounts-beta).

@@ -1,9 +1,10 @@
 # Tool reference
 
-Crossdrive registers 59 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 65 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
-`unshare`, `batch` (default true), `undo`, `mail_label` and `transfer` (default true). The other write tools have no dry
+`unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
+`mail_draft_discard`, `mail_forward` and `transfer` (default true). The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
 `supabase_*` write and manage tool accepts `dryRun` (default false).
@@ -101,14 +102,21 @@ decides which of them work.
 | `mail_read` | read (write with `saveAttachmentsTo`) | One message or a whole thread; bodies as plain text, never raw HTML; attachment metadata. `saveAttachmentsTo` (full access only) saves attachments to Drive; a read-only token that sends it gets an error and nothing is saved. Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_attachment` | read (write with `saveTo`) | One attachment, selected by `messageId` plus `partId`, `index` or `filename`: text for PDF, docx, xlsx, csv and txt, or saved to Drive with `saveTo` (full access only; refused with an error on a read-only token). Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_labels` | read | All labels with ids and unread counts |
-| `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and Drive attachments (20 MB total). Body as plain text or HTML (below) |
+| `mail_drafts` | read | The account's drafts, newest first: `draftId`, `messageId`, `threadId`, from, to, cc, subject, date, snippet; paged with `pageToken` |
+| `mail_aliases` | read | Addresses the account can send from (Gmail send-as: address, display name, primary, verification status, whether it has a signature, usable); Outlook lists only its own address. Also says whether a sender name or signature is set on `/connect` |
+| `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and attachments (below; 20 MB total). Body as plain text or HTML (below) |
+| `mail_draft_update` | write | Replace a draft's whole content (same fields as `mail_draft`); a reply draft keeps its thread and reply headers. Mail mode `draft` or `send`. `dryRun` |
+| `mail_draft_discard` | write | Move a draft to Trash (Gmail, restorable for 30 days) or Deleted Items (Outlook). Never a permanent delete. Mail mode `draft` or `send`. `dryRun` |
 | `mail_send` | write | Send a draft (`draftId` alone) or a new message. Requires mail mode `send` and, if configured, an allowed recipient |
 | `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send`; takes `body` and/or `html` too |
+| `mail_forward` | write | Forward a message with a "Forwarded message" block, its body and (by default) its attachments; optional note. Same requirements as `mail_send`, or `asDraft: true` with mail mode `draft`. `dryRun` |
 | `mail_label` | write | Add or remove labels, archive, trash (the `TRASH` label), mark read or unread. No permanent delete |
+| `mail_label_create` | write | Create a Gmail label; returns the existing one when the name is taken (idempotent). Refused on Outlook. `dryRun` |
 
 ### Message bodies
 
-`mail_draft`, `mail_send` (new messages) and `mail_reply` send a plain-text part and an HTML part. Give one or both of:
+`mail_draft`, `mail_draft_update`, `mail_send` (new messages), `mail_reply` and `mail_forward` (its optional note)
+send a plain-text part and an HTML part. Give one or both of:
 
 - **`body`**: plain text. The HTML part is rendered from it: blank lines separate paragraphs, `- ` or `* ` lines make
   a list, `# `, `## ` and `### ` lines make headings, `[text](url)`, bare `https://` links and `**bold**` work inline,
@@ -129,7 +137,51 @@ decides which of them work.
   script-capable CSS (`@import`, `expression(`, `-moz-binding`, `behavior`). Tables, inline styles and `<style>`
   are kept. Without `body`, the plain-text part is derived from the HTML.
 
-Neither given is an error. The audit log records recipients, subject and attachment names, never the body or HTML.
+Neither given is an error (except on `mail_forward`, where the note is optional). The audit log records recipients,
+subject and attachment names, never the body or HTML.
+
+### Sender, signature and send-as aliases
+
+The `From` header carries a display name: the **sender name** the owner set on the account's card on `/connect`, else
+the name in Gmail's send-as settings (Outlook: the Microsoft account's display name). A **signature** is appended below
+the body (`-- ` line in the plain part, `<br><br>` in the HTML part): the one the owner set on `/connect` (plain text or
+HTML, sanitised like `html`), else Gmail's signature for the sending address. Outlook has no signature API, so on
+Outlook only the `/connect` signature exists. `signature: false` leaves it out. The tool result reports `from` and
+`signature` (`connect`, `gmail` or `none`), plus `warnings` when the provider's settings could not be read (the mail
+then goes out with the bare address). No tool can change the sender name or signature.
+
+`from` on `mail_draft`, `mail_draft_update`, `mail_send`, `mail_reply` and `mail_forward` picks the sending address:
+the account's own or one of its **verified** Gmail send-as aliases (`mail_aliases`). Anything else is refused in code
+before the provider is called. An alias brings its own Gmail display name and signature (the `/connect` settings apply
+to the account's own address). Outlook accounts accept only their own address. The audit entry names the alias as
+`sender`.
+
+### Attachments
+
+`attachments` (up to 20 entries, 20 MB in total) takes two forms:
+
+- `{ driveFileId, account? }`: a Drive file (Docs, Sheets, Slides and Drawings exported to PDF), or a OneDrive or
+  Dropbox item, downloaded through the account that holds it (default: the sender).
+- `{ filename, mimeType, contentBase64 }`: content generated on the fly, at most 10 MB each.
+
+Either form may add `inline: true` (and optionally `cid`) to become an inline image of the HTML part, referenced as
+`<img src="cid:...">`. The default `cid` is the filename with anything other than letters, digits, dots, underscores
+and hyphens replaced by `_`. The message is then built as `multipart/mixed` > [`multipart/alternative` > [plain,
+`multipart/related` > [html, inline images]], attachments]; `cid:` URLs survive sanitising.
+
+### Drafts and forwarding
+
+`mail_drafts` lists drafts; `mail_draft_update` replaces one (on Outlook the new content becomes a new draft and the
+old one moves to Deleted Items, so the result carries the new `draftId` and `previousDraftId`); `mail_draft_discard`
+moves one to Trash. Gmail's own delete call for drafts is permanent, so Crossdrive never uses it: discarding trashes the
+draft's message, which drops it from the draft list and can be restored from Trash for 30 days.
+
+`mail_forward` takes `messageId`, `to` (and `cc`, `bcc`), an optional note (`body`/`html`), `includeAttachments`
+(default true), `from`, `signature`, `asDraft` and `dryRun`. The subject gets `Fwd:` (not repeated), the note and
+signature come first, then `---------- Forwarded message ---------` with From, Date, Subject, To (and Cc), then the
+original body: its HTML sanitised, else its text. Attachments are re-attached (inline images stay inline); more than
+20 MB is refused with a pointer to `includeAttachments: false`. Outlook attached items and links cannot be forwarded and
+are listed in `skippedAttachments`.
 
 ### Outlook accounts (BETA)
 
@@ -148,6 +200,13 @@ Microsoft Graph, not yet against live mailboxes. Differences:
 - **Attachments to send** can come from the account's own OneDrive (`driveFileId` = OneDrive item id) or, with
   `attachments[].account`, from any other connected account. Attached e-mails and links in incoming mail cannot be
   read; open those in Outlook.
+- **Sender and signature**: the display name comes from `/connect` or the Microsoft account; only the `/connect`
+  signature exists (Graph has no signature API). `from` accepts the account's own address only; `mail_aliases` lists
+  just that address.
+- **Drafts**: `mail_draft_update` files the new content as a new draft and moves the old one to Deleted Items (the
+  `draftId` changes); `mail_draft_discard` moves the draft to Deleted Items.
+- **Labels**: `mail_label_create` is refused; creating categories needs `MailboxSettings.ReadWrite`, which Crossdrive
+  does not request. Create the category in Outlook, then use it with `mail_label`.
 - **Web links** open Outlook on the web (outlook.live.com for consumer accounts, outlook.office.com otherwise), not the
   single message.
 
