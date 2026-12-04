@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.8.0 (2026-12-04)
+
+Tables and HTML in e-mail.
+
+- **Markdown tables and headings in mail bodies.** The HTML part that `mail_draft`, `mail_send` and `mail_reply` render
+  from `body` now turns GitHub-style pipe tables (header row, `|---|:---:|---:|` separator with alignment, body rows;
+  `\|` for a literal pipe) into an e-mail-safe bordered table, and `# `, `## `, `### ` lines into headings. Lines with
+  a `|` but no separator row stay text.
+- **`html` on `mail_draft`, `mail_send` and `mail_reply`.** Your own HTML (up to 500,000 characters) for the HTML part,
+  sanitised first: scripts, frames, plug-ins, SVG/MathML and form controls removed, `on*` attributes and
+  `javascript:`/`vbscript:`/`data:` URLs (inline images excepted) stripped, `<style>`, tables and inline styles kept
+  with script-capable CSS removed. `body` becomes optional when `html` is given (the plain-text part is then derived
+  from the HTML). Works on Gmail and Outlook accounts alike, since both send the MIME message Crossdrive builds.
+  `mail_send` with `draftId` refuses `html` like the other message fields. The audit log still holds no bodies.
+
 ## 1.7.0 (2026-11-30)
 
 Bluesky, Mastodon and Threads. **None of this has been tested against live accounts**: the tests run against fakes built

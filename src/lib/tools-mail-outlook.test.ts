@@ -160,6 +160,25 @@ describe("mail tools on Outlook accounts", () => {
     expect(audit.find((e) => e.tool === "mail_send")).toMatchObject({ account: "hotmail", subject: "Quote", recipients: ["Dana <dana@acme.example>", "boss@acme.example"] });
   });
 
+  it("mail_send and mail_draft with html put the sanitised html in the MIME Outlook receives", async () => {
+    const part = (raw: string, type: string) => {
+      const m = new RegExp(`Content-Type: ${type}; charset="UTF-8"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n([A-Za-z0-9+/=\\r\\n]*?)(?:\\r\\n--|$)`).exec(raw);
+      return m ? Buffer.from(m[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : undefined;
+    };
+    const html = '<table border="1"><tr><td style="color:#333">250 kW</td></tr></table><img src=x onerror="alert(1)">';
+    const r = await call(tools, "mail_send", { account: "hotmail", to: ["dana@acme.example"], subject: "Table", html });
+    expect(r.isError, r.text).toBe(false);
+    const raw = mail.sent[0]!.message.raw!;
+    expect(part(raw, "text/html")).toBe('<table border="1"><tr><td style="color:#333">250 kW</td></tr></table><img src="x">');
+    expect(part(raw, "text/plain")).toBe("250 kW");
+    const d = await call(tools, "mail_draft", { account: "hotmail", to: ["dana@acme.example"], subject: "Draft table", body: "Plain", html: "<p>Rich</p>" });
+    expect(d.isError, d.text).toBe(false);
+    const draft = [...mail.mailboxes.get("hotmail")!.values()].find((m) => m.isDraft)!;
+    expect(part(draft.raw!, "text/html")).toBe("<p>Rich</p>");
+    expect(part(draft.raw!, "text/plain")).toBe("Plain");
+    expect((await call(tools, "mail_send", { account: "hotmail", draftId: d.json!.draftId, html: "<p>x</p>" })).text).toMatch(/draftId alone/);
+  });
+
   it("attachments for an Outlook sender come from its own OneDrive by item id", async () => {
     const file = ms.get("hotmail", "/Docs/2026-11-01_Acme_Quote.txt")!;
     const r = await call(tools, "mail_draft", { account: "hotmail", to: ["dana@acme.example"], subject: "Quote", body: "Attached.", attachments: [{ driveFileId: file.id }] });

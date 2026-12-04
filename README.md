@@ -328,7 +328,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `share`, `unshare`, `transfer_ownership` | write | Sharing changes, each audited with email and role |
 | `shortcut` | write | Create a Drive shortcut |
 | `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail or Outlook search, read, label list, attachment text |
-| `mail_draft` | write | Create a draft; nothing is sent |
+| `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML |
 | `mail_send`, `mail_reply` | write | Send or reply; only for accounts whose mail mode is `send` |
 | `mail_label` | write | Label, archive, trash, mark read; no permanent delete |
 | `transfer` (beta) | write | Copy or move files and trees between any two accounts, across providers |

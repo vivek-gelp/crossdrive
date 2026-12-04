@@ -45,6 +45,8 @@ export interface RawSummary {
   headers: Record<string, string>;
   text: string | undefined;
   hasHtml: boolean;
+  /** Decoded text/html part, when there is one. */
+  html?: string;
   attachments: string[];
   threadId?: string;
 }
@@ -85,10 +87,12 @@ export function parseRaw(raw: string): RawSummary {
     if (i > 0) headers[line.slice(0, i).toLowerCase()] = line.slice(i + 1).trim();
   }
   const plain = /Content-Type: text\/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]*?)(?:\r\n--|$)/.exec(msg);
+  const html = /Content-Type: text\/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]*?)(?:\r\n--|$)/.exec(msg);
   return {
     headers,
     text: plain ? Buffer.from(plain[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : undefined,
     hasHtml: /Content-Type: text\/html/.test(msg),
+    html: html ? Buffer.from(html[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : undefined,
     attachments: [...msg.matchAll(/Content-Disposition: attachment; filename="([^"]+)"/g)].map((m) => m[1]!),
   };
 }

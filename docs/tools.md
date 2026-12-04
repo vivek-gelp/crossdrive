@@ -101,10 +101,35 @@ decides which of them work.
 | `mail_read` | read (write with `saveAttachmentsTo`) | One message or a whole thread; bodies as plain text, never raw HTML; attachment metadata. `saveAttachmentsTo` (full access only) saves attachments to Drive; a read-only token that sends it gets an error and nothing is saved. Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_attachment` | read (write with `saveTo`) | One attachment, selected by `messageId` plus `partId`, `index` or `filename`: text for PDF, docx, xlsx, csv and txt, or saved to Drive with `saveTo` (full access only; refused with an error on a read-only token). Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_labels` | read | All labels with ids and unread counts |
-| `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and Drive attachments (20 MB total) |
-| `mail_send` | write | Send a draft or a new message. Requires mail mode `send` and, if configured, an allowed recipient |
-| `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send` |
+| `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and Drive attachments (20 MB total). Body as plain text or HTML (below) |
+| `mail_send` | write | Send a draft (`draftId` alone) or a new message. Requires mail mode `send` and, if configured, an allowed recipient |
+| `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send`; takes `body` and/or `html` too |
 | `mail_label` | write | Add or remove labels, archive, trash (the `TRASH` label), mark read or unread. No permanent delete |
+
+### Message bodies
+
+`mail_draft`, `mail_send` (new messages) and `mail_reply` send a plain-text part and an HTML part. Give one or both of:
+
+- **`body`**: plain text. The HTML part is rendered from it: blank lines separate paragraphs, `- ` or `* ` lines make
+  a list, `# `, `## ` and `### ` lines make headings, `[text](url)`, bare `https://` links and `**bold**` work inline,
+  and GitHub-style pipe tables become a bordered table:
+
+  ```
+  | Site      | kW  | Status |
+  |:----------|----:|:------:|
+  | North     | 250 | **ok** |
+  ```
+
+  The separator row sets alignment (`:---` left, `:---:` centre, `---:` right); outer pipes are optional and `\|`
+  is a literal pipe. Lines with a `|` but no separator row stay ordinary text. Everything else is escaped, so HTML
+  typed into `body` shows as text.
+- **`html`** (up to 500,000 characters): your own HTML for the HTML part. It is sanitised before sending: scripts,
+  frames, plug-ins, SVG/MathML, forms and form controls, `<base>`, `<link>` and `<meta>` are removed, as are `on*`
+  event attributes, `javascript:`/`vbscript:`/`data:` URLs (inline PNG, JPEG and GIF images excepted) and
+  script-capable CSS (`@import`, `expression(`, `-moz-binding`, `behavior`). Tables, inline styles and `<style>`
+  are kept. Without `body`, the plain-text part is derived from the HTML.
+
+Neither given is an error. The audit log records recipients, subject and attachment names, never the body or HTML.
 
 ### Outlook accounts (BETA)
 

@@ -9,7 +9,7 @@ import { baseUrl } from "./config";
 import { assertWritable, checkName, ctxFor, currentDriveFetch, ownerLabel, resolvePutTarget, toResult, type FileResult } from "./ctx";
 import { FOLDER_MIME } from "./drive";
 import { extractEmail, GmailClient, header, latestMessage, parseAddressList, parseMessage, type AttachmentInfo, type FetchLike } from "./gmail";
-import { base64Url, buildMime, decodeBase64Url, renderHtml, type MimeAttachment } from "./mime";
+import { base64Url, buildMime, decodeBase64Url, htmlToText, renderHtml, sanitizeEmailHtml, type MimeAttachment } from "./mime";
 import { isGoogleNativeMime } from "./naming";
 import { OutlookClient, outlookWebLink } from "./outlook";
 import { currentProviderFetch } from "./providers/env";
@@ -291,7 +291,10 @@ export interface ComposeArgs {
   cc?: string[];
   bcc?: string[];
   subject: string;
-  body: string;
+  /** Plain text; rendered into the HTML part unless `html` is given. */
+  body?: string;
+  /** Caller-supplied HTML part (sanitised); the plain part is `body`, or text derived from it. */
+  html?: string;
   /** Reply to this message: sets In-Reply-To/References and the thread. */
   replyToMessageId?: string;
   attachments?: AttachmentRef[];
@@ -305,6 +308,9 @@ export interface Composed {
 }
 
 export async function compose(c: MailCtx, a: ComposeArgs): Promise<Composed> {
+  if (!a.body && !a.html) throw new Error("Give body (plain text) or html");
+  const html = a.html ? sanitizeEmailHtml(a.html) : renderHtml(a.body!);
+  const text = a.body || htmlToText(html);
   let inReplyTo: string | undefined;
   let references: string | undefined;
   let threadId: string | undefined;
@@ -322,8 +328,8 @@ export async function compose(c: MailCtx, a: ComposeArgs): Promise<Composed> {
       cc: a.cc,
       bcc: a.bcc,
       subject: a.subject,
-      text: a.body,
-      html: renderHtml(a.body),
+      text,
+      html,
       inReplyTo,
       references,
       attachments: parts,

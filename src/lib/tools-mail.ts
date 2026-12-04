@@ -42,17 +42,37 @@ const attachments = z
   .optional()
   .describe(`Drive files to attach (downloaded through the owning account; Docs/Sheets/Slides exported to PDF; total <= ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB)`);
 
+const MAX_HTML_CHARS = 500_000;
+
 const composeFields = {
   to: addresses.min(1),
   cc: addresses.optional(),
   bcc: addresses.optional(),
   subject: z.string().min(1).max(998),
-  body: z.string().min(1).describe("Plain text. Blank lines separate paragraphs; - bullets, [text](url) links, **bold** and bare URLs are also rendered into an HTML part."),
+  body: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Plain text (required unless html is given). Blank lines separate paragraphs; - bullets, # headings, | pipe | tables | (header, |---|:---:| separator, rows), [text](url) links, **bold** and bare URLs are also rendered into an HTML part.",
+    ),
+  html: z
+    .string()
+    .min(1)
+    .max(MAX_HTML_CHARS)
+    .optional()
+    .describe(
+      "Your own HTML for the HTML part (tables, inline styles and <style> are kept; scripts, frames, forms, event handlers and javascript: links are removed). The plain-text part is body, or text derived from the html when body is absent.",
+    ),
   replyToMessageId: z.string().optional().describe("Reply to this message: sets In-Reply-To/References and puts the mail in its thread"),
   attachments,
 };
 
 const MAX_SEARCH = 50;
+
+function requireBody(a: { body?: string; html?: string }) {
+  if (!a.body && !a.html) throw new Error("Give body (plain text) or html");
+}
 
 // Schemas that mention the inbox folder or the naming rule are built at registration time from the active config.
 function saveSchemas() {
@@ -273,12 +293,13 @@ export function registerMailWriteTools(server: McpServer) {
     {
       title: "Create draft",
       description:
-        "Create a draft (Gmail or Outlook) in the given account (nothing is sent). Allowed whenever the account's mail setting is draft or send. Plain-text body, rendered as text + HTML; replyToMessageId threads it as a reply; attachments come from Drive. " +
+        "Create a draft (Gmail or Outlook) in the given account (nothing is sent). Allowed whenever the account's mail setting is draft or send. Plain-text body, rendered as text + HTML (markdown-style tables and headings included), or your own html (sanitised) with an optional body as the plain-text part; replyToMessageId threads it as a reply; attachments come from Drive. " +
         "Returns draftId, threadId and a web link to review it. Send later with mail_send {account, draftId}. Audit-logged with recipients and subject.",
       inputSchema: z.object({ account: label, ...composeFields }),
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
+      requireBody(a);
       const c = await mailCtxFor(a.account, "draft");
       const composed = await compose(c, { ...a, attachments: a.attachments as AttachmentRef[] | undefined });
       const draft = await c.client.createDraft(composed.raw, composed.threadId);
@@ -303,7 +324,7 @@ export function registerMailWriteTools(server: McpServer) {
     {
       title: "Send mail",
       description:
-        "Send e-mail from the given account: either an existing draft ({account, draftId}) or a new message with the same fields as mail_draft (to, subject, body, optional cc/bcc/replyToMessageId/attachments). " +
+        "Send e-mail from the given account: either an existing draft ({account, draftId}) or a new message with the same fields as mail_draft (to, subject, body and/or html, optional cc/bcc/replyToMessageId/attachments). " +
         "account is required and is the sender; it is never inferred. Refused for accounts whose mail setting is draft (create a draft instead) and for recipients outside the server's allow-list when one is configured. " +
         "Returns messageId and threadId. Audit-logged with recipients and subject.",
       inputSchema: z.object({
@@ -314,6 +335,7 @@ export function registerMailWriteTools(server: McpServer) {
         bcc: addresses.optional(),
         subject: z.string().max(998).optional(),
         body: z.string().optional(),
+        html: composeFields.html,
         replyToMessageId: z.string().optional(),
         attachments,
       }),
@@ -323,7 +345,7 @@ export function registerMailWriteTools(server: McpServer) {
       const c = await mailCtxFor(a.account, "send");
       const actor = actorOf(ctx.http?.authInfo);
       if (a.draftId) {
-        if (a.to || a.subject || a.body || a.cc || a.bcc || a.attachments || a.replyToMessageId) throw new Error("Give draftId alone, or the message fields without draftId");
+        if (a.to || a.subject || a.body || a.html || a.cc || a.bcc || a.attachments || a.replyToMessageId) throw new Error("Give draftId alone, or the message fields without draftId");
         if (allowedRecipients().length > 0) {
           const d = await c.client.getDraft(a.draftId);
           const dh = (n: string) => d.message.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value;
@@ -340,9 +362,9 @@ export function registerMailWriteTools(server: McpServer) {
           .catch(() => mailAudit(c, "mail_send", actor, { raw: "", attachments: [], recipients: [] }, "", { draftId: a.draftId, messageId: sent.id, threadId: sent.threadId }));
         return { account: a.account, sent: true, draftId: a.draftId, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
       }
-      if (!a.to?.length || !a.subject || !a.body) throw new Error("Give draftId, or to + subject + body");
+      if (!a.to?.length || !a.subject || (!a.body && !a.html)) throw new Error("Give draftId, or to + subject + body (or html)");
       assertRecipientsAllowed([...a.to, ...(a.cc ?? []), ...(a.bcc ?? [])]);
-      const composed = await compose(c, { ...a, to: a.to, subject: a.subject, body: a.body, attachments: a.attachments as AttachmentRef[] | undefined });
+      const composed = await compose(c, { ...a, to: a.to, subject: a.subject, attachments: a.attachments as AttachmentRef[] | undefined });
       const sent = await c.client.sendMessage(composed.raw, composed.threadId);
       await mailAudit(c, "mail_send", actor, composed, a.subject, { messageId: sent.id, threadId: sent.threadId });
       return {
@@ -366,12 +388,13 @@ export function registerMailWriteTools(server: McpServer) {
       title: "Reply in thread",
       description:
         "Reply to the newest message of a thread from the given account and send it immediately. Recipient is that message's Reply-To or From (when the newest message is your own, its To); " +
-        "replyAll=true also copies the other To/Cc addresses. Subject gets Re:, In-Reply-To/References are set, attachments come from Drive. asDraft=true saves the reply as a draft instead of sending " +
+        "replyAll=true also copies the other To/Cc addresses. Subject gets Re:, In-Reply-To/References are set, attachments come from Drive; body is plain text (tables and headings rendered) or give html (sanitised). asDraft=true saves the reply as a draft instead of sending " +
         "(required for accounts whose mail setting is draft). Returns messageId and threadId (and draftId for a draft). Audit-logged.",
       inputSchema: z.object({
         account: label,
         threadId: z.string().min(1),
         body: composeFields.body,
+        html: composeFields.html,
         replyAll: z.boolean().default(false),
         attachments,
         asDraft: z.boolean().optional().describe("Save the reply as a draft instead of sending it"),
@@ -379,10 +402,11 @@ export function registerMailWriteTools(server: McpServer) {
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
+      requireBody(a);
       if (a.asDraft) {
         const c = await mailCtxFor(a.account, "draft");
         const target = await replyTarget(c, a.threadId, a.replyAll);
-        const composed = await compose(c, { ...target, body: a.body, attachments: a.attachments as AttachmentRef[] | undefined });
+        const composed = await compose(c, { ...target, body: a.body, html: a.html, attachments: a.attachments as AttachmentRef[] | undefined });
         const draft = await c.client.createDraft(composed.raw, composed.threadId ?? a.threadId);
         await mailAudit(c, "mail_draft", actorOf(ctx.http?.authInfo), composed, target.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId });
         return {
@@ -402,7 +426,7 @@ export function registerMailWriteTools(server: McpServer) {
       const c = await mailCtxFor(a.account, "send");
       const target = await replyTarget(c, a.threadId, a.replyAll);
       assertRecipientsAllowed([...target.to, ...target.cc]);
-      const composed = await compose(c, { ...target, body: a.body, attachments: a.attachments as AttachmentRef[] | undefined });
+      const composed = await compose(c, { ...target, body: a.body, html: a.html, attachments: a.attachments as AttachmentRef[] | undefined });
       const sent = await c.client.sendMessage(composed.raw, composed.threadId ?? a.threadId);
       await mailAudit(c, "mail_reply", actorOf(ctx.http?.authInfo), composed, target.subject, { messageId: sent.id, threadId: sent.threadId });
       return {
