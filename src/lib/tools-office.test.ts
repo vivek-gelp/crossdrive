@@ -134,7 +134,7 @@ describe("sheet_* and doc_* tools", () => {
     expect(r.isError, r.text).toBe(false);
     expect(r.json).toMatchObject({ updatedRows: 2, updatedCells: 6, updatedRange: "'Leads'!A3:D4" });
     expect(office.sheets.leads!.tabs[0]!.rows).toHaveLength(4);
-    expect(writes(office)[0]!.params.get("valueInputOption")).toBe("USER_ENTERED");
+    expect(writes(office)[0]!.params.get("valueInputOption")).toBe("RAW");
     const [entry] = await readAudit(1);
     expect(entry).toMatchObject({ tool: "sheet_append", account: "work", fileId: "leads", name: "Leads", target: "'Leads'!A3:D4", summary: "appended 2 rows (6 cells)" });
     expect(JSON.stringify(entry)).not.toMatch(/TopSecretCell|Bob/);

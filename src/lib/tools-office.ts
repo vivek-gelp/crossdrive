@@ -32,8 +32,8 @@ const dryRun = z.boolean().optional().describe("Preview only: check everything a
 const cell = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const valueInput = z
   .enum(["RAW", "USER_ENTERED"])
-  .default("USER_ENTERED")
-  .describe("USER_ENTERED (default) parses values as if typed in Sheets (numbers, dates, formulas starting with =); RAW stores them as given");
+  .default("RAW")
+  .describe("RAW (default) stores values exactly as given; USER_ENTERED parses them as if typed in Sheets (numbers, dates, and formulas starting with =, which can fetch outside data: use only for trusted content)");
 const folderArgs = {
   path: z.string().optional().describe("Destination folder as label:/Folder (also label:~shared/... or label:drive/...); default the inbox folder"),
   folderId: z.string().optional().describe("Destination folder id (alternative to path)"),
@@ -178,9 +178,9 @@ export function registerOfficeWriteTools(server: McpServer) {
       const range = a.range ?? quoteTab(a.sheet!);
       const cells = cellCount(a.rows);
       if (a.dryRun) {
-        return { dryRun: true, message: `append ${a.rows.length} rows (${cells} cells) to ${range} in ${meta.name}`, account: a.account, fileId: a.fileId, name: meta.name, range, rows: a.rows.length, cells, valueInput: a.valueInput ?? "USER_ENTERED" };
+        return { dryRun: true, message: `append ${a.rows.length} rows (${cells} cells) to ${range} in ${meta.name}`, account: a.account, fileId: a.fileId, name: meta.name, range, rows: a.rows.length, cells, valueInput: a.valueInput ?? "RAW" };
       }
-      const r = await sheets.append(a.fileId, range, a.rows, a.valueInput ?? "USER_ENTERED");
+      const r = await sheets.append(a.fileId, range, a.rows, a.valueInput ?? "RAW");
       const entry = await appendAudit({
         tool: "sheet_append",
         account: a.account,
@@ -230,12 +230,12 @@ export function registerOfficeWriteTools(server: McpServer) {
           range: cur.range,
           rows: a.values.length,
           cells,
-          valueInput: a.valueInput ?? "USER_ENTERED",
+          valueInput: a.valueInput ?? "RAW",
           currentValues: capped.values,
           ...(capped.truncated ? { currentTruncated: true } : {}),
         };
       }
-      const r = await sheets.update(a.fileId, a.range, a.values, a.valueInput ?? "USER_ENTERED");
+      const r = await sheets.update(a.fileId, a.range, a.values, a.valueInput ?? "RAW");
       const entry = await appendAudit({
         tool: "sheet_update",
         account: a.account,
@@ -297,7 +297,7 @@ export function registerOfficeWriteTools(server: McpServer) {
       try {
         const file = await placeInto(c, id, folderId);
         step = "rows";
-        const r = rows.length && first ? await sheets.append(id, quoteTab(first), rows, a.valueInput ?? "USER_ENTERED") : undefined;
+        const r = rows.length && first ? await sheets.append(id, quoteTab(first), rows, a.valueInput ?? "RAW") : undefined;
         const entry = await appendAudit({
           tool: "sheet_create",
           account: a.account,

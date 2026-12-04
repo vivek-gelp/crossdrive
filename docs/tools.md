@@ -95,7 +95,7 @@ to enable. No new scope is requested. Every write checks the account mode and th
 | Tool | Access | Description |
 |---|---|---|
 | `sheet_read` | read | Values of an A1 `range` (e.g. `Leads!A1:F200`) as rows; without `range` lists the tabs (title, sheetId, rowCount, colCount) and reads the first tab. At most 5,000 cells per call: `truncated` with `nextRange` beyond that |
-| `sheet_append` | write | Append up to 1,000 `rows` (string, number, boolean or null) after the data in tab `sheet` or the table in `range`. `valueInput` `USER_ENTERED` (default: parsed as if typed, formulas included) or `RAW` |
+| `sheet_append` | write | Append up to 1,000 `rows` (string, number, boolean or null) after the data in tab `sheet` or the table in `range`. `valueInput` `RAW` (default: stored as given) or `USER_ENTERED` (parsed as if typed, formulas included; trusted content only) |
 | `sheet_update` | write | Overwrite an A1 `range` with `values` (at most 10,000 cells; null leaves a cell unchanged). The dry run returns the current values in that range |
 | `sheet_create` | write | New Google Sheet `title` in `path`/`folderId` (default: the inbox folder), optional `tabs` and `rows` for the first tab |
 | `sheet_add_tab` | write | Add a tab, optionally with a `header` row. No tool deletes a tab |
