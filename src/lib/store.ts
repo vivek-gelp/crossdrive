@@ -101,6 +101,19 @@ export function mailGranted(a: Pick<Account, "scopes" | "provider">): boolean {
   return false;
 }
 
+/** Google Calendar scope (events only, not calendar management), as a short name. */
+export const CALENDAR_SCOPE_NAME = "calendar.events";
+/** Microsoft Graph scope the Outlook calendar tools need. */
+export const MS_CALENDAR_SCOPE_NAMES = ["Calendars.ReadWrite"] as const;
+
+/** Whether the calendar_* tools can work on this account: calendar.events on Google, Calendars.ReadWrite on Microsoft. */
+export function calendarGranted(a: Pick<Account, "scopes" | "provider">): boolean {
+  const p = accountProvider(a);
+  if (p === "google") return accountScopes(a).includes(CALENDAR_SCOPE_NAME);
+  if (p === "microsoft") return MS_CALENDAR_SCOPE_NAMES.every((s) => (a.scopes ?? []).includes(s));
+  return false;
+}
+
 const ACCOUNTS_PATH = "accounts.enc";
 
 // ---- raw text store ---------------------------------------------------------

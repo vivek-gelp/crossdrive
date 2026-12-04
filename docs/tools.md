@@ -1,18 +1,19 @@
 # Tool reference
 
-Crossdrive registers 73 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 79 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
-`mail_draft_discard`, `mail_forward`, `transfer` (default true) and the `sheet_*` and `doc_*` write
-tools. The other write tools have no dry
+`mail_draft_discard`, `mail_forward`, `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
+`calendar_event_respond` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
 `supabase_*` write and manage tool accepts `dryRun` (default false).
 
 The Drive and sharing tools work on Google accounts only; given a OneDrive or Dropbox label they return an error
 that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
-accounts; see [Outlook accounts](#outlook-accounts-beta). Supabase labels (BETA) work with the `supabase_*` tools only;
+accounts; see [Outlook accounts](#outlook-accounts-beta). The calendar tools work on Google and Microsoft (BETA)
+accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
 every other tool refuses them, and the `supabase_*` tools refuse every other label; see
 [Supabase organisations](#supabase-organisations-beta).
 
@@ -49,8 +50,8 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing
@@ -231,6 +232,41 @@ Microsoft Graph, not yet against live mailboxes. Differences:
   does not request. Create the category in Outlook, then use it with `mail_label`.
 - **Web links** open Outlook on the web (outlook.live.com for consumer accounts, outlook.office.com otherwise), not the
   single message.
+
+## Calendar (Google and Outlook)
+
+Calendar is an optional grant per account. On `/connect`, a Google or Microsoft account without it shows **Reconnect
+(grant Calendar)**; new connections can tick **Also grant Calendar**. Google asks for
+`https://www.googleapis.com/auth/calendar.events` (events only, no calendar management); Microsoft for
+`Calendars.ReadWrite`. `accounts` and `status` report whether it is granted. Without the grant every calendar tool
+refuses the account with that instruction, before any call to Google or Microsoft. On Google the Calendar API must be
+enabled in your Cloud project; if it is not, the tools say so (Google answers `SERVICE_DISABLED`).
+
+Writes follow the account's mode: read-only accounts refuse them. All write tools take `account`, accept `dryRun` and
+are audited with the event id, calendar id, summary, start, attendee count, `sendUpdates` and (for responses) the
+response; never the description. Titles, locations and descriptions come back wrapped as untrusted data.
+
+**There is no delete or cancel tool.** Google's only way to cancel an event is `events.delete`, which removes it, so it
+is left out on purpose (trash is the only delete); cancel or delete events in the calendar app.
+
+| Tool | Access | Description |
+|---|---|---|
+| `calendar_list` | read | Calendars of one account: `id`, `summary`, `primary`, `accessRole`, `timeZone` (Google) |
+| `calendar_events` | read | Events between `timeMin` and `timeMax` (RFC 3339 with offset; default now to 7 days ahead), recurring events expanded, ordered by start. `account` for one, or omit it for every account with the grant in parallel (per-account `errors`, `partial`, 20 s timeout; accounts without the grant are listed in `skipped`). `calendarId` (default `primary`), `q` text filter, `limit` per account, `pageToken` with `account` (from `nextPageTokens`). Each event: `id`, `summary`, `start`, `end`, `allDay`, `location`, `status`, `attendees` (`email`, `responseStatus`), `organizer`, `meetLink`, `htmlLink`; the description cut to `descriptionChars` (default 500) |
+| `calendar_freebusy` | read | Busy blocks of each account's primary calendar (`accounts`, default every account with the grant) and of other people's calendars by e-mail (`emails`, asked through `via`; they answer only when shared with it), within at most 62 days. Returns per-account and per-e-mail busy blocks, the merged `busy` union and `free` gaps of at least `minMinutes` (default 30): one call to find a slot across every account |
+| `calendar_event_create` | write | `summary`, `start`, `end` (RFC 3339 with offset, a local time with `timeZone`, or `YYYY-MM-DD` for all day; all-day ends are exclusive, the same date means one day), optional `calendarId`, `description`, `location`, `attendees`, `addMeet` (Google Meet; a Teams meeting on Outlook), `recurrence` (RRULE lines, Google only), `sendUpdates` |
+| `calendar_event_update` | write | Change any of those fields of `eventId`; `attendees` replaces the list (people who stay keep their response). `dryRun` returns the current event and the changes |
+| `calendar_event_respond` | write | Set the account's own response (`accepted`, `declined`, `tentative`) to an event it is invited to |
+
+**Notifications.** `sendUpdates` is `none` by default: Google then e-mails nobody. With `all` or `externalOnly`, every
+attendee (for `calendar_event_respond`, the organizer) must be in `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` when that
+allow-list is set; otherwise nothing is changed.
+
+**Outlook (BETA).** Tested only against an in-memory fake of Microsoft Graph. Outlook e-mails attendees itself whenever
+a meeting is created or changed, so creating or updating an event with attendees needs `sendUpdates: "all"` (and passes
+the allow-list); `none` is refused rather than silently sending. Responses honour `sendUpdates` (`none` responds
+without telling the organizer). Recurrence is refused. `q` filters the returned page (Graph has no calendar search).
+Times come back in UTC.
 
 ## Other providers (beta)
 

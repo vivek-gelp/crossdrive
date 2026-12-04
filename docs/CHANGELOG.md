@@ -34,6 +34,17 @@ Mail parity: sender identity, signatures, aliases, drafts, forwarding, inline im
   `dryRun` and are audited with ids, ranges and counts, never cell values or text. They need the Google Sheets API and
   Google Docs API enabled in your Google Cloud project (no new scope); until then they answer with an error naming the
   API to enable. See docs/tools.md, "Sheets and Docs".
+- **Calendar (optional grant).** Six new tools on Google accounts, and in beta on Outlook: `calendar_list`,
+  `calendar_events` (one or all accounts in parallel, with per-account errors and `partial`), `calendar_freebusy`
+  (busy blocks and free gaps across accounts and shared calendars), `calendar_event_create` (Meet or Teams link,
+  RRULE on Google), `calendar_event_update` and `calendar_event_respond`. Writes follow the account's mode, take
+  `dryRun`, send no invitations unless `sendUpdates` asks (then the recipient allow-list applies) and are audited
+  without descriptions. No delete or cancel tool. Event text is returned as untrusted data.
+- **New scope, asked for only when granted:** Google `https://www.googleapis.com/auth/calendar.events` (add it to the
+  OAuth consent screen and enable the Google Calendar API in the Cloud project) and Microsoft `Calendars.ReadWrite`
+  (add the delegated permission to the Azure app). `/connect` shows **Reconnect (grant Calendar)** on accounts without
+  it and an **Also grant Calendar** box on the connect forms (`calendar=1` on the start routes); `accounts` and
+  `status` report the grant. A missing Calendar API is reported as such.
 
 ## 1.8.0 (2026-12-04)
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   accessWord,
   accountHealth,
+  calendarOffer,
   reconnectDays,
   dashboardSummary,
   groupAccounts,
@@ -181,9 +182,9 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
   );
 }
 
-function reconnectHref(a: AccountStatus): string {
+function reconnectHref(a: AccountStatus, calendar = false): string {
   const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : serviceDef(a.provider).startPath;
-  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
+  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1${calendar ? "&calendar=1" : ""}`;
 }
 
 function AdminFacts({ d }: { d: AdminDetails }) {
@@ -304,6 +305,7 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
         {a.group && <li className="tag tag-neutral">Company: {a.group}</li>}
         <li className={`tag tag-${access.tone}`}>{access.word}</li>
         {mail && <li className={`tag tag-${mail.tone}`}>{mail.word}</li>}
+        {a.calendarGranted && <li className="tag tag-ok">Calendar</li>}
       </ul>
       {health.detail && (
         <p className="acct-problem">
@@ -379,9 +381,16 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
             </div>
           </details>
         ) : (
-          <a className="btn" href={reconnectHref(a)}>
-            {needsMailGrant ? "Grant mail access" : "Reconnect"}
-          </a>
+          <>
+            <a className="btn" href={reconnectHref(a)}>
+              {needsMailGrant ? "Grant mail access" : "Reconnect"}
+            </a>
+            {calendarOffer(a) && (
+              <a className="btn" href={reconnectHref(a, true)}>
+                Reconnect (grant Calendar)
+              </a>
+            )}
+          </>
         )}
         <Disconnect
           csrf={csrf}
@@ -488,6 +497,11 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
           </div>
         </div>
       </details>
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-calendar`}>
+          <input id={`${fid}-calendar`} type="checkbox" name="calendar" value="1" /> Also grant Calendar (events: read, create, update, respond)
+        </label>
+      )}
       <div className="connect-submit">
         <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
           {reconnectLabel ? `Replace token for ${reconnectLabel}` : `Connect ${s.name}`}
@@ -534,6 +548,11 @@ function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; pri
           </span>
           <input id={`${fid}-org`} name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           <small>Binds the label to this organisation. Needed when you can see more than one.</small>
+        </label>
+      )}
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-calendar`}>
+          <input id={`${fid}-calendar`} type="checkbox" name="calendar" value="1" /> Also grant Calendar (events: read, create, update, respond)
         </label>
       )}
       <div className="connect-submit">

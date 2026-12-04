@@ -23,6 +23,8 @@ export interface ProviderState {
   nonce: string;
   /** Microsoft: whether the consent asked for Outlook mail too (absent means yes). */
   mail?: boolean;
+  /** Microsoft: whether the consent asked for Calendars.ReadWrite (absent means no). */
+  calendar?: boolean;
   /** Supabase: the organisation slug the admin asked to bind the label to (absent: the only organisation the token covers). */
   org?: string;
   /** Service kit OAuth (OAuthAuth.connectTarget): the owner's choice, e.g. which page a label posts as. */
@@ -58,9 +60,9 @@ export async function issueProviderState(s: Omit<ProviderState, "nonce">): Promi
 export async function verifyProviderState(token: string, provider: ProviderState["provider"]): Promise<ProviderState & { verifier: string }> {
   const { payload } = await jwtVerify(token, key(), { issuer: jwtEnv().issuer, algorithms: ["HS256"] });
   if (payload.use !== USE || payload.provider !== provider) throw new Error("state is not for this flow");
-  const { label, admin, nonce, mail, org, target } = payload as unknown as ProviderState;
+  const { label, admin, nonce, mail, calendar, org, target } = payload as unknown as ProviderState;
   if (typeof label !== "string" || typeof admin !== "string" || typeof nonce !== "string") throw new Error("malformed state");
   if (org !== undefined && typeof org !== "string") throw new Error("malformed state");
   if (target !== undefined && typeof target !== "string") throw new Error("malformed state");
-  return { provider, label, admin, nonce, mail: mail !== false, ...(org ? { org } : {}), ...(target ? { target } : {}), verifier: pkceVerifier(nonce) };
+  return { provider, label, admin, nonce, mail: mail !== false, ...(calendar === true ? { calendar: true } : {}), ...(org ? { org } : {}), ...(target ? { target } : {}), verifier: pkceVerifier(nonce) };
 }
