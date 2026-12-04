@@ -97,12 +97,16 @@ describe("mail tools", () => {
     it("registers the eight mail tools with honest annotations", () => {
       for (const t of ["mail_search", "mail_labels"]) expect(defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
       // On the full server mail_read and mail_attachment can save attachments to Drive, so they are not read-only there.
-      for (const t of ["mail_read", "mail_attachment", "mail_draft", "mail_send", "mail_reply", "mail_label"]) expect(defs[t]!.annotations?.readOnlyHint).toBe(false);
+      for (const t of ["mail_read", "mail_attachment", "mail_draft", "mail_draft_update", "mail_draft_discard", "mail_send", "mail_reply", "mail_forward", "mail_label", "mail_label_create"]) {
+        expect(defs[t]!.annotations?.readOnlyHint).toBe(false);
+      }
+      expect(defs.mail_draft_discard!.annotations?.destructiveHint).toBe(true);
     });
-    it("gives a read-only token mail_search, mail_read, mail_attachment and mail_labels, all read-only", () => {
+    it("gives a read-only token only the reading mail tools, all read-only", () => {
       const ro = collect(registerReadTools);
-      expect(Object.keys(ro.tools).filter((n) => n.startsWith("mail_")).sort()).toEqual(["mail_attachment", "mail_labels", "mail_read", "mail_search"]);
-      for (const t of ["mail_search", "mail_read", "mail_attachment", "mail_labels"]) expect(ro.defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
+      const readers = ["mail_aliases", "mail_attachment", "mail_drafts", "mail_labels", "mail_read", "mail_search"];
+      expect(Object.keys(ro.tools).filter((n) => n.startsWith("mail_")).sort()).toEqual(readers);
+      for (const t of readers) expect(ro.defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
     });
     it("validates arguments: account required, addresses well-formed, limit capped", () => {
       const s = defs.mail_send!.inputSchema;
@@ -124,6 +128,12 @@ describe("mail tools", () => {
         ["mail_send", { account: "personal", to: ["a@b.com"], subject: "s", body: "b" }],
         ["mail_reply", { account: "personal", threadId: "ta", body: "b", replyAll: false }],
         ["mail_label", { account: "personal", threadId: "ta", add: ["TRASH"] }],
+        ["mail_drafts", { account: "personal", limit: 20 }],
+        ["mail_aliases", { account: "personal" }],
+        ["mail_draft_update", { account: "personal", draftId: "d1", to: ["a@b.com"], subject: "s", body: "b" }],
+        ["mail_draft_discard", { account: "personal", draftId: "d1" }],
+        ["mail_forward", { account: "personal", messageId: "a1", to: ["a@b.com"], includeAttachments: true }],
+        ["mail_label_create", { account: "personal", name: "X" }],
       ] as const) {
         const r = await call(tools, name, { ...args });
         expect(r.isError, name).toBe(true);

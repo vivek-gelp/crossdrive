@@ -21,6 +21,8 @@ export interface FakeOutlookMessage {
   date: number;
   internetMessageId?: string;
   body?: string;
+  /** HTML body, served when the request prefers HTML (outlook.body-content-type="html"). */
+  html?: string;
   attachments?: { id: string; name: string; contentType: string; content: string; item?: boolean }[];
   /** Raw MIME of drafts created through the API. */
   raw?: string;
@@ -45,7 +47,7 @@ const rcpt = (a: string) => {
   return { emailAddress: m ? { name: m[1]!.trim().replace(/^"|"$/g, ""), address: m[2]! } : { address: a.trim() } };
 };
 
-function view(m: FakeOutlookMessage, select: string | null) {
+function view(m: FakeOutlookMessage, select: string | null, html = false) {
   const full = {
     id: m.id,
     conversationId: m.conversationId,
@@ -66,7 +68,7 @@ function view(m: FakeOutlookMessage, select: string | null) {
     bodyPreview: (m.body ?? "").slice(0, 40),
     internetMessageId: m.internetMessageId,
     internetMessageHeaders: [],
-    body: { contentType: "text", content: m.body ?? "" },
+    body: html && m.html ? { contentType: "html", content: m.html } : { contentType: "text", content: m.body ?? "" },
   };
   if (!select) return full;
   const keep = new Set(select.split(","));
@@ -102,7 +104,12 @@ function parseMime(raw: string) {
   return { headers, to: list("to"), cc: list("cc"), bcc: list("bcc"), subject: headers.get("subject") ?? "" };
 }
 
-export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, categories: string[] = []): FakeOutlook {
+export interface FakeOutlookOpts {
+  /** `/me` display name per label (default: none). */
+  displayNames?: Record<string, string>;
+}
+
+export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, categories: string[] = [], opts: FakeOutlookOpts = {}): FakeOutlook {
   const boxes = new Map(Object.entries(mailboxes).map(([label, ms]) => [label, new Map(ms.map((m) => [m.id, { ...m }]))]));
   const sent: FakeOutlook["sent"] = [];
   const log: FakeOutlook["log"] = [];
@@ -118,7 +125,23 @@ export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, cat
     if (!box) return err(401, "InvalidAuthenticationToken");
     const path = decodeURIComponent(url.pathname.replace(/^\/v1\.0\/me/, ""));
     const select = url.searchParams.get("$select");
+    const preferHtml = /body-content-type="html"/.test(new Headers(init?.headers).get("Prefer") ?? "");
     let m: RegExpExecArray | null;
+
+    if (path === "" && method === "GET") return json({ displayName: opts.displayNames?.[label] ?? "", mail: `${label}@example.com`, userPrincipalName: `${label}@example.com` });
+    if (path === "/mailFolders/drafts/messages" && method === "GET") {
+      const list = [...box.values()].filter((x) => x.folder === "drafts" && x.isDraft).sort((a, b) => b.date - a.date);
+      const top = Number(url.searchParams.get("$top") ?? 10);
+      const skip = Number(url.searchParams.get("$skip") ?? 0);
+      const next = skip + top < list.length ? new URL(url) : undefined;
+      next?.searchParams.set("$skip", String(skip + top));
+      return json({ value: list.slice(skip, skip + top).map((x) => view(x, select)), ...(next ? { "@odata.nextLink": next.toString() } : {}) });
+    }
+    if ((m = /^\/messages\/([^/]+)\/\$value$/.exec(path)) && method === "GET") {
+      const msg = box.get(m[1]!);
+      if (!msg) return err(404, "ErrorItemNotFound");
+      return new Response(msg.raw ?? `Subject: ${msg.subject}\r\n\r\n${msg.body ?? ""}`, { status: 200, headers: { "Content-Type": "message/rfc822" } });
+    }
 
     if ((m = /^\/mailFolders\/(\w+)$/.exec(path)) && method === "GET") {
       if (!WELL_KNOWN.includes(m[1]!)) return err(404, "ErrorItemNotFound");
@@ -212,7 +235,7 @@ export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, cat
         return json(view(msg, null));
       }
       if (method === "DELETE") throw new Error("outlook.ts must never DELETE a message");
-      return json(view(msg, select));
+      return json(view(msg, select, preferHtml));
     }
     return err(400, `unhandled ${method} ${path}`);
   }) as typeof fetch;

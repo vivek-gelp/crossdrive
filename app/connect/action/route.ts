@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { baseUrl, env } from "@/lib/config";
-import { disconnectAccount, disconnectAll, setAccountGroup, setAccountMail, setAccountMode, type DisconnectResult } from "@/lib/accounts";
+import { disconnectAccount, disconnectAll, setAccountFromName, setAccountGroup, setAccountMail, setAccountMode, setAccountSignature, type DisconnectResult } from "@/lib/accounts";
 import { checkCsrf, cookieValue } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 
@@ -46,6 +46,14 @@ export async function POST(req: Request) {
       case "group": {
         const a = await setAccountGroup(label, value, admin);
         return back("notice", a.group ? `${label}: company set to ${a.group}.` : `${label}: company removed.`);
+      }
+      case "mail-from-name": {
+        const a = await setAccountFromName(label, value, admin);
+        return back("notice", a.mailFromName ? `${label}: sender name set to ${a.mailFromName}.` : `${label}: sender name removed (the provider's name is used).`);
+      }
+      case "mail-signature": {
+        const a = await setAccountSignature(label, value, admin);
+        return back("notice", a.mailSignature ? `${label}: signature saved.` : `${label}: signature removed.`);
       }
       case "mail":
         await setAccountMail(label, value, admin);

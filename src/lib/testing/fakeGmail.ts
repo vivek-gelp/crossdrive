@@ -7,7 +7,7 @@
  *
  * No vitest imports here so the module can be loaded from `vi.mock` factories.
  */
-import type { GmailLabel, GmailMessage, GmailPart, GmailThread } from "../gmail";
+import type { GmailLabel, GmailMessage, GmailPart, GmailThread, SendAs } from "../gmail";
 
 export interface FakeMessageSpec {
   id: string;
@@ -22,7 +22,7 @@ export interface FakeMessageSpec {
   text?: string;
   html?: string;
   /** `content` is served by messages.attachments.get (utf8, or latin1 bytes for binary types such as PDF); without it the attachment has metadata only. */
-  attachments?: { filename: string; mimeType: string; size: number; content?: string }[];
+  attachments?: { filename: string; mimeType: string; size: number; content?: string; contentId?: string }[];
   labelIds?: string[];
   snippet?: string;
   rfcMessageId?: string;
@@ -34,6 +34,8 @@ export interface FakeMailboxSpec {
   email: string;
   messages: FakeMessageSpec[];
   labels?: GmailLabel[];
+  /** users.settings.sendAs; default: the address alone as primary, without name or signature. "error" makes the call fail with 403. */
+  sendAs?: SendAs[] | "error";
 }
 
 export interface FakeGmailOpts {
@@ -48,6 +50,10 @@ export interface RawSummary {
   /** Decoded text/html part, when there is one. */
   html?: string;
   attachments: string[];
+  /** Filenames of inline parts (Content-Disposition: inline) and their Content-IDs. */
+  inline: { filename: string; cid: string }[];
+  /** The decoded raw message. */
+  mime: string;
   threadId?: string;
 }
 
@@ -58,6 +64,10 @@ export interface FakeGmail {
   log: { method: string; path: string; params: URLSearchParams; body: unknown; account: string }[];
   /** Live message tables per account label. */
   boxes: Record<string, FakeMessageSpec[]>;
+  /** Live label lists per account label. */
+  labels: Record<string, GmailLabel[]>;
+  /** Draft id -> id of its current message. */
+  draftMessages: Record<string, string>;
 }
 
 export const DEFAULT_LABELS: GmailLabel[] = [
@@ -94,6 +104,8 @@ export function parseRaw(raw: string): RawSummary {
     hasHtml: /Content-Type: text\/html/.test(msg),
     html: html ? Buffer.from(html[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : undefined,
     attachments: [...msg.matchAll(/Content-Disposition: attachment; filename="([^"]+)"/g)].map((m) => m[1]!),
+    inline: [...msg.matchAll(/Content-Disposition: inline; filename="([^"]+)"\r\nContent-ID: <([^>]+)>/g)].map((m) => ({ filename: m[1]!, cid: m[2]! })),
+    mime: msg,
   };
 }
 
@@ -138,7 +150,16 @@ function payloadOf(m: FakeMessageSpec, format: string, metadataHeaders: string[]
   return {
     mimeType: "multipart/mixed",
     headers,
-    parts: [{ ...alt, partId: "1" }, ...m.attachments.map((a, i) => ({ partId: String(i + 2), mimeType: a.mimeType, filename: a.filename, body: { size: a.size, attachmentId: `att-${m.id}-${i}${suffix}` } }))],
+    parts: [
+      { ...alt, partId: "1" },
+      ...m.attachments.map((a, i) => ({
+        partId: String(i + 2),
+        mimeType: a.mimeType,
+        filename: a.filename,
+        ...(a.contentId ? { headers: [{ name: "Content-ID", value: `<${a.contentId}>` }] } : {}),
+        body: { size: a.size, attachmentId: `att-${m.id}-${i}${suffix}` },
+      })),
+    ],
   };
 }
 
@@ -177,7 +198,9 @@ let seq = 0;
 export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): FakeGmail {
   const volatile = opts.volatileAttachmentIds ?? false;
   const boxes: Record<string, FakeMessageSpec[]> = Object.fromEntries(specs.map((s) => [s.label, s.messages.map((m) => ({ ...m }))]));
-  const labelsOf = new Map(specs.map((s) => [s.label, s.labels ?? DEFAULT_LABELS]));
+  const labels: Record<string, GmailLabel[]> = Object.fromEntries(specs.map((s) => [s.label, [...(s.labels ?? DEFAULT_LABELS)]]));
+  const sendAsOf = new Map(specs.map((s) => [s.label, s.sendAs ?? [{ sendAsEmail: s.email, displayName: "", isPrimary: true, isDefault: true, signature: "" }]]));
+  const draftMessages: Record<string, string> = {};
   const emails = new Map(specs.map((s) => [s.label, s.email]));
   const sent: RawSummary[] = [];
   const drafts: Record<string, RawSummary> = {};
@@ -200,7 +223,19 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
     };
 
     if (p === "/profile") return json({ emailAddress: emails.get(label) });
-    if (p === "/labels") return json({ labels: labelsOf.get(label) });
+    if (p === "/labels" && method === "GET") return json({ labels: labels[label] });
+    if (p === "/labels" && method === "POST") {
+      const b = body as { name: string };
+      const list = labels[label]!;
+      if (list.some((l) => l.name.toLowerCase() === b.name.toLowerCase())) return json({ error: { message: "Label name exists or conflicts" } }, 409);
+      const made: GmailLabel = { id: `Label_${list.length + 1}`, name: b.name, type: "user" };
+      list.push(made);
+      return json(made);
+    }
+    if (p === "/settings/sendAs" && method === "GET") {
+      const sa = sendAsOf.get(label);
+      return sa === "error" ? json({ error: { message: "Request had insufficient authentication scopes." } }, 403) : json({ sendAs: sa });
+    }
 
     if (p === "/threads" && method === "GET") {
       const q = url.searchParams.get("q") ?? "";
@@ -247,12 +282,14 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
       return json({ size: a.content !== undefined ? Buffer.byteLength(a.content, enc) : a.size, data: b64url(a.content ?? "", enc) });
     }
 
-    const msgM = /^\/messages\/([^/]+)(\/modify)?$/.exec(p);
+    const msgM = /^\/messages\/([^/]+)(\/modify|\/trash)?$/.exec(p);
     if (msgM && msgM[1] !== "send") {
       const id = decodeURIComponent(msgM[1]!);
       const m = box.find((x) => x.id === id);
       if (!m) return json({ error: { message: `Requested entity was not found.` } }, 404);
-      if (msgM[2] && method === "POST") {
+      if (msgM[2] === "/trash" && method === "POST") {
+        m.labelIds = [...new Set([...(m.labelIds ?? ["INBOX"]).filter((l) => l !== "INBOX"), "TRASH"])];
+      } else if (msgM[2] && method === "POST") {
         const b = body as { addLabelIds?: string[]; removeLabelIds?: string[] };
         const set = new Set(m.labelIds ?? ["INBOX"]);
         for (const l of b.removeLabelIds ?? []) set.delete(l);
@@ -274,6 +311,7 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
         to: (summary.headers.to ?? "").split(/,\s*/).filter(Boolean),
         subject: summary.headers.subject ?? "",
         text: summary.text,
+        html: summary.html,
         labelIds,
         rfcMessageId: `<${id}@mail.gmail.com>`,
       });
@@ -291,27 +329,51 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
       const { summary, message } = record(b.message.raw, b.message.threadId, ["DRAFT"]);
       const id = `d${seq}`;
       drafts[id] = summary;
+      draftMessages[id] = message.id;
       return json({ id, message });
     }
+    // Like Gmail: a draft whose message is in Trash still exists, but drafts.list leaves it out.
+    const liveDraft = (id: string, includeTrash = true) => {
+      const m = box.find((x) => x.id === draftMessages[id]);
+      return drafts[id] && m && (includeTrash || !(m.labelIds ?? []).includes("TRASH")) ? { d: drafts[id], m } : undefined;
+    };
+    if (p === "/drafts" && method === "GET") {
+      const ids = Object.keys(drafts).filter((id) => liveDraft(id, false));
+      const max = Number(url.searchParams.get("maxResults") ?? "100");
+      const offset = Number(url.searchParams.get("pageToken") ?? "0");
+      return json({ drafts: ids.slice(offset, offset + max).map((id) => ({ id, message: { id: draftMessages[id], threadId: liveDraft(id)!.m.threadId } })), nextPageToken: offset + max < ids.length ? String(offset + max) : undefined });
+    }
     const draftGet = /^\/drafts\/([^/]+)$/.exec(p);
+    if (draftGet && method === "PUT") {
+      const id = decodeURIComponent(draftGet[1]!);
+      const live = liveDraft(id);
+      if (!live) return json({ error: { message: "Requested entity was not found." } }, 404);
+      const b = body as { id: string; message: { raw: string; threadId?: string } };
+      // Gmail gives the draft a new message; the old one is gone.
+      box.splice(box.indexOf(live.m), 1);
+      const { summary, message } = record(b.message.raw, b.message.threadId, ["DRAFT"]);
+      drafts[id] = summary;
+      draftMessages[id] = message.id;
+      return json({ id, message });
+    }
     if (draftGet && method === "GET" && draftGet[1] !== "send") {
-      const d = drafts[decodeURIComponent(draftGet[1]!)];
-      if (!d) return json({ error: { message: "Requested entity was not found." } }, 404);
-      const headers = Object.entries(d.headers).map(([name, value]) => ({ name, value }));
-      return json({ id: draftGet[1], message: { id: `dm-${draftGet[1]}`, threadId: d.threadId ?? "", payload: { headers } } });
+      const id = decodeURIComponent(draftGet[1]!);
+      const live = liveDraft(id);
+      if (!live) return json({ error: { message: "Requested entity was not found." } }, 404);
+      const headers = Object.entries(live.d.headers).map(([name, value]) => ({ name, value }));
+      return json({ id, message: { id: live.m.id, threadId: live.d.threadId ?? live.m.threadId, labelIds: live.m.labelIds, snippet: (live.d.text ?? "").slice(0, 60), internalDate: String(live.m.date), payload: { headers } } });
     }
     if (p === "/drafts/send" && method === "POST") {
       const b = body as { id: string };
-      const d = drafts[b.id];
-      if (!d) return json({ error: { message: "Requested entity was not found." } }, 404);
+      const live = liveDraft(b.id);
+      if (!live) return json({ error: { message: "Requested entity was not found." } }, 404);
       delete drafts[b.id];
-      sent.push(d);
-      const draftMsg = box.find((m) => (m.labelIds ?? []).includes("DRAFT") && m.subject === (d.headers.subject ?? ""));
-      if (draftMsg) draftMsg.labelIds = ["SENT"];
-      return json({ id: draftMsg?.id ?? `m${++seq}`, threadId: draftMsg?.threadId ?? d.threadId ?? `t${seq}`, labelIds: ["SENT"] });
+      sent.push(live.d);
+      live.m.labelIds = ["SENT"];
+      return json({ id: live.m.id, threadId: live.m.threadId, labelIds: ["SENT"] });
     }
     return json({ error: { message: `unexpected ${method} ${p}` } }, 500);
   };
 
-  return { fetchImpl: fetchImpl as typeof fetch, sent, drafts, log, boxes };
+  return { fetchImpl: fetchImpl as typeof fetch, sent, drafts, log, boxes, labels, draftMessages };
 }

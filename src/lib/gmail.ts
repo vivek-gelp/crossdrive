@@ -4,7 +4,8 @@
  * turn Gmail's message resource into the flat shape the mail tools return.
  *
  * There is deliberately no `messages.delete` / `threads.delete` and no
- * `drafts.delete`: trash via the TRASH label is the only removal.
+ * `drafts.delete`: trash (the TRASH label, `messages.trash`) is the only removal.
+ * A draft is discarded by trashing its message.
  */
 import { decodeBase64Url, htmlToText } from "./mime";
 import { fetchWithRetry, isIdempotentMethod } from "./retry";
@@ -53,6 +54,30 @@ export interface GmailDraft {
   message: { id: string; threadId: string; labelIds?: string[] };
 }
 
+/** One send-as address (users.settings.sendAs); Outlook reports only the primary. */
+export interface SendAs {
+  sendAsEmail: string;
+  displayName?: string;
+  isPrimary?: boolean;
+  isDefault?: boolean;
+  /** "accepted" or "pending" for aliases; absent on the primary address. */
+  verificationStatus?: string;
+  /** HTML signature (Gmail); empty when none. */
+  signature?: string;
+}
+
+export interface DraftListPage {
+  drafts: { id: string; message: GmailMessage }[];
+  nextPageToken?: string;
+}
+
+/** Threading of an existing draft, kept when the draft is replaced. */
+export interface DraftThreading {
+  threadId?: string;
+  inReplyTo?: string;
+  references?: string;
+}
+
 export type MessageFormat = "metadata" | "full" | "minimal";
 
 export type FetchLike = typeof fetch;
@@ -65,6 +90,9 @@ export class GmailError extends Error {
     super(message);
   }
 }
+
+/** Headers read from a draft: recipients for the send check and the list, threading for updates. */
+export const DRAFT_HEADERS = ["From", "To", "Cc", "Bcc", "Subject", "Date", "In-Reply-To", "References"];
 
 /** Headers requested for list/metadata reads; enough for summaries and reply headers. */
 export const SUMMARY_HEADERS = ["From", "To", "Cc", "Reply-To", "Subject", "Date", "Message-ID", "References", "In-Reply-To", "Content-Type"];
@@ -142,8 +170,54 @@ export class GmailClient {
   /** `drafts.get` (metadata): the draft's headers, used to check recipients before sending it. */
   getDraft(draftId: string): Promise<{ id: string; message: GmailMessage }> {
     const q = new URLSearchParams({ format: "metadata" });
-    for (const h of ["To", "Cc", "Bcc", "Subject"]) q.append("metadataHeaders", h);
+    for (const h of DRAFT_HEADERS) q.append("metadataHeaders", h);
     return this.json(`/drafts/${encodeURIComponent(draftId)}?${q}`);
+  }
+
+  /** `drafts.list` (trashed drafts are not listed), each draft's headers fetched with drafts.get. */
+  async listDrafts(opts: { maxResults: number; pageToken?: string }): Promise<DraftListPage> {
+    const q = new URLSearchParams({ maxResults: String(Math.min(Math.max(opts.maxResults, 1), 100)) });
+    if (opts.pageToken) q.set("pageToken", opts.pageToken);
+    const page = await this.json<{ drafts?: { id: string }[]; nextPageToken?: string }>(`/drafts?${q}`);
+    const drafts = await Promise.all((page.drafts ?? []).map((d) => this.getDraft(d.id)));
+    return { drafts, nextPageToken: page.nextPageToken };
+  }
+
+  async draftThreading(draftId: string): Promise<DraftThreading> {
+    const d = await this.getDraft(draftId);
+    return { threadId: d.message.threadId || undefined, inReplyTo: header(d.message.payload, "In-Reply-To"), references: header(d.message.payload, "References") };
+  }
+
+  /** `drafts.update`: replace the draft's whole message. */
+  updateDraft(draftId: string, raw: string, threadId?: string): Promise<GmailDraft & { warning?: string }> {
+    return this.json(`/drafts/${encodeURIComponent(draftId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: draftId, message: { raw, ...(threadId ? { threadId } : {}) } }),
+    });
+  }
+
+  /** Discard a draft by moving its message to Trash (restorable for 30 days); drafts.delete would be permanent. */
+  async trashDraft(draftId: string): Promise<{ id: string; messageId: string }> {
+    const d = await this.getDraft(draftId);
+    await this.post(`/messages/${encodeURIComponent(d.message.id)}/trash`, {});
+    return { id: draftId, messageId: d.message.id };
+  }
+
+  /** `users.settings.sendAs.list`: the account's own address and its aliases, with display names and signatures. */
+  async listSendAs(): Promise<SendAs[]> {
+    const r = await this.json<{ sendAs?: SendAs[] }>("/settings/sendAs");
+    return r.sendAs ?? [];
+  }
+
+  /** `labels.create`: a visible user label. */
+  createLabel(name: string): Promise<GmailLabel> {
+    return this.post("/labels", { name, labelListVisibility: "labelShow", messageListVisibility: "show" });
+  }
+
+  /** The message with its HTML body where there is one (for forwarding). */
+  getMessageRich(id: string): Promise<GmailMessage> {
+    return this.getMessage(id, "full");
   }
 
   sendDraft(draftId: string): Promise<GmailMessage> {
@@ -256,6 +330,25 @@ function walk(part: GmailPart, acc: { plain: string[]; html: string[]; attachmen
   if (mime === "text/plain" && part.body?.data) acc.plain.push(decodeBody(part.body.data));
   else if (mime === "text/html" && part.body?.data) acc.html.push(decodeBody(part.body.data));
   for (const p of part.parts ?? []) walk(p, acc, messageId);
+}
+
+/** Text and HTML bodies of a `format=full` message (attachments skipped). */
+export function bodiesOf(m: GmailMessage): { plain: string; html: string } {
+  const acc = { plain: [] as string[], html: [] as string[], attachments: [] as AttachmentInfo[] };
+  if (m.payload) walk(m.payload, acc, m.id);
+  return { plain: acc.plain.join("\n\n").trim(), html: acc.html.join("\n") };
+}
+
+/** Content-ID (without angle brackets) of each attachment part that has one, by partId: inline images of an HTML body. */
+export function contentIds(m: GmailMessage): Map<string, string> {
+  const out = new Map<string, string>();
+  const visit = (p: GmailPart) => {
+    const cid = header(p, "Content-ID")?.trim().replace(/^<|>$/g, "");
+    if (p.filename && p.partId && cid) out.set(p.partId, cid);
+    for (const c of p.parts ?? []) visit(c);
+  };
+  if (m.payload) visit(m.payload);
+  return out;
 }
 
 export function isoDate(m: GmailMessage): string {

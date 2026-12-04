@@ -83,8 +83,9 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
   const mailAccounts = accounts.filter((a) => accountMail(a) !== "off" && mailGranted(a));
   if (mailAccounts.length) {
     s.push(
-      "Mail: mail_search/mail_read/mail_labels read, mail_draft creates a draft, mail_send sends (a draft or a new message), mail_reply answers the newest message of a thread (asDraft=true keeps it as a draft), " +
-        "mail_label archives/trashes/marks read, mail_attachment reads or saves an incoming attachment. Always pass the account that should send; prefer drafts and let the user send unless told to send.",
+      "Mail: mail_search/mail_read/mail_labels/mail_drafts/mail_aliases read, mail_draft creates a draft (mail_draft_update replaces it, mail_draft_discard moves it to Trash), mail_send sends (a draft or a new message), mail_reply answers the newest message of a thread and mail_forward forwards a message (asDraft=true keeps either as a draft), " +
+        "mail_label archives/trashes/marks read, mail_label_create adds a Gmail label, mail_attachment reads or saves an incoming attachment. The sender's name and signature are added (signature=false leaves the signature out); from picks a verified send-as alias. " +
+        "Always pass the account that should send; prefer drafts and let the user send unless told to send.",
     );
     const draftOnly = mailAccounts.filter((a) => accountMail(a) === "draft").map((a) => a.label);
     if (draftOnly.length) s.push(`Sending is disabled for ${draftOnly.join(", ")}: create drafts there.`);

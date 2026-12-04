@@ -51,8 +51,9 @@ export default function Privacy() {
           read, create, move, copy, rename, share and trash files.
         </li>
         <li>
-          <strong>Gmail:</strong> messages, threads, labels and attachments, to search and read mail, create drafts,
-          apply labels and, only if you enable it for an account, send mail.
+          <strong>Gmail:</strong> messages, threads, drafts, labels and attachments, and the send-as settings (addresses,
+          display names, signatures), to search and read mail, create, change and discard drafts, create and apply
+          labels and, only if you enable it for an account, send and forward mail.
         </li>
         <li>
           <strong>OneDrive and Outlook, Dropbox (beta):</strong> file and folder names, metadata and contents, for the

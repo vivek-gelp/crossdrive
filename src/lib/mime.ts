@@ -9,6 +9,10 @@ export interface MimeAttachment {
   filename: string;
   mimeType: string;
   bytes: Uint8Array;
+  /** Inline part of the HTML (multipart/related, referenced as `cid:<contentId>`); needs an html part. */
+  inline?: boolean;
+  /** Content-ID without angle brackets; required for inline parts. */
+  contentId?: string;
 }
 
 export interface MimeInput {
@@ -65,10 +69,36 @@ function base64Lines(data: string | Uint8Array): string {
   return buf.toString("base64").replace(/.{1,76}/g, (line) => line + CRLF);
 }
 
-function contentDisposition(filename: string): string {
+function contentDisposition(filename: string, kind: "attachment" | "inline" = "attachment"): string {
   const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
-  if (isAscii(filename) && !/"/.test(filename)) return `Content-Disposition: attachment; filename="${filename}"`;
-  return `Content-Disposition: attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  if (isAscii(filename) && !/"/.test(filename)) return `Content-Disposition: ${kind}; filename="${filename}"`;
+  return `Content-Disposition: ${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
+/** A Content-ID made from a filename: letters, digits, dots, underscores and hyphens only. */
+export function cidFor(filename: string): string {
+  return filename.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[._-]+/, "").slice(0, 100) || "image";
+}
+
+const CID_RE = /^[A-Za-z0-9._@-]{1,200}$/;
+const MIME_TYPE_RE = /^[A-Za-z0-9][\w.+-]*\/[A-Za-z0-9][\w.+-]*$/;
+
+function filePart(a: MimeAttachment, inline: boolean): string {
+  const mimeType = MIME_TYPE_RE.test(a.mimeType) ? a.mimeType : "application/octet-stream";
+  const filename = a.filename.replace(/[\u0000-\u001f\u007f]/g, "_");
+  const lines = [`Content-Type: ${mimeType}; name="${encodeHeaderWord(filename).replace(/"/g, "'")}"`, contentDisposition(filename, inline ? "inline" : "attachment")];
+  if (inline) {
+    if (!a.contentId || !CID_RE.test(a.contentId)) throw new Error(`Inline part ${filename} needs a cid of letters, digits, dots, underscores, @ and hyphens`);
+    lines.push(`Content-ID: <${a.contentId}>`);
+  }
+  lines.push("Content-Transfer-Encoding: base64", "", base64Lines(a.bytes));
+  return lines.join(CRLF);
+}
+
+/** A multipart body from already-built parts (each with its own headers). */
+function multipart(kind: "mixed" | "alternative" | "related", parts: string[], extra = ""): string {
+  const b = boundary(kind.slice(0, 3));
+  return [`Content-Type: multipart/${kind}; boundary="${b}"${extra}`, "", ...parts.flatMap((p) => [`--${b}`, p])].join(CRLF) + `--${b}--${CRLF}`;
 }
 
 function boundary(tag: string): string {
@@ -97,33 +127,19 @@ export function buildMime(input: MimeInput): string {
   if (input.references) headers.push(`References: ${input.references}`);
   headers.push("MIME-Version: 1.0");
 
-  // Body: plain, or alternative(plain, html); either wrapped in mixed when there are attachments.
+  // Body: plain, or alternative(plain, html | related(html, inline parts)); wrapped in mixed when there are attachments.
+  const inline = (input.attachments ?? []).filter((a) => a.inline);
+  const regular = (input.attachments ?? []).filter((a) => !a.inline);
+  if (inline.length && input.html === undefined) throw new Error("Inline images need an HTML part that references them as cid:<cid>");
   let body: string;
   if (input.html !== undefined) {
-    const alt = boundary("alt");
-    body =
-      [`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}`, textPart("text/plain", text), `--${alt}`, textPart("text/html", input.html.replace(/\r?\n/g, CRLF))].join(
-        CRLF,
-      ) + `--${alt}--${CRLF}`;
+    const htmlPart = textPart("text/html", input.html.replace(/\r?\n/g, CRLF));
+    const rich = inline.length ? multipart("related", [htmlPart, ...inline.map((a) => filePart(a, true))], '; type="text/html"') : htmlPart;
+    body = multipart("alternative", [textPart("text/plain", text), rich]);
   } else {
     body = textPart("text/plain", text);
   }
-
-  if (input.attachments?.length) {
-    const mixed = boundary("mix");
-    const parts = input.attachments.map((a) =>
-      [
-        `Content-Type: ${a.mimeType}; name="${encodeHeaderWord(a.filename).replace(/"/g, "'")}"`,
-        contentDisposition(a.filename),
-        "Content-Transfer-Encoding: base64",
-        "",
-        base64Lines(a.bytes),
-      ].join(CRLF),
-    );
-    body =
-      [`Content-Type: multipart/mixed; boundary="${mixed}"`, "", `--${mixed}`, body, ...parts.flatMap((p) => [`--${mixed}`, p])].join(CRLF) +
-      `--${mixed}--${CRLF}`;
-  }
+  if (regular.length) body = multipart("mixed", [body, ...regular.map((a) => filePart(a, false))]);
 
   return headers.join(CRLF) + CRLF + body;
 }
@@ -132,6 +148,11 @@ export function buildMime(input: MimeInput): string {
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** Plain text as HTML lines: escaped, line breaks kept (for signatures, where markdown rendering would surprise). */
+export function plainToHtml(text: string): string {
+  return escapeHtml(text.replace(/\r\n/g, "\n").trim()).replace(/\n/g, "<br>");
 }
 
 /** Inline: `[text](url)`, bare http(s) links and `**bold**`, on already-escaped text. */

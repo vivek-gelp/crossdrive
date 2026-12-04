@@ -37,10 +37,12 @@ export interface AuditEntry {
   /** temp_grant / temp_grant_removed / temp_grant_remove_failed: the Drive permission id and when it expires on its own. */
   permissionId?: string;
   expiresAt?: string;
-  /** mail_draft / mail_send / mail_reply: every To/Cc/Bcc address and the subject. */
+  /** mail_draft / mail_send / mail_reply / mail_forward / mail_draft_update / mail_draft_discard: every To/Cc/Bcc address and the subject. */
   recipients?: string[];
   subject?: string;
-  /** mail_*: Drive attachment file names. */
+  /** mail_*: the From address when it is a send-as alias rather than the account's own. */
+  sender?: string;
+  /** mail_*: attachment file names. */
   attachments?: string[];
   messageId?: string;
   threadId?: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { base64Url, buildMime, decodeBase64Url, encodeHeaderWord, formatAddress, htmlToText, renderHtml, sanitizeEmailHtml } from "./mime";
+import { base64Url, buildMime, cidFor, decodeBase64Url, encodeHeaderWord, formatAddress, htmlToText, plainToHtml, renderHtml, sanitizeEmailHtml } from "./mime";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
@@ -105,6 +105,52 @@ describe("buildMime", () => {
   it("refuses a message without recipients", () => {
     expect(() => buildMime({ ...base, to: [] })).toThrow(/recipient/);
   });
+
+  it("nests inline images as mixed > [alternative > [plain, related > [html, images]], attachments]", () => {
+    const img = new Uint8Array([137, 80, 78, 71]);
+    const raw = buildMime({
+      ...base,
+      html: '<p>Chart: <img src="cid:chart.png"></p>',
+      attachments: [
+        { filename: "chart.png", mimeType: "image/png", bytes: img, inline: true, contentId: "chart.png" },
+        { filename: "data.csv", mimeType: "text/csv", bytes: new Uint8Array([97]) },
+      ],
+    });
+    const h = headersOf(raw);
+    const outer = /^multipart\/mixed; boundary="([^"]+)"$/.exec(h["content-type"]!)![1]!;
+    const top = raw.split(`--${outer}`);
+    expect(top).toHaveLength(4); // preamble, alternative, csv, closing
+    expect(top[1]).toMatch(/^\r\nContent-Type: multipart\/alternative; boundary="([^"]+)"/);
+    const alt = /boundary="([^"]+)"/.exec(top[1]!)![1]!;
+    const altParts = top[1]!.split(`--${alt}`);
+    expect(altParts[1]).toContain("Content-Type: text/plain");
+    expect(altParts[2]).toMatch(/^\r\nContent-Type: multipart\/related; boundary="([^"]+)"; type="text\/html"/);
+    const rel = /boundary="([^"]+)"/.exec(altParts[2]!)![1]!;
+    const relParts = top[1]!.split(`--${rel}`);
+    expect(relParts[1]).toContain("Content-Type: text/html");
+    expect(relParts[2]).toContain('Content-Disposition: inline; filename="chart.png"\r\nContent-ID: <chart.png>');
+    expect(top[2]).toContain('Content-Disposition: attachment; filename="data.csv"');
+  });
+
+  it("uses related without mixed when every part is inline, and refuses inline parts without html or with a bad cid", () => {
+    const img = { filename: "logo.gif", mimeType: "image/gif", bytes: new Uint8Array([1]), inline: true, contentId: "logo" };
+    expect(headersOf(buildMime({ ...base, html: '<img src="cid:logo">', attachments: [img] }))["content-type"]).toMatch(/^multipart\/alternative/);
+    expect(() => buildMime({ ...base, attachments: [img] })).toThrow(/Inline images need an HTML part/);
+    expect(() => buildMime({ ...base, html: "<p>x</p>", attachments: [{ ...img, contentId: "a>b\r\nX: y" }] })).toThrow(/needs a cid/);
+  });
+
+  it("never lets a filename or MIME type break the part headers", () => {
+    const raw = buildMime({ ...base, attachments: [{ filename: "a\r\nX-Evil: 1.txt", mimeType: "text/plain\r\nX-Evil: 1", bytes: new Uint8Array([1]) }] });
+    expect(raw).not.toMatch(/\r\nX-Evil/);
+    expect(raw).toContain("Content-Type: application/octet-stream;");
+  });
+});
+
+describe("cidFor and plainToHtml", () => {
+  it("derives a Content-ID from a filename and renders a plain signature line by line", () => {
+    expect(cidFor("Q3 chart (final).png")).toBe("Q3_chart__final_.png");
+    expect(plainToHtml("Alex <CEO>\nAcme & Co")).toBe("Alex &lt;CEO&gt;<br>Acme &amp; Co");
+  });
 });
 
 describe("renderHtml", () => {
@@ -146,6 +192,9 @@ describe("renderHtml", () => {
 });
 
 describe("sanitizeEmailHtml", () => {
+  it("keeps cid: image sources for inline parts", () => {
+    expect(sanitizeEmailHtml('<img src="cid:chart.png" alt="c">')).toBe('<img src="cid:chart.png" alt="c">');
+  });
   it("removes scripts, frames, plug-ins, forms and svg", () => {
     const out = sanitizeEmailHtml(
       '<p>Hi</p><script>alert(1)</script><SCRIPT src="x.js"></SCRIPT><iframe src="https://x.example"></iframe><object data="x"></object><embed src="x">' +

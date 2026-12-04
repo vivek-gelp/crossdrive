@@ -50,6 +50,8 @@ export function connectedAccountRecord(
   if (existing) {
     if (existing.mode !== undefined) base.mode = existing.mode;
     if (existing.group !== undefined) base.group = existing.group;
+    if (existing.mailFromName !== undefined) base.mailFromName = existing.mailFromName;
+    if (existing.mailSignature !== undefined) base.mailSignature = existing.mailSignature;
     if (fresh.provider === "microsoft") base.mail = !mailGranted(fresh) ? "off" : mailGranted(existing) ? (existing.mail ?? "draft") : "draft";
     else if (fresh.provider !== "google") base.mail = "off";
     else if (existing.mail !== undefined) base.mail = existing.mail;
@@ -97,6 +99,46 @@ export async function setAccountGroup(label: string, value: string, actor: strin
   if (!cur) throw new Error(`No connected account labelled "${label}"`);
   const a = await updateAccount(label, { group });
   await appendAudit({ tool: "admin_group", account: label, actor, note: group ? `group=${group}` : "group removed" });
+  return a;
+}
+
+export const MAX_FROM_NAME = 100;
+export const MAX_SIGNATURE = 10_000;
+
+const mailAccount = async (label: string) => {
+  const cur = (await loadAccounts(true)).find((a) => a.label === label);
+  if (!cur) throw new Error(`No connected account labelled "${label}"`);
+  if (accountProvider(cur) !== "google" && accountProvider(cur) !== "microsoft") throw new Error(`Mail settings exist for Google and Microsoft accounts only.`);
+  return cur;
+};
+
+/** The sender display name as stored: trimmed, inner spaces collapsed; undefined clears it. Throws on control characters, angle brackets or excess length. */
+export function normaliseFromName(value: string | null | undefined): string | undefined {
+  const v = (value ?? "").trim().replace(/[ \t]+/g, " ");
+  if (!v) return undefined;
+  if (/[\u0000-\u001f\u007f<>]/.test(v)) throw new Error("The sender name may not contain line breaks or angle brackets.");
+  if (v.length > MAX_FROM_NAME) throw new Error(`The sender name is longer than ${MAX_FROM_NAME} characters.`);
+  return v;
+}
+
+/** Set or clear (empty value) the display name of the account's From header. Owner only, from /connect; no tool calls this. */
+export async function setAccountFromName(label: string, value: string, actor: string): Promise<Account> {
+  const mailFromName = normaliseFromName(value);
+  await mailAccount(label);
+  const a = await updateAccount(label, { mailFromName });
+  await appendAudit({ tool: "admin_mail_from_name", account: label, actor, note: mailFromName ? "sender name set" : "sender name removed" });
+  return a;
+}
+
+/** Set or clear (empty value) the signature appended to outgoing mail (plain text or HTML). Owner only, from /connect; no tool calls this. */
+export async function setAccountSignature(label: string, value: string, actor: string): Promise<Account> {
+  const v = value.replace(/\r\n/g, "\n").trim();
+  if (v.length > MAX_SIGNATURE) throw new Error(`The signature is longer than ${MAX_SIGNATURE} characters.`);
+  if (/\u0000/.test(v)) throw new Error("The signature contains a NUL character.");
+  await mailAccount(label);
+  const a = await updateAccount(label, { mailSignature: v || undefined });
+  // The signature text stays out of the audit log, like mail bodies.
+  await appendAudit({ tool: "admin_mail_signature", account: label, actor, note: v ? `signature set (${v.length} characters)` : "signature removed" });
   return a;
 }
 

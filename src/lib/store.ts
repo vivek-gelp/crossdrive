@@ -45,6 +45,10 @@ export interface Account {
    * the AI client act per company. Absent on older records. No tool can change it.
    */
   group?: string;
+  /** Mail (Google and Microsoft): display name for the From header of the account's own address, set by the owner on /connect. No tool can change it. */
+  mailFromName?: string;
+  /** Mail: signature appended to outgoing mail (plain text or HTML), set by the owner on /connect; takes precedence over Gmail's. No tool can change it. */
+  mailSignature?: string;
 }
 
 /** The providers built into Crossdrive before the service kit. */
@@ -330,13 +334,13 @@ export async function replaceServiceAccessToken(label: string, expected: string,
 }
 
 /** Change mode / mail of a stored account. Throws for an unknown label. */
-export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail" | "group">>): Promise<Account> {
+export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail" | "group" | "mailFromName" | "mailSignature">>): Promise<Account> {
   const accounts = await loadAccounts(true);
   const i = accounts.findIndex((a) => a.label === label);
   const cur = accounts[i];
   if (!cur) throw new Error(`No connected account labelled "${label}"`);
   const next: Account = { ...cur, ...patch };
-  if ("group" in patch && patch.group === undefined) delete next.group;
+  for (const k of ["group", "mailFromName", "mailSignature"] as const) if (k in patch && patch[k] === undefined) delete next[k];
   accounts[i] = next;
   await saveAccounts(accounts);
   return next;

@@ -58,6 +58,16 @@ describe("/connect view", () => {
     expect(render({ accounts: [wa] })).not.toContain("Inbox webhook");
   });
 
+  it("mail accounts get the sender name and signature forms, filled from the owner's settings; mail off hides them", () => {
+    const html = render({ accounts: [account("work", "alex@acme.example")], mailIdentity: { work: { fromName: "Alex Doe", signature: "Alex <b>Acme</b>" } } });
+    expect(html).toContain('<input type="hidden" name="action" value="mail-from-name"/>');
+    expect(html).toContain('value="Alex Doe"');
+    expect(html).toContain('<input type="hidden" name="action" value="mail-signature"/>');
+    expect(html).toContain("Alex &lt;b&gt;Acme&lt;/b&gt;</textarea>");
+    expect(text(html)).toContain("Leave empty to use the signature set in Gmail.");
+    expect(render({ accounts: [{ ...account("work", "alex@acme.example"), mail: "off" }] })).not.toContain("mail-signature");
+  });
+
   it("Supabase: connect form when configured, card with the level switch and organisation, no mail", () => {
     const sb: AccountStatus = { ...account("db-main", ""), provider: "supabase", mode: "read", mail: "off", mailGranted: false, gmail: false, organization: { slug: "acme", name: "Acme" } };
     const html = render({ setups: withSupabase, accounts: [sb] });
