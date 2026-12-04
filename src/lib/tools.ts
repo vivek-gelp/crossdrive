@@ -31,6 +31,7 @@ import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./provide
 import { accessTokenFor, accountMail, accountMode, accountProvider, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
+import { registerOfficeReadTools, registerOfficeWriteTools } from "./tools-office";
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
 
 // Re-exported for tests and callers that predate the ctx module.
@@ -553,6 +554,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
   );
 
   registerMailReadTools(server, { allowSave: opts.full });
+  registerOfficeReadTools(server);
   registerProviderReadTools(server);
   registerSupabaseReadTools(server);
 }
@@ -941,6 +943,7 @@ export function registerWriteTools(rawServer: McpServer) {
   );
 
   registerMailWriteTools(server);
+  registerOfficeWriteTools(server);
   registerProviderWriteTools(server);
   registerSupabaseWriteTools(server);
 }
