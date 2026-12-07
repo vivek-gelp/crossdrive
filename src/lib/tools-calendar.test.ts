@@ -161,6 +161,7 @@ describe("calendar tools", () => {
     const def = await call(tools, "calendar_events", { account: "work" });
     expect((def.json!.events as { id: string }[]).map((e) => e.id)).toContain("soon");
     expect(Date.parse(def.json!.timeMax) - Date.parse(def.json!.timeMin)).toBe(7 * 86_400_000);
+    g.events.get("work")!.get("primary")!.delete("soon");
 
     const q = await call(tools, "calendar_events", { account: "work", ...WIN, q: "room 4" });
     expect((q.json!.events as { id: string }[]).map((e) => e.id)).toEqual(["review"]);
