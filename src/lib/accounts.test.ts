@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { connectedAccountRecord, disconnectAccount, disconnectAll, setAccountMail, setAccountMode, setRevokeFetch } from "./accounts";
+import { connectedAccountRecord, disconnectAccount, disconnectAll, setAccountFromName, setAccountMail, setAccountMode, setAccountSignature, setRevokeFetch } from "./accounts";
 import { readAudit } from "./audit";
 import { LABEL_RE, isValidLabel } from "./config";
 import { encryptJson } from "./crypto";
@@ -117,6 +117,29 @@ describe("owner actions", () => {
     const audit = await readAudit(10);
     expect(audit.map((e) => e.tool).sort()).toEqual(["admin_mail", "admin_mode"]);
     expect(audit[0]?.actor).toBe("alex@example.com");
+  });
+
+  it("sets and clears the sender name and signature, audited without the signature text", async () => {
+    await setAccountFromName("work", "  Sam   Doe ", "alex@example.com");
+    await setAccountSignature("work", "Sam Doe\r\nAcme Ltd", "alex@example.com");
+    expect((await loadAccounts(true)).find((a) => a.label === "work")).toMatchObject({ mailFromName: "Sam Doe", mailSignature: "Sam Doe\nAcme Ltd" });
+    await expect(setAccountFromName("work", "Sam\nBcc: x@y.z", "x")).rejects.toThrow(/line breaks/);
+    await expect(setAccountFromName("work", "Sam <evil@x.y>", "x")).rejects.toThrow(/angle brackets/);
+    await expect(setAccountSignature("work", "x".repeat(10_001), "x")).rejects.toThrow(/longer than/);
+    await expect(setAccountFromName("files", "Files", "x")).rejects.toThrow(/Google and Microsoft accounts only/);
+    const audit = await readAudit(10);
+    expect(audit.map((e) => e.tool).sort()).toEqual(["admin_mail_from_name", "admin_mail_signature"]);
+    expect(JSON.stringify(audit)).not.toContain("Acme Ltd");
+    await setAccountFromName("work", "", "alex@example.com");
+    await setAccountSignature("work", "  ", "alex@example.com");
+    const w = (await loadAccounts(true)).find((a) => a.label === "work")!;
+    expect("mailFromName" in w || "mailSignature" in w).toBe(false);
+  });
+
+  it("keeps the sender name and signature on reconnect", () => {
+    const fresh = { label: "work", email: "sam@example.org", refresh_token: "new", scopes: ["drive", "gmail.modify"], provider: "google" as const };
+    const r = connectedAccountRecord(fresh, acct("work", "sam@example.org", { mailFromName: "Sam", mailSignature: "-- Sam" }));
+    expect(r).toMatchObject({ mailFromName: "Sam", mailSignature: "-- Sam" });
   });
 
   it("disconnect revokes at Google then removes the account", async () => {

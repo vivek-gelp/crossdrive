@@ -8,7 +8,7 @@
  * persist it (best effort; the previous token stays valid until it expires).
  */
 import { baseUrl } from "../config";
-import { accessTokenFor as googleAccessToken, accountProvider, MS_MAIL_SCOPE_NAMES, upsertAccount, type Account } from "../store";
+import { accessTokenFor as googleAccessToken, accountProvider, MS_CALENDAR_SCOPE_NAMES, MS_MAIL_SCOPE_NAMES, upsertAccount, type Account } from "../store";
 import { currentProviderFetch, dropboxClient, microsoftClient } from "./env";
 import { ProviderError } from "./types";
 
@@ -16,11 +16,14 @@ export const MS_SCOPES = ["offline_access", "Files.ReadWrite.All", "User.Read"] 
 /** Added to the consent for Outlook mail (on by default; `mail=0` on the start route leaves them out). */
 export const MS_MAIL_SCOPES = MS_MAIL_SCOPE_NAMES;
 
-export function msConsentScopes(mail: boolean): string[] {
-  return mail ? [...MS_SCOPES, ...MS_MAIL_SCOPES] : [...MS_SCOPES];
+/** Added to the consent for Outlook calendar when the owner grants Calendar (`calendar=1` on the start route). */
+export const MS_CALENDAR_SCOPES = MS_CALENDAR_SCOPE_NAMES;
+
+export function msConsentScopes(mail: boolean, calendar = false): string[] {
+  return [...MS_SCOPES, ...(mail ? MS_MAIL_SCOPES : []), ...(calendar ? MS_CALENDAR_SCOPES : [])];
 }
 
-const MS_KNOWN = [...MS_SCOPES, ...MS_MAIL_SCOPES] as string[];
+const MS_KNOWN = [...MS_SCOPES, ...MS_MAIL_SCOPES, ...MS_CALENDAR_SCOPES] as string[];
 
 /**
  * Scope names Microsoft reports as granted (it answers with full URIs such as https://graph.microsoft.com/Mail.Send),
@@ -72,14 +75,14 @@ function requireDropbox() {
   return c;
 }
 
-export function microsoftConsentUrl(state: string, codeChallenge: string, loginHint?: string, mail = true): string {
+export function microsoftConsentUrl(state: string, codeChallenge: string, loginHint?: string, mail = true, calendar = false): string {
   const { clientId } = requireMs();
   const q = new URLSearchParams({
     client_id: clientId,
     response_type: "code",
     redirect_uri: microsoftRedirectUri(),
     response_mode: "query",
-    scope: msConsentScopes(mail).join(" "),
+    scope: msConsentScopes(mail, calendar).join(" "),
     state,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
@@ -132,7 +135,7 @@ async function tokenRequest(url: string, body: Record<string, string>, what: str
   return t;
 }
 
-export function exchangeMicrosoftCode(code: string, codeVerifier: string, mail = true): Promise<ProviderTokens> {
+export function exchangeMicrosoftCode(code: string, codeVerifier: string, mail = true, calendar = false): Promise<ProviderTokens> {
   const { clientId, clientSecret } = requireMs();
   return tokenRequest(
     `${msAuthority()}/token`,
@@ -143,7 +146,7 @@ export function exchangeMicrosoftCode(code: string, codeVerifier: string, mail =
       code,
       redirect_uri: microsoftRedirectUri(),
       code_verifier: codeVerifier,
-      scope: msConsentScopes(mail).join(" "),
+      scope: msConsentScopes(mail, calendar).join(" "),
     },
     "Microsoft token exchange",
   );

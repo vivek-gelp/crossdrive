@@ -97,12 +97,16 @@ describe("mail tools", () => {
     it("registers the eight mail tools with honest annotations", () => {
       for (const t of ["mail_search", "mail_labels"]) expect(defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
       // On the full server mail_read and mail_attachment can save attachments to Drive, so they are not read-only there.
-      for (const t of ["mail_read", "mail_attachment", "mail_draft", "mail_send", "mail_reply", "mail_label"]) expect(defs[t]!.annotations?.readOnlyHint).toBe(false);
+      for (const t of ["mail_read", "mail_attachment", "mail_draft", "mail_draft_update", "mail_draft_discard", "mail_send", "mail_reply", "mail_forward", "mail_label", "mail_label_create"]) {
+        expect(defs[t]!.annotations?.readOnlyHint).toBe(false);
+      }
+      expect(defs.mail_draft_discard!.annotations?.destructiveHint).toBe(true);
     });
-    it("gives a read-only token mail_search, mail_read, mail_attachment and mail_labels, all read-only", () => {
+    it("gives a read-only token only the reading mail tools, all read-only", () => {
       const ro = collect(registerReadTools);
-      expect(Object.keys(ro.tools).filter((n) => n.startsWith("mail_")).sort()).toEqual(["mail_attachment", "mail_labels", "mail_read", "mail_search"]);
-      for (const t of ["mail_search", "mail_read", "mail_attachment", "mail_labels"]) expect(ro.defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
+      const readers = ["mail_aliases", "mail_attachment", "mail_drafts", "mail_labels", "mail_read", "mail_scheduled", "mail_search"];
+      expect(Object.keys(ro.tools).filter((n) => n.startsWith("mail_")).sort()).toEqual(readers);
+      for (const t of readers) expect(ro.defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
     });
     it("validates arguments: account required, addresses well-formed, limit capped", () => {
       const s = defs.mail_send!.inputSchema;
@@ -124,6 +128,12 @@ describe("mail tools", () => {
         ["mail_send", { account: "personal", to: ["a@b.com"], subject: "s", body: "b" }],
         ["mail_reply", { account: "personal", threadId: "ta", body: "b", replyAll: false }],
         ["mail_label", { account: "personal", threadId: "ta", add: ["TRASH"] }],
+        ["mail_drafts", { account: "personal", limit: 20 }],
+        ["mail_aliases", { account: "personal" }],
+        ["mail_draft_update", { account: "personal", draftId: "d1", to: ["a@b.com"], subject: "s", body: "b" }],
+        ["mail_draft_discard", { account: "personal", draftId: "d1" }],
+        ["mail_forward", { account: "personal", messageId: "a1", to: ["a@b.com"], includeAttachments: true }],
+        ["mail_label_create", { account: "personal", name: "X" }],
       ] as const) {
         const r = await call(tools, name, { ...args });
         expect(r.isError, name).toBe(true);
@@ -250,6 +260,40 @@ describe("mail tools", () => {
       expect(big.text).toMatch(/exceed 20 MB/);
       expect(gmail.log.filter((l) => l.method === "POST")).toHaveLength(0);
       expect(await readAudit()).toEqual([]);
+    });
+  });
+
+  describe("html bodies", () => {
+    const HTML = '<table style="border-collapse:collapse"><tr><th>Site</th><td>Neppathur</td></tr></table><p onclick="x()">See <a href="javascript:alert(1)">this</a></p><script>alert(2)</script>';
+    it("mail_draft uses the sanitised html as the html part and derives the plain text from it", async () => {
+      const r = await call(tools, "mail_draft", { account: "work", to: ["sam@northwind.example"], subject: "Table", html: HTML });
+      expect(r.isError, r.text).toBe(false);
+      const draft = Object.values(gmail.drafts)[0]!;
+      expect(draft.html).toBe('<table style="border-collapse:collapse"><tr><th>Site</th><td>Neppathur</td></tr></table><p>See <a>this</a></p>');
+      expect(draft.text).toBe("Site\tNeppathur\r\n\r\nSee this");
+      const audit = await readAudit();
+      expect(audit[0]).toMatchObject({ tool: "mail_draft", subject: "Table", recipients: ["sam@northwind.example"] });
+      expect(JSON.stringify(audit)).not.toMatch(/Neppathur|<table/);
+    });
+    it("mail_send keeps body as the plain part when both are given, and renders markdown tables from body alone", async () => {
+      const r = await call(tools, "mail_send", { account: "work", to: ["sam@northwind.example"], subject: "Both", body: "Plain version", html: "<p>Rich <b>version</b></p>" });
+      expect(r.isError, r.text).toBe(false);
+      expect(gmail.sent[0]).toMatchObject({ text: "Plain version", html: "<p>Rich <b>version</b></p>" });
+      await call(tools, "mail_send", { account: "work", to: ["sam@northwind.example"], subject: "Md", body: "| a | b |\n|---|--:|\n| 1 | 2 |" });
+      expect(gmail.sent[1]!.html).toMatch(/^<table [^>]*><thead><tr><th[^>]*>a<\/th><th style="background:#f2f2f2;text-align:right">b<\/th>/);
+    });
+    it("mail_reply takes html", async () => {
+      const r = await call(tools, "mail_reply", { account: "work", threadId: "ta", html: "<p>Done <i>now</i></p>" });
+      expect(r.isError, r.text).toBe(false);
+      expect(gmail.sent[0]).toMatchObject({ text: "Done now", html: "<p>Done <i>now</i></p>", threadId: "ta" });
+    });
+    it("rejects draftId with html, and a message without body or html, before touching Gmail", async () => {
+      expect((await call(tools, "mail_send", { account: "work", draftId: "d1", html: "<p>x</p>" })).text).toMatch(/draftId alone/);
+      expect((await call(tools, "mail_send", { account: "work", to: ["a@b.com"], subject: "s" })).text).toMatch(/to \+ subject \+ body \(or html\)/);
+      expect((await call(tools, "mail_draft", { account: "work", to: ["a@b.com"], subject: "s" })).text).toMatch(/Give body \(plain text\) or html/);
+      expect((await call(tools, "mail_reply", { account: "work", threadId: "ta" })).text).toMatch(/Give body \(plain text\) or html/);
+      expect(gmail.log.filter((l) => l.method === "POST")).toHaveLength(0);
+      expect(() => defs.mail_draft!.inputSchema.parse({ account: "work", to: ["a@b.com"], subject: "s", html: "x".repeat(500_001) })).toThrow();
     });
   });
 

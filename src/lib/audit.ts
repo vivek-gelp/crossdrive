@@ -37,10 +37,12 @@ export interface AuditEntry {
   /** temp_grant / temp_grant_removed / temp_grant_remove_failed: the Drive permission id and when it expires on its own. */
   permissionId?: string;
   expiresAt?: string;
-  /** mail_draft / mail_send / mail_reply: every To/Cc/Bcc address and the subject. */
+  /** mail_draft / mail_send / mail_reply / mail_forward / mail_draft_update / mail_draft_discard: every To/Cc/Bcc address and the subject. */
   recipients?: string[];
   subject?: string;
-  /** mail_*: Drive attachment file names. */
+  /** mail_*: the From address when it is a send-as alias rather than the account's own. */
+  sender?: string;
+  /** mail_*: attachment file names. */
   attachments?: string[];
   messageId?: string;
   threadId?: string;
@@ -76,9 +78,15 @@ export interface AuditEntry {
   scheduledFor?: string;
   /** Media from Google Drive used by a kit write (services/media.ts): file ids and sizes only; `staged` when it was made public for the service to fetch. */
   media?: { account: string; fileId: string; size: number; staged?: boolean }[];
+  /** calendar_*: event id, calendar id, start, attendee count, notification choice and (respond) the response; the summary is `subject`. Never descriptions. */
+  event?: { id: string; calendarId: string; start?: string; attendees: number; sendUpdates?: string; response?: string };
   /** undo: the id of the entry that was reversed, and its tool. */
   undoOf?: string;
   undoneTool?: string;
+  /** Scheduled mail (mail-schedule.ts): the schedule row's id, on mail_schedule, the dispatched mail_send and mail_schedule_* entries. */
+  scheduleId?: string;
+  /** mail_merge: the id of the merge call, on its summary entry and on each message entry it wrote. */
+  mergeId?: string;
 }
 
 const ID_RE = /^(\d{4})(\d{2})(\d{2})T\d{9}Z-[0-9a-f]{8}$/;

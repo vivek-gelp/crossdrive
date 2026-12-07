@@ -15,6 +15,8 @@ export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.compose",
   "https://www.googleapis.com/auth/gmail.send",
 ] as const;
+/** Google Calendar, events only (no calendar management); optional, asked for when the owner grants Calendar. */
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 const SCOPE_PREFIX = "https://www.googleapis.com/auth/";
 
 /**
@@ -26,7 +28,7 @@ export function parseGrantedScopes(scopeField: string | undefined): string[] {
   const out = new Set<string>();
   for (const s of (scopeField ?? "").split(/\s+/).filter(Boolean)) {
     const short = s.startsWith(SCOPE_PREFIX) ? s.slice(SCOPE_PREFIX.length) : s;
-    if (short === "drive" || short.startsWith("gmail.")) out.add(short);
+    if (short === "drive" || short.startsWith("gmail.") || short === "calendar.events") out.add(short);
   }
   if (out.size === 0) out.add("drive");
   return [...out].sort();
@@ -63,15 +65,15 @@ export function googleLoginUrl(state: string): string {
 /**
  * Account consent URL: Drive + Gmail scopes, offline refresh token, forced
  * consent, incremental auth (previously granted scopes are kept). `loginHint`
- * pre-selects the Google account when re-running consent for a known label.
+ * pre-selects the Google account when re-running consent for a known label; `calendar` adds calendar.events.
  */
-export function googleConsentUrl(state: string, opts: { loginHint?: string } = {}): string {
+export function googleConsentUrl(state: string, opts: { loginHint?: string; calendar?: boolean } = {}): string {
   const { clientId } = requireClient();
   const q = new URLSearchParams({
     client_id: clientId,
     redirect_uri: driveRedirectUri(),
     response_type: "code",
-    scope: `openid email ${DRIVE_SCOPE} ${GMAIL_SCOPES.join(" ")}`,
+    scope: `openid email ${DRIVE_SCOPE} ${GMAIL_SCOPES.join(" ")}${opts.calendar ? ` ${CALENDAR_SCOPE}` : ""}`,
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { base64Url, buildMime, decodeBase64Url, encodeHeaderWord, formatAddress, htmlToText, renderHtml } from "./mime";
+import { base64Url, buildMime, cidFor, decodeBase64Url, encodeHeaderWord, formatAddress, htmlToText, plainToHtml, renderHtml, sanitizeEmailHtml } from "./mime";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
@@ -105,6 +105,52 @@ describe("buildMime", () => {
   it("refuses a message without recipients", () => {
     expect(() => buildMime({ ...base, to: [] })).toThrow(/recipient/);
   });
+
+  it("nests inline images as mixed > [alternative > [plain, related > [html, images]], attachments]", () => {
+    const img = new Uint8Array([137, 80, 78, 71]);
+    const raw = buildMime({
+      ...base,
+      html: '<p>Chart: <img src="cid:chart.png"></p>',
+      attachments: [
+        { filename: "chart.png", mimeType: "image/png", bytes: img, inline: true, contentId: "chart.png" },
+        { filename: "data.csv", mimeType: "text/csv", bytes: new Uint8Array([97]) },
+      ],
+    });
+    const h = headersOf(raw);
+    const outer = /^multipart\/mixed; boundary="([^"]+)"$/.exec(h["content-type"]!)![1]!;
+    const top = raw.split(`--${outer}`);
+    expect(top).toHaveLength(4); // preamble, alternative, csv, closing
+    expect(top[1]).toMatch(/^\r\nContent-Type: multipart\/alternative; boundary="([^"]+)"/);
+    const alt = /boundary="([^"]+)"/.exec(top[1]!)![1]!;
+    const altParts = top[1]!.split(`--${alt}`);
+    expect(altParts[1]).toContain("Content-Type: text/plain");
+    expect(altParts[2]).toMatch(/^\r\nContent-Type: multipart\/related; boundary="([^"]+)"; type="text\/html"/);
+    const rel = /boundary="([^"]+)"/.exec(altParts[2]!)![1]!;
+    const relParts = top[1]!.split(`--${rel}`);
+    expect(relParts[1]).toContain("Content-Type: text/html");
+    expect(relParts[2]).toContain('Content-Disposition: inline; filename="chart.png"\r\nContent-ID: <chart.png>');
+    expect(top[2]).toContain('Content-Disposition: attachment; filename="data.csv"');
+  });
+
+  it("uses related without mixed when every part is inline, and refuses inline parts without html or with a bad cid", () => {
+    const img = { filename: "logo.gif", mimeType: "image/gif", bytes: new Uint8Array([1]), inline: true, contentId: "logo" };
+    expect(headersOf(buildMime({ ...base, html: '<img src="cid:logo">', attachments: [img] }))["content-type"]).toMatch(/^multipart\/alternative/);
+    expect(() => buildMime({ ...base, attachments: [img] })).toThrow(/Inline images need an HTML part/);
+    expect(() => buildMime({ ...base, html: "<p>x</p>", attachments: [{ ...img, contentId: "a>b\r\nX: y" }] })).toThrow(/needs a cid/);
+  });
+
+  it("never lets a filename or MIME type break the part headers", () => {
+    const raw = buildMime({ ...base, attachments: [{ filename: "a\r\nX-Evil: 1.txt", mimeType: "text/plain\r\nX-Evil: 1", bytes: new Uint8Array([1]) }] });
+    expect(raw).not.toMatch(/\r\nX-Evil/);
+    expect(raw).toContain("Content-Type: application/octet-stream;");
+  });
+});
+
+describe("cidFor and plainToHtml", () => {
+  it("derives a Content-ID from a filename and renders a plain signature line by line", () => {
+    expect(cidFor("Q3 chart (final).png")).toBe("Q3_chart__final_.png");
+    expect(plainToHtml("Alex <CEO>\nAcme & Co")).toBe("Alex &lt;CEO&gt;<br>Acme &amp; Co");
+  });
 });
 
 describe("renderHtml", () => {
@@ -117,6 +163,74 @@ describe("renderHtml", () => {
   });
   it("renders - and * bullet lines as a list", () => {
     expect(renderHtml("Items:\n- one\n- two")).toBe("<p>Items:</p><ul><li>one</li><li>two</li></ul>");
+  });
+  const TABLE = '<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;border:1px solid #ccc">';
+  it("renders a pipe table with alignment, escaping and inline links and bold in cells", () => {
+    const html = renderHtml("Quotes:\n| Site | kW | Note |\n|:---|:---:|---:|\n| Neppathur | 250 | **ok** <b> |\n| [Plan](https://x.example/p) | 5 \\| 6 |");
+    expect(html).toBe(
+      "<p>Quotes:</p>" +
+        TABLE +
+        '<thead><tr><th style="background:#f2f2f2;text-align:left">Site</th><th style="background:#f2f2f2;text-align:center">kW</th><th style="background:#f2f2f2;text-align:right">Note</th></tr></thead>' +
+        '<tbody><tr><td style="text-align:left">Neppathur</td><td style="text-align:center">250</td><td style="text-align:right"><b>ok</b> &lt;b&gt;</td></tr>' +
+        '<tr><td style="text-align:left"><a href="https://x.example/p">Plan</a></td><td style="text-align:center">5 | 6</td><td style="text-align:right"></td></tr></tbody></table>',
+    );
+  });
+  it("accepts tables without outer pipes and text after them in the same block", () => {
+    expect(renderHtml("a | b\n--- | ---\n1 | 2\nThanks")).toBe(
+      TABLE + '<thead><tr><th style="background:#f2f2f2;text-align:left">a</th><th style="background:#f2f2f2;text-align:left">b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>' +
+        "<p>Thanks</p>",
+    );
+  });
+  it("keeps lines with a pipe but no separator row as text", () => {
+    expect(renderHtml("Plan A | Plan B\nboth fine")).toBe("<p>Plan A | Plan B<br>both fine</p>");
+    expect(renderHtml("| a | b |\n| 1 | 2 |")).toBe("<p>| a | b |<br>| 1 | 2 |</p>");
+    expect(renderHtml("| a | b |\n|---|")).toBe("<p>| a | b |<br>|---|</p>");
+  });
+  it("renders # to ### headings and leaves #tags alone", () => {
+    expect(renderHtml("# Title\n## Part <2>\n### Sub\n#tag\n#### four")).toBe("<h1>Title</h1><h2>Part &lt;2&gt;</h2><h3>Sub</h3><p>#tag<br>#### four</p>");
+  });
+});
+
+describe("sanitizeEmailHtml", () => {
+  it("keeps cid: image sources for inline parts", () => {
+    expect(sanitizeEmailHtml('<img src="cid:chart.png" alt="c">')).toBe('<img src="cid:chart.png" alt="c">');
+  });
+  it("removes scripts, frames, plug-ins, forms and svg", () => {
+    const out = sanitizeEmailHtml(
+      '<p>Hi</p><script>alert(1)</script><SCRIPT src="x.js"></SCRIPT><iframe src="https://x.example"></iframe><object data="x"></object><embed src="x">' +
+        '<form action="https://x.example"><input name="q"><button>Go</button></form><svg><script>alert(2)</script></svg><scr<script>x</script>ipt>alert(3)</script><p>Bye</p>',
+    );
+    expect(out).not.toMatch(/<script|<iframe|<object|<embed|<form|<input|<button|<svg|alert\([12]\)/i);
+    expect(out).toContain("<p>Hi</p>");
+    expect(out).toContain("<p>Bye</p>");
+  });
+  it("strips event handlers and script URLs, keeps safe links and images", () => {
+    const out = sanitizeEmailHtml(
+      '<a href="javascript:alert(1)" onclick="x()">a</a><a HREF=" JaVa&#x09;script&colon;alert(1)">b</a><img src=x onerror=alert(1)><img/src="x"/onload="y()">' +
+        '<a href="vbscript:x">c</a><a href="data:text/html,<b>">d</a><img src="data:image/png;base64,AAAA"><a href="https://ok.example/?a=1&amp;b=2">e</a><a href="mailto:a@b.com">f</a>',
+    );
+    expect(out).not.toMatch(/javascript|vbscript|data:text|onclick|onerror|onload/i);
+    expect(out).toContain('<img src="data:image/png;base64,AAAA">');
+    expect(out).toContain('<a href="https://ok.example/?a=1&amp;b=2">e</a>');
+    expect(out).toContain('<a href="mailto:a@b.com">f</a>');
+    expect(out).toContain('<a>a</a>');
+  });
+  it("keeps tables, inline styles and <style>, cleaning dangerous CSS", () => {
+    const html =
+      '<html><head><style>@import url(https://x.example/a.css); td{color:#333;background:url(javascript:alert(1))} p{width:expression(alert(1))}</style></head>' +
+      '<body><table border="1" style="border-collapse:collapse"><tr><th style="background:#eee">A</th><td style="text-align:right">1</td></tr></table>' +
+      '<p style="width:expression(alert(1))">x</p></body></html>';
+    const out = sanitizeEmailHtml(html);
+    expect(out).toContain('<table border="1" style="border-collapse:collapse"><tr><th style="background:#eee">A</th><td style="text-align:right">1</td></tr></table>');
+    expect(out).toMatch(/<style>.*td\{color:#333;background:none\}.*<\/style>/);
+    expect(out).not.toMatch(/@import|javascript|expression\(/i);
+    expect(out).toContain("<p>x</p>");
+  });
+  it("does not let comments or style text hide live markup", () => {
+    const a = sanitizeEmailHtml('<!-- c --><p title="--><img src=x onerror=alert(1)>">t</p><style><!--</style><img src=x onerror=alert(2)>-->');
+    expect(a).not.toMatch(/<img[^>]*onerror/);
+    expect(a).toContain('<!-- c --><p title="--&gt;&lt;img src=x onerror=alert(1)&gt;">t</p><style>!--</style><img src="x">');
+    expect(sanitizeEmailHtml('<img src=x onerror="alert(1)" title=\'a')).not.toMatch(/onerror/);
   });
 });
 

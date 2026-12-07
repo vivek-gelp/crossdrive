@@ -7,7 +7,8 @@ import { toKql } from "./outlook";
 import { setProviderFetch } from "./providers/env";
 import { fakeOneDrive, type FakeOneDrive } from "./providers/testing/fakeOneDrive";
 import { clearProviderTokens, msGrantedScopes, msRefreshScopes } from "./providers/tokens";
-import { mailGranted, setStore } from "./store";
+import { getAccount, mailGranted, setStore } from "./store";
+import { parseRaw } from "./testing/fakeGmail";
 import { memoryStore } from "./testing/fakeDrive";
 import { fakeOutlook, type FakeOutlook, type FakeOutlookMessage } from "./testing/fakeOutlook";
 import { registerAllTools } from "./tools";
@@ -91,7 +92,7 @@ describe("mail tools on Outlook accounts", () => {
     ms.put("hotmail", "/Docs/2026-11-01_Acme_Quote.txt", "quote body");
     const route = (async (input: string | URL | Request, init?: RequestInit) => {
       const u = new URL(String(input));
-      const toMail = u.hostname === "graph.microsoft.com" && /^\/v1\.0\/me\/(messages|mailFolders|outlook)/.test(u.pathname);
+      const toMail = u.hostname === "graph.microsoft.com" && /^\/v1\.0\/me(\/(messages|mailFolders|outlook)|$)/.test(u.pathname);
       return toMail ? mail.fetchImpl(input, init) : ms.fetchImpl(input, init);
     }) as typeof fetch;
     setProviderFetch(route);
@@ -158,6 +159,25 @@ describe("mail tools on Outlook accounts", () => {
     expect(mail.log.find((l) => l.method === "POST" && l.url.endsWith("/v1.0/me/messages"))).toBeTruthy();
     const audit = await readAudit(50);
     expect(audit.find((e) => e.tool === "mail_send")).toMatchObject({ account: "hotmail", subject: "Quote", recipients: ["Dana <dana@acme.example>", "boss@acme.example"] });
+  });
+
+  it("mail_send and mail_draft with html put the sanitised html in the MIME Outlook receives", async () => {
+    const part = (raw: string, type: string) => {
+      const m = new RegExp(`Content-Type: ${type}; charset="UTF-8"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n([A-Za-z0-9+/=\\r\\n]*?)(?:\\r\\n--|$)`).exec(raw);
+      return m ? Buffer.from(m[1]!.replace(/\r\n/g, ""), "base64").toString("utf8") : undefined;
+    };
+    const html = '<table border="1"><tr><td style="color:#333">250 kW</td></tr></table><img src=x onerror="alert(1)">';
+    const r = await call(tools, "mail_send", { account: "hotmail", to: ["dana@acme.example"], subject: "Table", html });
+    expect(r.isError, r.text).toBe(false);
+    const raw = mail.sent[0]!.message.raw!;
+    expect(part(raw, "text/html")).toBe('<table border="1"><tr><td style="color:#333">250 kW</td></tr></table><img src="x">');
+    expect(part(raw, "text/plain")).toBe("250 kW");
+    const d = await call(tools, "mail_draft", { account: "hotmail", to: ["dana@acme.example"], subject: "Draft table", body: "Plain", html: "<p>Rich</p>" });
+    expect(d.isError, d.text).toBe(false);
+    const draft = [...mail.mailboxes.get("hotmail")!.values()].find((m) => m.isDraft)!;
+    expect(part(draft.raw!, "text/html")).toBe("<p>Rich</p>");
+    expect(part(draft.raw!, "text/plain")).toBe("Plain");
+    expect((await call(tools, "mail_send", { account: "hotmail", draftId: d.json!.draftId, html: "<p>x</p>" })).text).toMatch(/draftId alone/);
   });
 
   it("attachments for an Outlook sender come from its own OneDrive by item id", async () => {
@@ -228,6 +248,91 @@ describe("mail tools on Outlook accounts", () => {
     const r = await call(tools, "mail_search", { account: "files", query: "x", limit: 5 });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/mail is turned off|Outlook mail not granted/);
+  });
+  describe("parity features", () => {
+    const mimeOf = (raw: string) => parseRaw(Buffer.from(raw, "utf8").toString("base64url"));
+
+    it("uses the /me display name (or the /connect name) and only the /connect signature", async () => {
+      mail = fakeOutlook({ hotmail: inbox(), contoso: [], files: [] }, [], { displayNames: { hotmail: "Alex Outlook" } });
+      const r = await call(tools, "mail_send", { account: "hotmail", to: ["dana@acme.example"], subject: "Hi", body: "Hello" });
+      expect(r.isError, r.text).toBe(false);
+      expect(r.json).toMatchObject({ from: "Alex Outlook <alex@outlook.com>", signature: "none" });
+      expect(mail.sent[0]!.message.raw).toMatch(/^From: Alex Outlook <alex@outlook.com>/m);
+      const a = await getAccount("hotmail");
+      a.mailFromName = "Alex D";
+      a.mailSignature = "<p>Alex D<br>Contoso</p>";
+      try {
+        const d = await call(tools, "mail_draft", { account: "hotmail", to: ["dana@acme.example"], subject: "Hi", body: "Hello" });
+        expect(d.json).toMatchObject({ from: "Alex D <alex@outlook.com>", signature: "connect" });
+        const parsed = mimeOf(mail.mailboxes.get("hotmail")!.get(d.json!.draftId as string)!.raw!);
+        expect(parsed.text!.replace(/\r\n/g, "\n")).toBe("Hello\n\n-- \nAlex D\nContoso");
+        expect(parsed.html).toContain("<br><br><p>Alex D<br>Contoso</p>");
+      } finally {
+        delete a.mailFromName;
+        delete a.mailSignature;
+      }
+    });
+
+    it("mail_aliases reports only the mailbox itself, and from may not name another address", async () => {
+      const r = await call(tools, "mail_aliases", { account: "hotmail" });
+      expect(r.json!.aliases).toEqual([{ address: "alex@outlook.com", displayName: "", isPrimary: true, verificationStatus: "accepted", hasSignature: false, usable: true }]);
+      const bad = await call(tools, "mail_send", { account: "hotmail", from: "sales@contoso.example", to: ["dana@acme.example"], subject: "s", body: "b" });
+      expect(bad.text).toMatch(/^Outlook accounts send only as their own address \(alex@outlook.com\); sales@contoso.example is not available/);
+      expect(mail.sent).toEqual([]);
+      const own = await call(tools, "mail_draft", { account: "hotmail", from: "Alex@Outlook.com", to: ["dana@acme.example"], subject: "s", body: "b" });
+      expect(own.isError, own.text).toBe(false);
+    });
+
+    it("lists drafts, replaces one (new id, old to Deleted Items, reply headers kept) and discards to Deleted Items", async () => {
+      const msgs = inbox();
+      msgs[1]!.internetMessageId = "<m2@outlook.example>";
+      mail = fakeOutlook({ hotmail: msgs, contoso: [], files: [] });
+      const box = mail.mailboxes.get("hotmail")!;
+      const d = await call(tools, "mail_reply", { account: "hotmail", threadId: "conv-a", body: "Draft v1", replyAll: false, asDraft: true });
+      const draftId = d.json!.draftId as string;
+      const list = await call(tools, "mail_drafts", { account: "hotmail", limit: 10 });
+      expect((list.json!.drafts as { draftId: string; subject: string }[]).map((x) => [x.draftId, x.subject])).toEqual([[draftId, "Re: Survey report"]]);
+
+      const up = await call(tools, "mail_draft_update", { account: "hotmail", draftId, to: ["sam@northwind.example"], subject: "Re: Survey report", body: "Draft v2" });
+      expect(up.isError, up.text).toBe(false);
+      const newId = up.json!.draftId as string;
+      expect(newId).not.toBe(draftId);
+      expect(up.json).toMatchObject({ previousDraftId: draftId, threadId: "conv-a" });
+      expect(box.get(draftId)!.folder).toBe("deleteditems");
+      expect(mimeOf(box.get(newId)!.raw!).headers["in-reply-to"]).toBe("<m2@outlook.example>");
+      expect((await readAudit(1))[0]).toMatchObject({ tool: "mail_draft_update", draftId: newId, note: `replaces draft ${draftId} (moved to Deleted Items)` });
+
+      const gone = await call(tools, "mail_draft_discard", { account: "hotmail", draftId: newId });
+      expect(gone.json).toMatchObject({ movedTo: "Deleted Items" });
+      expect(box.get(newId)!.folder).toBe("deleteditems");
+      expect((await call(tools, "mail_drafts", { account: "hotmail", limit: 10 })).json!.drafts).toEqual([]);
+      expect(mail.log.some((l) => l.method === "DELETE")).toBe(false);
+      expect((await call(tools, "mail_draft_discard", { account: "hotmail", draftId: "m1" })).text).toMatch(/m1 is not a draft/);
+    });
+
+    it("mail_forward prefers the HTML body, re-attaches files and reports attached items it cannot forward", async () => {
+      const msgs = inbox();
+      msgs[0]!.html = "<p>Please find the <b>survey</b> attached.</p>";
+      mail = fakeOutlook({ hotmail: msgs, contoso: [], files: [] });
+      const r = await call(tools, "mail_forward", { account: "hotmail", messageId: "m1", to: ["lee@partner.example"], includeAttachments: true });
+      expect(r.isError, r.text).toBe(false);
+      expect(r.json).toMatchObject({ sent: true, subject: "Fwd: Survey report", skippedAttachments: [{ filename: "Fwd.eml" }] });
+      expect((r.json!.warnings as string[]).join()).toMatch(/Not forwarded .*Fwd\.eml/);
+      const parsed = mimeOf(mail.sent[0]!.message.raw!);
+      expect(parsed.html).toContain("<p>Please find the <b>survey</b> attached.</p>");
+      expect(parsed.html).toContain("From: Sam &lt;sam@northwind.example&gt;");
+      expect(parsed.attachments).toEqual(["Survey.csv"]);
+      const draftOnly = await call(tools, "mail_forward", { account: "contoso", messageId: "m1", to: ["lee@partner.example"], includeAttachments: true });
+      expect(draftOnly.text).toMatch(/may only create drafts/);
+    });
+
+    it("mail_label_create is refused for Outlook, dry run included", async () => {
+      for (const dryRun of [false, true]) {
+        const r = await call(tools, "mail_label_create", { account: "hotmail", name: "Clients", dryRun });
+        expect(r.text).toMatch(/Outlook categories cannot be created here .*MailboxSettings\.ReadWrite/);
+      }
+      expect(mail.log.filter((l) => l.method !== "GET")).toEqual([]);
+    });
   });
 });
 

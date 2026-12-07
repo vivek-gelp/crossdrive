@@ -1,6 +1,83 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 (2026-12-04)
+
+Scheduled mail and mail merge.
+
+- **Scheduled mail.** `sendAt` on `mail_send` (new message or `draftId`), `mail_reply` and `mail_forward` creates a
+  real draft now and sends it at that time through the service kit's dispatcher (`/api/cron/dispatch`, same
+  `CRON_SECRET` and Supabase store, same time rules and grace window). Only an encrypted row with the draft id, time
+  and recipients is stored, never the subject or body. Mail mode `send` and the recipient allow-list are checked when
+  scheduling and again at sending (on the draft's current recipients); a draft the owner sent or deleted makes the
+  schedule `gone`, a late timer `missed` (draft kept). New tools `mail_scheduled` (read) and `mail_unschedule` (write,
+  `dryRun`, audited; the draft stays). `/outbox` lists scheduled mail with a Cancel schedule button.
+- **`mail_merge`.** One message per Google Sheet row (or inline rows, max 500) from `{{column}}` /
+  `{{column|fallback}}` templates; values HTML-escaped in `html`, line breaks stripped from the subject. `deliver`:
+  `draft` (default), `send` or `schedule` (with `spacingSeconds`). `dryRun` defaults to true and reports previews and
+  per-row problems (missing, invalid, duplicate, not allowed). Gated by mail mode and the allow-list per row; a daily
+  cap per account (`CROSSDRIVE_MERGE_DAILY_CAP`, default 400); stops on the provider's rate/quota error; sliced at
+  about 45 s with `resume.startRow`. Optional `trackColumn` writes each row's status back to the sheet (RAW). Audit:
+  one entry per call plus recipients and the subject template per message, never bodies or other row values.
+- Tool count 79 → 82. No new Google or Microsoft scopes.
+
+Mail parity: sender identity, signatures, aliases, drafts, forwarding, inline images, labels.
+
+- **Sender name.** `From` now carries a display name: the sender name the owner sets on the account's card on
+  `/connect` (new, owner-only, audited), else Gmail's send-as display name (Outlook: the account's `/me` display name).
+  The send-as list is read at most once per request.
+- **Signatures.** `signature` (default true) on `mail_draft`, `mail_draft_update`, `mail_send`, `mail_reply` and
+  `mail_forward` appends the sending address's signature: the one set on `/connect` (plain text or HTML; new,
+  owner-only, its text kept out of the audit log), else Gmail's send-as signature, sanitised. Plain part: `-- ` line;
+  HTML part: `<br><br>`. Outlook has no signature API: `/connect` only. Results report `from`, `signature` and
+  `warnings` (sent with the bare address when the settings cannot be read).
+- **Send-as aliases.** New read tool `mail_aliases`; `from` on the compose tools must be the account's own address or a
+  verified send-as alias, checked in code (Outlook: own address only). Name and signature follow the alias; the audit
+  entry records it as `sender`.
+- **Drafts.** New read tool `mail_drafts` (paged). New write tools `mail_draft_update` (replaces the content and keeps a
+  reply draft's thread and headers; on Outlook a new draft replaces the old one, which moves to Deleted Items) and
+  `mail_draft_discard` (moves the draft's message to Trash, or Deleted Items on Outlook; never Gmail's permanent
+  `drafts.delete`). Both take `dryRun`, are audited and work in mail mode `draft`.
+- **`mail_forward`.** Forwards a message with a "Forwarded message" block, the original body (HTML sanitised, else
+  text) and its attachments (`includeAttachments`, default true; inline images stay inline; over 20 MB refused). Gated
+  like `mail_send` (or `asDraft`), recipient allow-list applied, `dryRun`, audited.
+- **Inline images and generated attachments.** `attachments` entries take `inline: true` and `cid` (sent as
+  `multipart/related`, referenced as `cid:` in `html`), and a new `{ filename, mimeType, contentBase64 }` form (10 MB
+  each, counted in the 20 MB total).
+- **`mail_label_create`.** Creates a Gmail label, idempotently; `dryRun`; audited. Refused on Outlook (categories need
+  `MailboxSettings.ReadWrite`, which is not requested). No new Google or Microsoft scopes.
+
+- **Edit Google Sheets and Docs.** New tools `sheet_read`, `sheet_append`, `sheet_update`, `sheet_create`,
+  `sheet_add_tab`, `doc_append`, `doc_replace_text` and `doc_create` read and change the content of Google Sheets and
+  Docs on Google accounts (Excel and Word files are refused with a hint). Writes refuse read-only accounts, take
+  `dryRun` and are audited with ids, ranges and counts, never cell values or text. They need the Google Sheets API and
+  Google Docs API enabled in your Google Cloud project (no new scope); until then they answer with an error naming the
+  API to enable. See docs/tools.md, "Sheets and Docs".
+- **Calendar (optional grant).** Six new tools on Google accounts, and in beta on Outlook: `calendar_list`,
+  `calendar_events` (one or all accounts in parallel, with per-account errors and `partial`), `calendar_freebusy`
+  (busy blocks and free gaps across accounts and shared calendars), `calendar_event_create` (Meet or Teams link,
+  RRULE on Google), `calendar_event_update` and `calendar_event_respond`. Writes follow the account's mode, take
+  `dryRun`, send no invitations unless `sendUpdates` asks (then the recipient allow-list applies) and are audited
+  without descriptions. No delete or cancel tool. Event text is returned as untrusted data.
+- **New scope, asked for only when granted:** Google `https://www.googleapis.com/auth/calendar.events` (add it to the
+  OAuth consent screen and enable the Google Calendar API in the Cloud project) and Microsoft `Calendars.ReadWrite`
+  (add the delegated permission to the Azure app). `/connect` shows **Reconnect (grant Calendar)** on accounts without
+  it and an **Also grant Calendar** box on the connect forms (`calendar=1` on the start routes); `accounts` and
+  `status` report the grant. A missing Calendar API is reported as such.
+
+## 1.8.0 (2026-12-04)
+
+Tables and HTML in e-mail.
+
+- **Markdown tables and headings in mail bodies.** The HTML part that `mail_draft`, `mail_send` and `mail_reply` render
+  from `body` now turns GitHub-style pipe tables (header row, `|---|:---:|---:|` separator with alignment, body rows;
+  `\|` for a literal pipe) into an e-mail-safe bordered table, and `# `, `## `, `### ` lines into headings. Lines with
+  a `|` but no separator row stay text.
+- **`html` on `mail_draft`, `mail_send` and `mail_reply`.** Your own HTML (up to 500,000 characters) for the HTML part,
+  sanitised first: scripts, frames, plug-ins, SVG/MathML and form controls removed, `on*` attributes and
+  `javascript:`/`vbscript:`/`data:` URLs (inline images excepted) stripped, `<style>`, tables and inline styles kept
+  with script-capable CSS removed. `body` becomes optional when `html` is given (the plain-text part is then derived
+  from the HTML). Works on Gmail and Outlook accounts alike, since both send the MIME message Crossdrive builds.
+  `mail_send` with `draftId` refuses `html` like the other message fields. The audit log still holds no bodies.
 
 ## 1.7.0 (2026-11-30)
 

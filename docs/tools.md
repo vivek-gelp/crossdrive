@@ -1,16 +1,19 @@
 # Tool reference
 
-Crossdrive registers 59 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 82 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
-`unshare`, `batch` (default true), `undo`, `mail_label` and `transfer` (default true). The other write tools have no dry
+`unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
+`mail_draft_discard`, `mail_forward`, `mail_unschedule`, `mail_merge` (default true), `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
+`calendar_event_respond` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
 `supabase_*` write and manage tool accepts `dryRun` (default false).
 
 The Drive and sharing tools work on Google accounts only; given a OneDrive or Dropbox label they return an error
 that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
-accounts; see [Outlook accounts](#outlook-accounts-beta). Supabase labels (BETA) work with the `supabase_*` tools only;
+accounts; see [Outlook accounts](#outlook-accounts-beta). The calendar tools work on Google and Microsoft (BETA)
+accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
 every other tool refuses them, and the `supabase_*` tools refuse every other label; see
 [Supabase organisations](#supabase-organisations-beta).
 
@@ -47,8 +50,8 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing
@@ -81,6 +84,27 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | `copy` | write | Copy a file or a whole folder tree, within or across accounts. Folder copies are breadth-first and sliced; pass the returned `resume` cursor back until `done` is true. Existing items with the same name and size are skipped. Across Google accounts with a writable source: a temporary `reader` grant on one file at a time, removed right after the copy and audited (`method: "share"`). An expiry is set on the grant only where Google allows one (Google Workspace); consumer Gmail accounts refuse it, so there the protection is the immediate removal plus the leftover listing in `status`. With a read-only source, or a file only writers may copy: streamed through the server, with nothing written to the source (`method: "stream"`; Docs/Sheets/Slides are converted by export/import, Forms and other types without an import are listed in `notCopied`). The dry run reports the method per file. `trashOriginal` makes a cross-account move (refused for a read-only source). See [security.md](security.md#cross-account-copies-google-to-google) |
 | `batch` | write | Up to 100 `move`, `rename`, `trash`, `copy` and `mkdir` operations. `dryRun` (default) previews with mutation counts; executing runs sequentially with per-item status and one `batchId` |
 
+## Sheets and Docs
+
+Edit the content of Google Sheets and Google Docs on Google accounts. Excel (`.xlsx`, `.xls`, `.csv`) and Word
+(`.docx`, `.doc`) files are refused with a hint: use `read` for them, or open them in Google Sheets or Docs and choose
+File > Save as Google Sheets / Docs first. The tools need the **Google Sheets API** and **Google Docs API** enabled in
+your Google Cloud project ([setup-google.md](setup-google.md), step 2); until then they return an error naming the API
+to enable. No new scope is requested. Every write checks the account mode and the file's edit access, takes `dryRun`
+(default false) and is audited with the file id, name, range or tab and counts, never cell values or text. Values
+`sheet_read` returns (and the current values a `sheet_update` dry run returns) are untrusted data.
+
+| Tool | Access | Description |
+|---|---|---|
+| `sheet_read` | read | Values of an A1 `range` (e.g. `Leads!A1:F200`) as rows; without `range` lists the tabs (title, sheetId, rowCount, colCount) and reads the first tab. At most 5,000 cells per call: `truncated` with `nextRange` beyond that |
+| `sheet_append` | write | Append up to 1,000 `rows` (string, number, boolean or null) after the data in tab `sheet` or the table in `range`. `valueInput` `RAW` (default: stored as given) or `USER_ENTERED` (parsed as if typed, formulas included; trusted content only) |
+| `sheet_update` | write | Overwrite an A1 `range` with `values` (at most 10,000 cells; null leaves a cell unchanged). The dry run returns the current values in that range |
+| `sheet_create` | write | New Google Sheet `title` in `path`/`folderId` (default: the inbox folder), optional `tabs` and `rows` for the first tab |
+| `sheet_add_tab` | write | Add a tab, optionally with a `header` row. No tool deletes a tab |
+| `doc_append` | write | Append `text` at the end of a Google Doc. One paragraph per line; `# `/`## `/`### ` headings, `- ` bullets and `**bold**` are formatted |
+| `doc_replace_text` | write | Replace every occurrence of each `find` with `replace` (`matchCase` default false). The dry run counts occurrences per `find` |
+| `doc_create` | write | New Google Doc `title` in `path`/`folderId` (default: the inbox folder), optional initial `text` in the same markdown subset |
+
 ## Sharing
 
 | Tool | Access | Description |
@@ -101,10 +125,131 @@ decides which of them work.
 | `mail_read` | read (write with `saveAttachmentsTo`) | One message or a whole thread; bodies as plain text, never raw HTML; attachment metadata. `saveAttachmentsTo` (full access only) saves attachments to Drive; a read-only token that sends it gets an error and nothing is saved. Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_attachment` | read (write with `saveTo`) | One attachment, selected by `messageId` plus `partId`, `index` or `filename`: text for PDF, docx, xlsx, csv and txt, or saved to Drive with `saveTo` (full access only; refused with an error on a read-only token). Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_labels` | read | All labels with ids and unread counts |
-| `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and Drive attachments (20 MB total) |
-| `mail_send` | write | Send a draft or a new message. Requires mail mode `send` and, if configured, an allowed recipient |
-| `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send` |
+| `mail_drafts` | read | The account's drafts, newest first: `draftId`, `messageId`, `threadId`, from, to, cc, subject, date, snippet; paged with `pageToken` |
+| `mail_aliases` | read | Addresses the account can send from (Gmail send-as: address, display name, primary, verification status, whether it has a signature, usable); Outlook lists only its own address. Also says whether a sender name or signature is set on `/connect` |
+| `mail_draft` | write | Create a draft; nothing is sent. Supports reply threading and attachments (below; 20 MB total). Body as plain text or HTML (below) |
+| `mail_draft_update` | write | Replace a draft's whole content (same fields as `mail_draft`); a reply draft keeps its thread and reply headers. Mail mode `draft` or `send`. `dryRun` |
+| `mail_draft_discard` | write | Move a draft to Trash (Gmail, restorable for 30 days) or Deleted Items (Outlook). Never a permanent delete. Mail mode `draft` or `send`. `dryRun` |
+| `mail_send` | write | Send a draft (`draftId` alone) or a new message. Requires mail mode `send` and, if configured, an allowed recipient. `sendAt` schedules it (below) |
+| `mail_reply` | write | Reply to the newest message of a thread. Same requirements as `mail_send`; takes `body` and/or `html` too. `sendAt` |
+| `mail_forward` | write | Forward a message with a "Forwarded message" block, its body and (by default) its attachments; optional note. Same requirements as `mail_send`, or `asDraft: true` with mail mode `draft`. `sendAt`, `dryRun` |
+| `mail_scheduled` | read | Mails scheduled with `sendAt` (one account or all): `scheduleId`, account, `draftId`, `sendAt`, state (`scheduled`, `missed`, `failed`, `unknown`, `gone`), recipient count, drafts link. No subject or body |
+| `mail_unschedule` | write | Remove a mail's schedule; nothing is sent and the draft stays in Drafts. Also dismisses a missed, failed, unknown or gone entry. Mail mode `draft` or `send`. `dryRun` |
+| `mail_merge` | write | One message per row of a Google Sheet or inline rows, from `{{column}}` templates; `deliver` `draft` (default), `send` or `schedule`. `dryRun` defaults to true (below) |
 | `mail_label` | write | Add or remove labels, archive, trash (the `TRASH` label), mark read or unread. No permanent delete |
+| `mail_label_create` | write | Create a Gmail label; returns the existing one when the name is taken (idempotent). Refused on Outlook. `dryRun` |
+
+### Scheduled mail (`sendAt`)
+
+`mail_send` (a new message or `draftId`), `mail_reply` and `mail_forward` take `sendAt`, an ISO 8601 time with its
+offset, 2 minutes to 60 days ahead (the same rules as the service kit, [scheduling.md](scheduling.md)). Instead of
+sending, Crossdrive creates a real draft now (visible and editable in Gmail or Outlook), checks mail mode `send` and
+the recipient allow-list, and stores a small encrypted schedule row: the draft id, the time and the recipients, never
+the subject or body. The result has `scheduleId`, `draftId` and `sendAt`. At its time the dispatcher checks the mail
+mode and the allow-list again (on the draft's current recipients) and sends the draft by id; the audit entry is a
+`mail_send` with `scheduleId`. A draft the owner sent, deleted or discarded meanwhile makes the schedule `gone` (nothing
+sent); a timer more than the grace period late makes it `missed` (the draft stays). Needs scheduled sending set up
+(`CRON_SECRET`, Supabase store); otherwise `sendAt` is refused. `asDraft` and `sendAt` exclude each other. On Outlook,
+`mail_draft_update` gives the draft a new id, so a schedule on the old id becomes `gone`; edit scheduled Outlook
+drafts in Outlook itself.
+
+### Mail merge (`mail_merge`)
+
+Rows come from `sheet` `{fileId, account?, range? or tab?}` (a Google Sheet read with the account given, default the
+sending account; the first row of the range holds the column names) or `rows` (inline objects, at most 500).
+`subject`, `body` and `html` are templates: `{{column}}` matches a column name case-insensitively, `{{column|fallback}}`
+uses the fallback when the cell is empty, and an unknown placeholder is an error that lists the columns. Values are
+HTML-escaped in `html`, used as they are in `body`, and lose line breaks in the subject. `emailColumn` (default
+`email`) is the recipient, `ccColumn` adds Cc addresses; every row is its own message. `attachments`, `from` and
+`signature` apply to every message.
+
+| `deliver` | What it does | Mail mode |
+|---|---|---|
+| `draft` (default) | One draft per row | `draft` or `send` |
+| `send` | Sends each message now | `send` |
+| `schedule` | A draft per row plus a schedule at `sendAt` (+ `spacingSeconds` per message) | `send` |
+
+`dryRun` **defaults to true**: it returns the row count, the first three rendered messages (subject and the first 500
+characters), and each row's problems (missing, invalid or duplicate email, recipients outside the allow-list for
+`send`/`schedule`, unknown placeholders); nothing is written or audited. Rows with problems are skipped in a real run.
+Each call handles at most `limit` rows (default 100, max 500) from `startRow` (1 = the first row under the header) for
+about 45 seconds; while `done` is false call again with `startRow: resume.startRow` (and `sendAt: resume.sendAt` for
+`schedule`). Sends and schedules count against a daily cap per account (`CROSSDRIVE_MERGE_DAILY_CAP`, default 400,
+below Gmail's consumer limit of about 500 a day); the merge stops at the cap or at the provider's first rate or quota
+error and returns `resume`. `trackColumn` (sheet sources, a column that exists, an account that can edit the sheet)
+gets `drafted`, `sent`, `scheduled <time>` or `error: ...` per row in one RAW write; rows already marked `drafted`,
+`sent` or `scheduled` are skipped on a re-run. The audit log gets one `mail_merge` entry per call (counts, mode, sheet
+id) and one entry per message with its recipients and the subject template, never bodies or other row values.
+
+### Message bodies
+
+`mail_draft`, `mail_draft_update`, `mail_send` (new messages), `mail_reply` and `mail_forward` (its optional note)
+send a plain-text part and an HTML part. Give one or both of:
+
+- **`body`**: plain text. The HTML part is rendered from it: blank lines separate paragraphs, `- ` or `* ` lines make
+  a list, `# `, `## ` and `### ` lines make headings, `[text](url)`, bare `https://` links and `**bold**` work inline,
+  and GitHub-style pipe tables become a bordered table:
+
+  ```
+  | Site      | kW  | Status |
+  |:----------|----:|:------:|
+  | North     | 250 | **ok** |
+  ```
+
+  The separator row sets alignment (`:---` left, `:---:` centre, `---:` right); outer pipes are optional and `\|`
+  is a literal pipe. Lines with a `|` but no separator row stay ordinary text. Everything else is escaped, so HTML
+  typed into `body` shows as text.
+- **`html`** (up to 500,000 characters): your own HTML for the HTML part. It is sanitised before sending: scripts,
+  frames, plug-ins, SVG/MathML, forms and form controls, `<base>`, `<link>` and `<meta>` are removed, as are `on*`
+  event attributes, `javascript:`/`vbscript:`/`data:` URLs (inline PNG, JPEG and GIF images excepted) and
+  script-capable CSS (`@import`, `expression(`, `-moz-binding`, `behavior`). Tables, inline styles and `<style>`
+  are kept. Without `body`, the plain-text part is derived from the HTML.
+
+Neither given is an error (except on `mail_forward`, where the note is optional). The audit log records recipients,
+subject and attachment names, never the body or HTML.
+
+### Sender, signature and send-as aliases
+
+The `From` header carries a display name: the **sender name** the owner set on the account's card on `/connect`, else
+the name in Gmail's send-as settings (Outlook: the Microsoft account's display name). A **signature** is appended below
+the body (`-- ` line in the plain part, `<br><br>` in the HTML part): the one the owner set on `/connect` (plain text or
+HTML, sanitised like `html`), else Gmail's signature for the sending address. Outlook has no signature API, so on
+Outlook only the `/connect` signature exists. `signature: false` leaves it out. The tool result reports `from` and
+`signature` (`connect`, `gmail` or `none`), plus `warnings` when the provider's settings could not be read (the mail
+then goes out with the bare address). No tool can change the sender name or signature.
+
+`from` on `mail_draft`, `mail_draft_update`, `mail_send`, `mail_reply` and `mail_forward` picks the sending address:
+the account's own or one of its **verified** Gmail send-as aliases (`mail_aliases`). Anything else is refused in code
+before the provider is called. An alias brings its own Gmail display name and signature (the `/connect` settings apply
+to the account's own address). Outlook accounts accept only their own address. The audit entry names the alias as
+`sender`.
+
+### Attachments
+
+`attachments` (up to 20 entries, 20 MB in total) takes two forms:
+
+- `{ driveFileId, account? }`: a Drive file (Docs, Sheets, Slides and Drawings exported to PDF), or a OneDrive or
+  Dropbox item, downloaded through the account that holds it (default: the sender).
+- `{ filename, mimeType, contentBase64 }`: content generated on the fly, at most 10 MB each.
+
+Either form may add `inline: true` (and optionally `cid`) to become an inline image of the HTML part, referenced as
+`<img src="cid:...">`. The default `cid` is the filename with anything other than letters, digits, dots, underscores
+and hyphens replaced by `_`. The message is then built as `multipart/mixed` > [`multipart/alternative` > [plain,
+`multipart/related` > [html, inline images]], attachments]; `cid:` URLs survive sanitising.
+
+### Drafts and forwarding
+
+`mail_drafts` lists drafts; `mail_draft_update` replaces one (on Outlook the new content becomes a new draft and the
+old one moves to Deleted Items, so the result carries the new `draftId` and `previousDraftId`); `mail_draft_discard`
+moves one to Trash. Gmail's own delete call for drafts is permanent, so Crossdrive never uses it: discarding trashes the
+draft's message, which drops it from the draft list and can be restored from Trash for 30 days.
+
+`mail_forward` takes `messageId`, `to` (and `cc`, `bcc`), an optional note (`body`/`html`), `includeAttachments`
+(default true), `from`, `signature`, `asDraft` and `dryRun`. The subject gets `Fwd:` (not repeated), the note and
+signature come first, then `---------- Forwarded message ---------` with From, Date, Subject, To (and Cc), then the
+original body: its HTML sanitised, else its text. Attachments are re-attached (inline images stay inline); more than
+20 MB is refused with a pointer to `includeAttachments: false`. Outlook attached items and links cannot be forwarded and
+are listed in `skippedAttachments`.
 
 ### Outlook accounts (BETA)
 
@@ -123,8 +268,50 @@ Microsoft Graph, not yet against live mailboxes. Differences:
 - **Attachments to send** can come from the account's own OneDrive (`driveFileId` = OneDrive item id) or, with
   `attachments[].account`, from any other connected account. Attached e-mails and links in incoming mail cannot be
   read; open those in Outlook.
+- **Sender and signature**: the display name comes from `/connect` or the Microsoft account; only the `/connect`
+  signature exists (Graph has no signature API). `from` accepts the account's own address only; `mail_aliases` lists
+  just that address.
+- **Drafts**: `mail_draft_update` files the new content as a new draft and moves the old one to Deleted Items (the
+  `draftId` changes); `mail_draft_discard` moves the draft to Deleted Items.
+- **Labels**: `mail_label_create` is refused; creating categories needs `MailboxSettings.ReadWrite`, which Crossdrive
+  does not request. Create the category in Outlook, then use it with `mail_label`.
 - **Web links** open Outlook on the web (outlook.live.com for consumer accounts, outlook.office.com otherwise), not the
   single message.
+
+## Calendar (Google and Outlook)
+
+Calendar is an optional grant per account. On `/connect`, a Google or Microsoft account without it shows **Reconnect
+(grant Calendar)**; new connections can tick **Also grant Calendar**. Google asks for
+`https://www.googleapis.com/auth/calendar.events` (events only, no calendar management); Microsoft for
+`Calendars.ReadWrite`. `accounts` and `status` report whether it is granted. Without the grant every calendar tool
+refuses the account with that instruction, before any call to Google or Microsoft. On Google the Calendar API must be
+enabled in your Cloud project; if it is not, the tools say so (Google answers `SERVICE_DISABLED`).
+
+Writes follow the account's mode: read-only accounts refuse them. All write tools take `account`, accept `dryRun` and
+are audited with the event id, calendar id, summary, start, attendee count, `sendUpdates` and (for responses) the
+response; never the description. Titles, locations and descriptions come back wrapped as untrusted data.
+
+**There is no delete or cancel tool.** Google's only way to cancel an event is `events.delete`, which removes it, so it
+is left out on purpose (trash is the only delete); cancel or delete events in the calendar app.
+
+| Tool | Access | Description |
+|---|---|---|
+| `calendar_list` | read | Calendars of one account: `id`, `summary`, `primary`, `accessRole`, `timeZone` (Google) |
+| `calendar_events` | read | Events between `timeMin` and `timeMax` (RFC 3339 with offset; default now to 7 days ahead), recurring events expanded, ordered by start. `account` for one, or omit it for every account with the grant in parallel (per-account `errors`, `partial`, 20 s timeout; accounts without the grant are listed in `skipped`). `calendarId` (default `primary`), `q` text filter, `limit` per account, `pageToken` with `account` (from `nextPageTokens`). Each event: `id`, `summary`, `start`, `end`, `allDay`, `location`, `status`, `attendees` (`email`, `responseStatus`), `organizer`, `meetLink`, `htmlLink`; the description cut to `descriptionChars` (default 500) |
+| `calendar_freebusy` | read | Busy blocks of each account's primary calendar (`accounts`, default every account with the grant) and of other people's calendars by e-mail (`emails`, asked through `via`; they answer only when shared with it), within at most 62 days. Returns per-account and per-e-mail busy blocks, the merged `busy` union and `free` gaps of at least `minMinutes` (default 30): one call to find a slot across every account |
+| `calendar_event_create` | write | `summary`, `start`, `end` (RFC 3339 with offset, a local time with `timeZone`, or `YYYY-MM-DD` for all day; all-day ends are exclusive, the same date means one day), optional `calendarId`, `description`, `location`, `attendees`, `addMeet` (Google Meet; a Teams meeting on Outlook), `recurrence` (RRULE lines, Google only), `sendUpdates` |
+| `calendar_event_update` | write | Change any of those fields of `eventId`; `attendees` replaces the list (people who stay keep their response). `dryRun` returns the current event and the changes |
+| `calendar_event_respond` | write | Set the account's own response (`accepted`, `declined`, `tentative`) to an event it is invited to |
+
+**Notifications.** `sendUpdates` is `none` by default: Google then e-mails nobody. With `all` or `externalOnly`, every
+attendee (for `calendar_event_respond`, the organizer) must be in `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` when that
+allow-list is set; otherwise nothing is changed.
+
+**Outlook (BETA).** Tested only against an in-memory fake of Microsoft Graph. Outlook e-mails attendees itself whenever
+a meeting is created or changed, so creating or updating an event with attendees needs `sendUpdates: "all"` (and passes
+the allow-list); `none` is refused rather than silently sending. Responses honour `sendUpdates` (`none` responds
+without telling the organizer). Recurrence is refused. `q` filters the returned page (Graph has no calendar search).
+Times come back in UTC.
 
 ## Other providers (beta)
 

@@ -51,9 +51,15 @@ function refusal(e: StoredAuditEntry): string {
       return "ownership transfers cannot be reversed by the previous owner; ask the new owner to transfer it back.";
     case "mail_send":
     case "mail_reply":
+    case "mail_forward":
       return "sent mail cannot be recalled.";
     case "mail_draft":
-      return "drafts are not undone here; delete the draft in Gmail if it is unwanted.";
+    case "mail_draft_update":
+      return `drafts are not undone here; discard the draft with mail_draft_discard${e.draftId ? ` (draftId ${e.draftId})` : ""} if it is unwanted.`;
+    case "mail_draft_discard":
+      return `a discarded draft is in Trash (Gmail) or Deleted Items (Outlook); restore it there${e.messageId ? ` (Gmail: mail_label remove TRASH on messageId ${e.messageId})` : ""}.`;
+    case "mail_label_create":
+      return "created labels are not removed automatically; remove the label in Gmail if it is unwanted.";
     case "mail_label":
       return `undo a label change with mail_label (add ${JSON.stringify(e.remove ?? [])}, remove ${JSON.stringify(e.add ?? [])}).`;
     case "undo":

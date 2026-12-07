@@ -28,9 +28,11 @@ import { exportMimeFor, MAX_READ_BYTES, NoTextError, paginate, pickReader, readC
 import { assertGoogleAccount, PROVIDER_NAMES } from "./providers/guards";
 import { registerProviderReadTools, registerProviderWriteTools } from "./providers/register";
 import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./providers/supabase-tools";
-import { accessTokenFor, accountMail, accountMode, accountProvider, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
+import { accessTokenFor, accountMail, accountMode, accountProvider, calendarGranted, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
+import { registerCalendarReadTools, registerCalendarWriteTools } from "./tools-calendar";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
+import { registerOfficeReadTools, registerOfficeWriteTools } from "./tools-office";
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
 
 // Re-exported for tests and callers that predate the ctx module.
@@ -116,7 +118,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Connected drives",
       description:
-        "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), " +
+        "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), whether Calendar is granted (calendar: true|false, Google and Microsoft), " +
         "mode (read|write: read-only accounts refuse every write), mail (off|draft|send) and group (the company or brand the owner assigned, when set; only the owner changes it, on /connect). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
           "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
       inputSchema: z.object({}),
@@ -163,6 +165,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               provider,
               gmail: false,
               outlook: mailGranted(a),
+              ...(provider === "microsoft" ? { calendar: calendarGranted(a) } : {}),
               mode: accountMode(a),
               mail: accountMail(a),
               note:
@@ -179,13 +182,14 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               email: a.email,
               provider,
               gmail: gmailGranted(a),
+              calendar: calendarGranted(a),
               mode: accountMode(a),
               mail: accountMail(a),
               storageUsed: Number(about.storageQuota?.usage ?? 0),
               storageQuota: about.storageQuota?.limit ? Number(about.storageQuota.limit) : null,
             };
           } catch (e) {
-            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
+            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), calendar: calendarGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
           }
         }),
       );
@@ -514,7 +518,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Account status",
       description:
-        "Health of each connected account (or one): connection, token, mode, mail setting, group (company) and warnings that need attention on /connect. " +
+        "Health of each connected account (or one): connection, token, mode, mail setting, calendarGranted, group (company) and warnings that need attention on /connect. " +
         "temporaryGrants lists any temporary read grant Crossdrive created for a cross-account copy that still exists on Drive (it should be none). Read-only.",
       inputSchema: z.object({ account: optLabel }),
       annotations: { readOnlyHint: true },
@@ -553,6 +557,8 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
   );
 
   registerMailReadTools(server, { allowSave: opts.full });
+  registerOfficeReadTools(server);
+  registerCalendarReadTools(server);
   registerProviderReadTools(server);
   registerSupabaseReadTools(server);
 }
@@ -941,6 +947,8 @@ export function registerWriteTools(rawServer: McpServer) {
   );
 
   registerMailWriteTools(server);
+  registerOfficeWriteTools(server);
+  registerCalendarWriteTools(server);
   registerProviderWriteTools(server);
   registerSupabaseWriteTools(server);
 }

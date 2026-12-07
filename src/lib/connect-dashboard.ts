@@ -247,6 +247,11 @@ export function mailWord(a: Pick<AccountStatus, "provider" | "mail" | "mailGrant
   return { word: "Can send mail", tone: "warn" };
 }
 
+/** Whether the card offers "Reconnect (grant Calendar)": a Google or Microsoft account without the calendar grant. */
+export function calendarOffer(a: Pick<AccountStatus, "provider" | "calendarGranted">): boolean {
+  return (a.provider === "google" || a.provider === "microsoft") && a.calendarGranted !== true;
+}
+
 /** Things on one account that the owner should act on. */
 export function accountAttention(a: AccountStatus): string[] {
   const out: string[] = [];

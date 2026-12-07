@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { env } from "@/lib/config";
 import { csrfToken } from "@/lib/csrf";
+import { mailScheduleOverview, type MailScheduleView } from "@/lib/mail-schedule";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
 import { serviceById } from "@/lib/services/index";
 import { cleanupStagedMedia } from "@/lib/services/media";
@@ -25,6 +26,7 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
   let rows: OutboxRow[] = [];
   let loadError: string | undefined;
   let scheduler: SchedulerHealth | undefined;
+  let mail: MailScheduleView[] = [];
   // Staged media past its TTL goes when the owner looks, too (best effort, never blocks the page).
   await cleanupStagedMedia().catch(() => undefined);
   try {
@@ -32,12 +34,17 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
       const def = serviceById(view.service);
       return { view, serviceName: def?.name ?? view.service, toolTitle: def?.tools.find((t) => t.name === view.tool)?.title ?? view.tool };
     });
-    scheduler = await schedulerHealth(new Date(), async () => ({ scheduled: rows.filter((r) => r.view.state === "scheduled").length, missed: rows.filter((r) => r.view.state === "missed").length }));
+    mail = (await mailScheduleOverview()).items;
+    const mailCount = (st: string) => mail.filter((m) => m.state === st).length;
+    scheduler = await schedulerHealth(new Date(), async () => ({
+      scheduled: rows.filter((r) => r.view.state === "scheduled").length + mailCount("scheduled"),
+      missed: rows.filter((r) => r.view.state === "missed").length + mailCount("missed"),
+    }));
   } catch (e) {
     loadError = e instanceof Error ? e.message : String(e);
   }
   const by = parseGroupBy(sp.by);
   const groupOf: Record<string, string> = {};
   if (by === "company") for (const a of await loadAccounts().catch(() => [])) if (a.group) groupOf[a.label] = a.group;
-  return <OutboxView csrf={csrf} rows={rows} notice={str("notice")} error={str("error")} loadError={loadError} by={by} groupOf={groupOf} scheduler={scheduler} />;
+  return <OutboxView csrf={csrf} rows={rows} notice={str("notice")} error={str("error")} loadError={loadError} by={by} groupOf={groupOf} scheduler={scheduler} mail={mail} />;
 }

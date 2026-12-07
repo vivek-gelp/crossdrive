@@ -28,12 +28,14 @@ Supabase labels, and `cloud_find` across all accounts lists them under `skipped`
 4. **Certificates & secrets** → **New client secret**. Copy the *value* (not the id) into `MS_CLIENT_SECRET`. Secrets
    expire, so note the date and rotate it before then.
 5. **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions**: `Files.ReadWrite.All`,
-   `User.Read`, `offline_access`, and for Outlook mail `Mail.ReadWrite` and `Mail.Send`. Some work/school tenants do not let users consent to `Files.ReadWrite.All`. In that
+   `User.Read`, `offline_access`, for Outlook mail `Mail.ReadWrite` and `Mail.Send`, and for the calendar tools
+   `Calendars.ReadWrite`. Some work/school tenants do not let users consent to `Files.ReadWrite.All`. In that
    case a tenant admin must click **Grant admin consent**.
 6. Copy the **Application (client) ID** into `MS_CLIENT_ID`.
 
 The connect flow asks for `offline_access Files.ReadWrite.All User.Read Mail.ReadWrite Mail.Send` (without the two mail
-scopes when started with `mail=0`) with PKCE (S256) and `prompt=select_account`.
+scopes when started with `mail=0`, plus `Calendars.ReadWrite` when started with `calendar=1` or when the label already
+has it) with PKCE (S256) and `prompt=select_account`.
 Microsoft rotates refresh tokens. The server saves a new one whenever Microsoft returns it.
 
 ## Outlook mail (BETA)
@@ -50,10 +52,25 @@ work/school, becomes its own label, so several Outlook mailboxes sit side by sid
   at mail mode `draft`.
 - `/connect/microsoft/start?label=work&mail=0` connects OneDrive only, for tenants that do not let users consent to mail.
 - `Mail.ReadWrite` lets the tools move messages to Deleted Items; no tool deletes mail permanently, the same rule as
-  for Gmail. `Mail.Send` is what `mail_send` and `mail_reply` use, and they are still refused unless the account's mail
+  for Gmail. `Mail.Send` is what `mail_send`, `mail_reply` and `mail_forward` use, and they are still refused unless the account's mail
   mode is `send`.
 
 What differs from Gmail is listed in [tools.md](tools.md#outlook-accounts-beta).
+
+## Outlook calendar (BETA)
+
+The `calendar_*` tools also work on Microsoft accounts granted `Calendars.ReadWrite` (tested only against an in-memory
+fake of Graph). To enable it:
+
+1. In the Azure app, **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions** →
+   `Calendars.ReadWrite`. Work/school tenants that block user consent need **Grant admin consent**.
+2. On `/connect`, use **Reconnect (grant Calendar)** on each Microsoft account (it starts
+   `/connect/microsoft/start?label=<label>&reconnect=1&calendar=1`), or tick **Also grant Calendar** when connecting a new one.
+   Later reconnects keep asking for it, so the grant is not lost.
+
+Outlook e-mails attendees itself on every change to a meeting, so creating or updating an event with attendees needs
+`sendUpdates: "all"` (checked against the recipient allow-list); Teams links come from `addMeet`; recurrence is not
+supported yet. Details in [tools.md](tools.md#calendar-google-and-outlook).
 
 ## Register a Dropbox app
 

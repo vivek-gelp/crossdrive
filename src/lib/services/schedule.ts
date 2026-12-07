@@ -154,7 +154,7 @@ export async function schedulerHealth(now = new Date(), counts?: () => Promise<{
 }
 
 async function scheduledCounts(): Promise<{ scheduled: number; missed: number }> {
-  const { listOutbox } = await import("./outbox");
-  const rows = await listOutbox();
-  return { scheduled: rows.filter((r) => r.state === "scheduled").length, missed: rows.filter((r) => r.state === "missed").length };
+  const [{ listOutbox }, { mailScheduleCounts }] = await Promise.all([import("./outbox"), import("../mail-schedule")]);
+  const [rows, mail] = await Promise.all([listOutbox(), mailScheduleCounts()]);
+  return { scheduled: rows.filter((r) => r.state === "scheduled").length + mail.scheduled, missed: rows.filter((r) => r.state === "missed").length + mail.missed };
 }

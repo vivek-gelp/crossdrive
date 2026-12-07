@@ -30,7 +30,11 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   const csrf = csrfToken(session, env("JWT_SECRET") ?? "");
   const status = await accountStatus();
   const waiting = await pendingCount().catch(() => null);
-  const details = adminDetailsFor(await loadAccounts().catch(() => []));
+  const stored = await loadAccounts().catch(() => []);
+  const details = adminDetailsFor(stored);
+  const mailIdentity = Object.fromEntries(
+    stored.filter((a) => a.mailFromName || a.mailSignature).map((a) => [a.label, { fromName: a.mailFromName, signature: a.mailSignature }]),
+  );
 
   return (
     <AdminView
@@ -48,6 +52,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       prefill={{ label: prefillLabel(sp.label), email: prefillEmail(sp.email) }}
       waiting={waiting}
       details={details}
+      mailIdentity={mailIdentity}
       by={parseGroupBy(sp.by)}
     />
   );

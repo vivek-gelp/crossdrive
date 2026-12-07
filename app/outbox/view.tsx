@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { byCompany } from "@/lib/groups";
 import type { PendingView } from "@/lib/services/outbox";
+import type { MailScheduleView } from "@/lib/mail-schedule";
 import type { SchedulerHealth } from "@/lib/services/schedule";
 import { GroupByToggle } from "../connect/view";
 
@@ -32,6 +33,52 @@ export interface OutboxProps {
   groupOf?: Record<string, string>;
   /** Scheduled sending: the timer's state (a banner when it has stalled). */
   scheduler?: SchedulerHealth;
+  /** Scheduled mail (drafts with a send time), from mail-schedule.ts. */
+  mail?: MailScheduleView[];
+}
+
+const MAIL_STATE: Record<MailScheduleView["state"], string> = {
+  scheduled: "Goes out at",
+  missed: "Missed its time, not sent",
+  failed: "Not sent",
+  unknown: "May have been sent",
+  gone: "Draft no longer there, not sent",
+};
+
+function MailItems({ items, csrf, now }: { items: MailScheduleView[]; csrf: string; now: Date }) {
+  return (
+    <section className="stack ob-group" aria-labelledby="ob-mail">
+      <div className="ob-group-head">
+        <h2 id="ob-mail">
+          Scheduled mail <span className="group-count">{items.length}</span>
+        </h2>
+      </div>
+      <p className="muted">Drafts your AI client scheduled with a send time. Each is a real draft in the mailbox: edit it there, or remove the schedule here (the draft stays). Mail mode and allowed recipients are checked again when it goes out.</p>
+      <div className="ob-list">
+        {items.map((m) => (
+          <article key={m.scheduleId} className="card ob-item">
+            <p className={`ob-when ob-when-${m.state}`}>
+              <b>{m.account}</b> · {MAIL_STATE[m.state]} <time dateTime={m.sendAt}>{when(m.sendAt)}</time>
+              {m.state === "scheduled" && Date.parse(m.sendAt) > now.getTime() ? <> ({until(m.sendAt, now)})</> : null} · {m.recipients === 1 ? "1 recipient" : `${m.recipients} recipients`}
+              {m.mergeId ? <> · mail merge</> : null}
+            </p>
+            {m.why && <p className="muted">{m.why}</p>}
+            <form method="post" action="/outbox/action" className="ob-actions">
+              <Hidden csrf={csrf} action="mail-cancel" label={m.account} id={m.scheduleId} />
+              {m.webLink && (
+                <a href={m.webLink} target="_blank" rel="noreferrer">
+                  Open drafts
+                </a>
+              )}{" "}
+              <button type="submit" className="btn">
+                {m.state === "scheduled" ? "Cancel schedule" : "Dismiss"}
+              </button>
+            </form>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function AccountItems({ label, items, csrf, now, sub }: { label: string; items: OutboxRow[]; csrf: string; now: Date; sub: boolean }) {
@@ -272,7 +319,7 @@ export function OutboxSignedOut() {
   );
 }
 
-export function OutboxView({ csrf, rows: all, notice, error, loadError, now = new Date(), by = "service", groupOf = {}, scheduler }: OutboxProps) {
+export function OutboxView({ csrf, rows: all, notice, error, loadError, now = new Date(), by = "service", groupOf = {}, scheduler, mail = [] }: OutboxProps) {
   const scheduled = all.filter((r) => r.view.state === "scheduled").sort((a, b) => (a.view.sendAt ?? "").localeCompare(b.view.sendAt ?? ""));
   const rows = all.filter((r) => r.view.state !== "scheduled");
   const unknown = rows.filter((r) => r.view.state === "unknown").length;
@@ -362,6 +409,7 @@ export function OutboxView({ csrf, rows: all, notice, error, loadError, now = ne
           </div>
         </section>
       )}
+      {mail.length > 0 && <MailItems items={mail} csrf={csrf} now={now} />}
       <p className="page-links">
         <Link href="/connect">Connections</Link> · <a href="/health">Health</a>
       </p>

@@ -1,13 +1,18 @@
 /**
  * RFC 2822 / MIME message builder for the Gmail tools, plus the two text
  * converters: a small markdown-ish renderer for the text/html alternative and
- * html -> plain text for reading messages. Pure functions, no I/O.
+ * html -> plain text for reading messages, plus a sanitiser for caller-supplied
+ * e-mail HTML. Pure functions, no I/O.
  */
 
 export interface MimeAttachment {
   filename: string;
   mimeType: string;
   bytes: Uint8Array;
+  /** Inline part of the HTML (multipart/related, referenced as `cid:<contentId>`); needs an html part. */
+  inline?: boolean;
+  /** Content-ID without angle brackets; required for inline parts. */
+  contentId?: string;
 }
 
 export interface MimeInput {
@@ -64,10 +69,36 @@ function base64Lines(data: string | Uint8Array): string {
   return buf.toString("base64").replace(/.{1,76}/g, (line) => line + CRLF);
 }
 
-function contentDisposition(filename: string): string {
+function contentDisposition(filename: string, kind: "attachment" | "inline" = "attachment"): string {
   const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
-  if (isAscii(filename) && !/"/.test(filename)) return `Content-Disposition: attachment; filename="${filename}"`;
-  return `Content-Disposition: attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  if (isAscii(filename) && !/"/.test(filename)) return `Content-Disposition: ${kind}; filename="${filename}"`;
+  return `Content-Disposition: ${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
+/** A Content-ID made from a filename: letters, digits, dots, underscores and hyphens only. */
+export function cidFor(filename: string): string {
+  return filename.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[._-]+/, "").slice(0, 100) || "image";
+}
+
+const CID_RE = /^[A-Za-z0-9._@-]{1,200}$/;
+const MIME_TYPE_RE = /^[A-Za-z0-9][\w.+-]*\/[A-Za-z0-9][\w.+-]*$/;
+
+function filePart(a: MimeAttachment, inline: boolean): string {
+  const mimeType = MIME_TYPE_RE.test(a.mimeType) ? a.mimeType : "application/octet-stream";
+  const filename = a.filename.replace(/[\u0000-\u001f\u007f]/g, "_");
+  const lines = [`Content-Type: ${mimeType}; name="${encodeHeaderWord(filename).replace(/"/g, "'")}"`, contentDisposition(filename, inline ? "inline" : "attachment")];
+  if (inline) {
+    if (!a.contentId || !CID_RE.test(a.contentId)) throw new Error(`Inline part ${filename} needs a cid of letters, digits, dots, underscores, @ and hyphens`);
+    lines.push(`Content-ID: <${a.contentId}>`);
+  }
+  lines.push("Content-Transfer-Encoding: base64", "", base64Lines(a.bytes));
+  return lines.join(CRLF);
+}
+
+/** A multipart body from already-built parts (each with its own headers). */
+function multipart(kind: "mixed" | "alternative" | "related", parts: string[], extra = ""): string {
+  const b = boundary(kind.slice(0, 3));
+  return [`Content-Type: multipart/${kind}; boundary="${b}"${extra}`, "", ...parts.flatMap((p) => [`--${b}`, p])].join(CRLF) + `--${b}--${CRLF}`;
 }
 
 function boundary(tag: string): string {
@@ -96,33 +127,19 @@ export function buildMime(input: MimeInput): string {
   if (input.references) headers.push(`References: ${input.references}`);
   headers.push("MIME-Version: 1.0");
 
-  // Body: plain, or alternative(plain, html); either wrapped in mixed when there are attachments.
+  // Body: plain, or alternative(plain, html | related(html, inline parts)); wrapped in mixed when there are attachments.
+  const inline = (input.attachments ?? []).filter((a) => a.inline);
+  const regular = (input.attachments ?? []).filter((a) => !a.inline);
+  if (inline.length && input.html === undefined) throw new Error("Inline images need an HTML part that references them as cid:<cid>");
   let body: string;
   if (input.html !== undefined) {
-    const alt = boundary("alt");
-    body =
-      [`Content-Type: multipart/alternative; boundary="${alt}"`, "", `--${alt}`, textPart("text/plain", text), `--${alt}`, textPart("text/html", input.html.replace(/\r?\n/g, CRLF))].join(
-        CRLF,
-      ) + `--${alt}--${CRLF}`;
+    const htmlPart = textPart("text/html", input.html.replace(/\r?\n/g, CRLF));
+    const rich = inline.length ? multipart("related", [htmlPart, ...inline.map((a) => filePart(a, true))], '; type="text/html"') : htmlPart;
+    body = multipart("alternative", [textPart("text/plain", text), rich]);
   } else {
     body = textPart("text/plain", text);
   }
-
-  if (input.attachments?.length) {
-    const mixed = boundary("mix");
-    const parts = input.attachments.map((a) =>
-      [
-        `Content-Type: ${a.mimeType}; name="${encodeHeaderWord(a.filename).replace(/"/g, "'")}"`,
-        contentDisposition(a.filename),
-        "Content-Transfer-Encoding: base64",
-        "",
-        base64Lines(a.bytes),
-      ].join(CRLF),
-    );
-    body =
-      [`Content-Type: multipart/mixed; boundary="${mixed}"`, "", `--${mixed}`, body, ...parts.flatMap((p) => [`--${mixed}`, p])].join(CRLF) +
-      `--${mixed}--${CRLF}`;
-  }
+  if (regular.length) body = multipart("mixed", [body, ...regular.map((a) => filePart(a, false))]);
 
   return headers.join(CRLF) + CRLF + body;
 }
@@ -131,6 +148,11 @@ export function buildMime(input: MimeInput): string {
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** Plain text as HTML lines: escaped, line breaks kept (for signatures, where markdown rendering would surprise). */
+export function plainToHtml(text: string): string {
+  return escapeHtml(text.replace(/\r\n/g, "\n").trim()).replace(/\n/g, "<br>");
 }
 
 /** Inline: `[text](url)`, bare http(s) links and `**bold**`, on already-escaped text. */
@@ -143,9 +165,41 @@ function inline(escaped: string): string {
   return s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => links[Number(i)]!);
 }
 
+const TABLE_OPEN = '<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;border:1px solid #ccc">';
+type Align = "left" | "center" | "right" | undefined;
+
+/** Cells of a pipe-table row: optional outer pipes, `\|` is a literal pipe. */
+function tableCells(line: string): string[] {
+  let s = line.trim().replace(/\\\|/g, "\u0001");
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.replace(/\u0001/g, "|").trim());
+}
+
+const hasPipe = (line: string) => /(^|[^\\])\|/.test(line);
+
+/** Alignments of a separator row (`|---|:---:|---:|`), or null when `line` is not one. */
+function separatorRow(line: string): Align[] | null {
+  if (!line.includes("|") || !/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line)) return null;
+  return tableCells(line).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : undefined));
+}
+
+function renderTable(header: string[], aligns: Align[], rows: string[][]): string {
+  const cell = (tag: "th" | "td", text: string, i: number) => {
+    const align = aligns[i];
+    const style = tag === "th" ? `background:#f2f2f2;text-align:${align ?? "left"}` : align ? `text-align:${align}` : "";
+    return `<${tag}${style ? ` style="${style}"` : ""}>${inline(escapeHtml(text))}</${tag}>`;
+  };
+  const fit = (r: string[]) => header.map((_h, i) => r[i] ?? "");
+  const head = `<thead><tr>${header.map((h, i) => cell("th", h, i)).join("")}</tr></thead>`;
+  const body = rows.length ? `<tbody>${rows.map((r) => `<tr>${fit(r).map((c, i) => cell("td", c, i)).join("")}</tr>`).join("")}</tbody>` : "";
+  return TABLE_OPEN + head + body + "</table>";
+}
+
 /**
  * Render plain text to simple HTML: blank-line separated paragraphs, `<br>`
- * within a paragraph, `- ` / `* ` bullet lines as a list, links and bold.
+ * within a paragraph, `- ` / `* ` bullet lines as a list, `#`..`###` headings,
+ * GitHub-style pipe tables (header, separator row, body rows), links and bold.
  */
 export function renderHtml(text: string): string {
   const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
@@ -162,7 +216,29 @@ export function renderHtml(text: string): string {
       if (items.length) out.push(`<ul>${items.map((l) => `<li>${inline(escapeHtml(l))}</li>`).join("")}</ul>`);
       items = [];
     };
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      const next = lines[i + 1];
+      const header = hasPipe(line) ? tableCells(line) : null;
+      const aligns = header && next !== undefined ? separatorRow(next) : null;
+      if (header && aligns && aligns.length === header.length) {
+        flushPara();
+        flushList();
+        const rows: string[][] = [];
+        i += 2;
+        while (i < lines.length && hasPipe(lines[i]!)) rows.push(tableCells(lines[i++]!));
+        i--;
+        out.push(renderTable(header, aligns, rows));
+        continue;
+      }
+      const heading = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (heading) {
+        flushPara();
+        flushList();
+        const n = heading[1]!.length;
+        out.push(`<h${n}>${inline(escapeHtml(heading[2]!))}</h${n}>`);
+        continue;
+      }
       const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
       if (bullet) {
         flushPara();
@@ -176,6 +252,194 @@ export function renderHtml(text: string): string {
     flushList();
   }
   return out.join("");
+}
+
+// ---- e-mail html sanitising --------------------------------------------------
+
+/** Elements removed with everything inside them. */
+const DROP_WITH_CONTENT = new Set(["script", "iframe", "object", "embed", "applet", "frameset", "frame", "noembed", "noframes", "noscript", "textarea", "select", "button", "svg", "math", "xmp", "plaintext"]);
+/** Elements whose tags are removed but whose content stays. */
+const DROP_TAG = new Set(["form", "input", "link", "meta", "base", "option", "optgroup", "isindex", "template"]);
+const DROP_RE = new RegExp(`<\\/?(${[...DROP_WITH_CONTENT, ...DROP_TAG].join("|")})\\b`, "gi");
+const URL_ATTRS = new Set(["href", "src", "action", "formaction", "background", "poster", "lowsrc", "dynsrc", "xlink:href", "srcset", "cite", "longdesc", "data", "codebase"]);
+const ATTR_ENTITIES: Record<string, string> = { colon: ":", tab: "\t", newline: "\n", lpar: "(", rpar: ")", sol: "/", bsol: "\\" };
+const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
+
+/** Index just past the tag starting at `start`, with quotes after `=` honoured as a browser does; `s.length` when unterminated. */
+function endOfTag(s: string, start: number): number {
+  let i = start + 1;
+  while (i < s.length) {
+    const c = s[i]!;
+    if (c === ">") return i + 1;
+    i++;
+    if (c === "=") {
+      while (isSpace(s[i])) i++;
+      const q = s[i];
+      if (q === '"' || q === "'") {
+        const j = s.indexOf(q, i + 1);
+        if (j === -1) return s.length;
+        i = j + 1;
+      }
+    }
+  }
+  return s.length;
+}
+
+/** One pass removing the DROP_* elements; content too for DROP_WITH_CONTENT. */
+function dropElements(s: string): string {
+  let out = "";
+  let i = 0;
+  const noCloseFrom = new Map<string, number>();
+  DROP_RE.lastIndex = 0;
+  for (let m = DROP_RE.exec(s); m; m = DROP_RE.exec(s)) {
+    const start = m.index;
+    const name = m[1]!.toLowerCase();
+    let next = endOfTag(s, start);
+    if (m[0][1] !== "/" && DROP_WITH_CONTENT.has(name) && next < s.length && (noCloseFrom.get(name) ?? Infinity) > next) {
+      const close = new RegExp(`</${name}\\b`, "gi");
+      close.lastIndex = next;
+      const c = close.exec(s);
+      if (c) next = endOfTag(s, c.index);
+      else noCloseFrom.set(name, next);
+    }
+    out += s.slice(i, start);
+    i = next;
+    DROP_RE.lastIndex = next;
+  }
+  return out + s.slice(i);
+}
+
+/** Attribute value as a browser would read it, for the safety checks only. */
+function attrText(v: string): string {
+  return decodeEntities(v.replace(/&(colon|tab|newline|lpar|rpar|sol|bsol);/gi, (_m, e: string) => ATTR_ENTITIES[e.toLowerCase()]!));
+}
+
+function unsafeUrl(value: string): boolean {
+  const v = value.replace(/[\u0000- \u007f]/g, "").toLowerCase();
+  if (/^data:image\/(png|jpe?g|gif)[;,]/.test(v)) return false;
+  return /(^|,)(javascript|vbscript|livescript|data):/.test(v);
+}
+
+const unsafeCss = (css: string) => /expression\s*\(|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:|@import/i.test(css.replace(/\\|\/\*[\s\S]*?\*\//g, ""));
+
+/** A `<style>` element's CSS without `@import`, `expression(`, `-moz-binding`, `behavior:`, script URLs or markup. */
+function cleanCss(css: string): string {
+  return css
+    .replace(/</g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@import[^;]*;?/gi, "")
+    .replace(/url\(\s*["']?\s*(?:javascript|vbscript)\s*:[^;}]*/gi, "none")
+    .replace(/expression\s*\(/gi, "invalid(")
+    .replace(/-moz-binding\s*:[^;}]*/gi, "")
+    .replace(/behavior\s*:[^;}]*/gi, "");
+}
+
+/** Parse the start tag at `start` like a browser and rebuild it with only safe attributes; null when unterminated. */
+function cleanStartTag(s: string, start: number): { html: string; name: string; end: number } | null {
+  let i = start + 1;
+  while (i < s.length && !isSpace(s[i]) && s[i] !== "/" && s[i] !== ">") i++;
+  const name = s.slice(start + 1, i);
+  const kept: string[] = [];
+  let selfClosing = false;
+  for (;;) {
+    while (isSpace(s[i]) || s[i] === "/") selfClosing = s[i++] === "/";
+    if (i >= s.length) return null;
+    if (s[i] === ">") break;
+    selfClosing = false;
+    const n0 = i++;
+    while (i < s.length && !isSpace(s[i]) && s[i] !== "/" && s[i] !== ">" && s[i] !== "=") i++;
+    const attr = s.slice(n0, i);
+    let value: string | undefined;
+    let j = i;
+    while (isSpace(s[j])) j++;
+    if (s[j] === "=") {
+      j++;
+      while (isSpace(s[j])) j++;
+      const q = s[j];
+      if (q === '"' || q === "'") {
+        const e = s.indexOf(q, j + 1);
+        if (e === -1) return null;
+        value = s.slice(j + 1, e);
+        i = e + 1;
+      } else {
+        const v0 = j;
+        while (j < s.length && !isSpace(s[j]) && s[j] !== ">") j++;
+        value = s.slice(v0, j);
+        i = j;
+      }
+    }
+    const lower = attr.toLowerCase();
+    if (!/^[a-z_][a-z0-9_:.-]*$/.test(lower) || lower.startsWith("on") || lower === "srcdoc" || lower === "formaction") continue;
+    if (value !== undefined && URL_ATTRS.has(lower) && unsafeUrl(attrText(value))) continue;
+    if (value !== undefined && lower === "style" && unsafeCss(attrText(value))) continue;
+    kept.push(value === undefined ? attr : `${attr}="${value.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`);
+  }
+  return { html: `<${name}${kept.map((k) => " " + k).join("")}${selfClosing ? " /" : ""}>`, name: name.toLowerCase(), end: i + 1 };
+}
+
+/** Rebuild every start tag; comments, doctypes and end tags are copied, `<style>`/`<title>` content handled as raw text. */
+function cleanTags(s: string): string {
+  let out = "";
+  let i = 0;
+  for (let lt = s.indexOf("<"); lt !== -1; lt = s.indexOf("<", i)) {
+    out += s.slice(i, lt);
+    const next = s[lt + 1] ?? "";
+    if (s.startsWith("<!--", lt)) {
+      const abrupt = /^<!---?>/.exec(s.slice(lt, lt + 6));
+      let end = s.length;
+      if (abrupt) end = lt + abrupt[0].length;
+      else {
+        const close = /--!?>/g;
+        close.lastIndex = lt + 4;
+        const c = close.exec(s);
+        if (c) end = c.index + c[0].length;
+      }
+      out += s.slice(lt, end);
+      i = end;
+    } else if (next === "!" || next === "?" || (next === "/" && !/[a-zA-Z]/.test(s[lt + 2] ?? ""))) {
+      const gt = s.indexOf(">", lt + 1);
+      i = gt === -1 ? s.length : gt + 1;
+      out += s.slice(lt, i);
+    } else if (next === "/") {
+      i = endOfTag(s, lt);
+      out += s.slice(lt, i);
+    } else if (/[a-zA-Z]/.test(next)) {
+      const tag = cleanStartTag(s, lt);
+      if (!tag) return out;
+      out += tag.html;
+      i = tag.end;
+      if (tag.name === "style" || tag.name === "title") {
+        const close = new RegExp(`</${tag.name}[\\s/>]`, "gi");
+        close.lastIndex = i;
+        const c = close.exec(s);
+        const raw = s.slice(i, c ? c.index : s.length);
+        out += tag.name === "style" ? cleanCss(raw) : raw.replace(/</g, "&lt;");
+        i = c ? c.index : s.length;
+      }
+    } else {
+      out += "<";
+      i = lt + 1;
+    }
+  }
+  return out + s.slice(i);
+}
+
+/**
+ * Make caller-supplied e-mail HTML safe to send: drops scripts, frames, plug-ins,
+ * SVG/MathML and form controls, every `on*` handler, `javascript:`/`vbscript:`/`data:`
+ * URLs (inline png/jpeg/gif images excepted) and script-capable CSS. `<style>`,
+ * tables and inline styles stay, since e-mail layouts depend on them. Tags are
+ * tokenised the way a browser does; mail clients sanitise again on display.
+ */
+export function sanitizeEmailHtml(html: string): string {
+  let s = html.replace(/\u0000/g, "");
+  for (let pass = 0; ; pass++) {
+    const next = dropElements(s);
+    if (next === s) break;
+    if (pass >= 20) throw new Error("html is too deeply nested to sanitise");
+    s = next;
+  }
+  return cleanTags(s);
 }
 
 // ---- html -> text ------------------------------------------------------------

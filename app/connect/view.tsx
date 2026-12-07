@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   accessWord,
   accountHealth,
+  calendarOffer,
   reconnectDays,
   dashboardSummary,
   groupAccounts,
@@ -27,6 +28,7 @@ import {
   progressSteps,
   suggestLabelFor,
 } from "@/lib/connect-ui";
+import { MAX_FROM_NAME, MAX_SIGNATURE } from "@/lib/accounts";
 import { GROUP_PATTERN, GROUP_RULE } from "@/lib/groups";
 import { storageInfo } from "@/lib/storage-info";
 import type { AdminDetails } from "@/lib/services/types";
@@ -180,9 +182,9 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
   );
 }
 
-function reconnectHref(a: AccountStatus): string {
+function reconnectHref(a: AccountStatus, calendar = false): string {
   const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : serviceDef(a.provider).startPath;
-  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1`;
+  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1${calendar ? "&calendar=1" : ""}`;
 }
 
 function AdminFacts({ d }: { d: AdminDetails }) {
@@ -227,7 +229,51 @@ function GroupForm({ a, csrf, by }: { a: AccountStatus; csrf: string; by: GroupB
   );
 }
 
-function AccountCard({ a, csrf, details, by = "service" }: { a: AccountStatus; csrf: string; details?: AdminDetails; by?: GroupBy }) {
+/** Sender name and signature for outgoing mail (accounts.ts): owner-only settings; no tool can change them. */
+function MailIdentityForm({ a, csrf, by, identity }: { a: AccountStatus; csrf: string; by: GroupBy; identity?: MailIdentity }) {
+  const nameId = `from-name-${a.label}`;
+  const sigId = `signature-${a.label}`;
+  const google = a.provider === "google";
+  return (
+    <>
+      <form method="post" action="/connect/action" className="setting">
+        <Hidden csrf={csrf} action="mail-from-name" label={a.label} />
+        {by === "company" && <input type="hidden" name="by" value="company" />}
+        <label className="setting-legend" htmlFor={nameId}>
+          Sender name
+        </label>
+        <div className="row">
+          <input id={nameId} name="value" defaultValue={identity?.fromName ?? ""} placeholder="e.g. Alex Doe" maxLength={MAX_FROM_NAME} aria-describedby={`${nameId}-hint`} />
+          <button type="submit" className="btn">
+            Save
+          </button>
+        </div>
+        <p className="setting-hint" id={`${nameId}-hint`}>
+          Shown as the From name on mail sent from {a.email}. Leave empty to use the name {google ? "set in Gmail" : "of the Microsoft account"}.
+        </p>
+      </form>
+      <form method="post" action="/connect/action" className="setting">
+        <Hidden csrf={csrf} action="mail-signature" label={a.label} />
+        {by === "company" && <input type="hidden" name="by" value="company" />}
+        <label className="setting-legend" htmlFor={sigId}>
+          Signature
+        </label>
+        <textarea id={sigId} name="value" rows={4} defaultValue={identity?.signature ?? ""} maxLength={MAX_SIGNATURE} aria-describedby={`${sigId}-hint`} />
+        <div className="row">
+          <button type="submit" className="btn">
+            Save
+          </button>
+        </div>
+        <p className="setting-hint" id={`${sigId}-hint`}>
+          Plain text or HTML, added below drafts, sent mail, replies and forwards unless the AI client passes signature=false.{" "}
+          {google ? "Leave empty to use the signature set in Gmail." : "Outlook keeps its signature on your devices, out of reach, so set it here."}
+        </p>
+      </form>
+    </>
+  );
+}
+
+function AccountCard({ a, csrf, details, identity, by = "service" }: { a: AccountStatus; csrf: string; details?: AdminDetails; identity?: MailIdentity; by?: GroupBy }) {
   const health = accountHealth(a);
   const access = accessWord(a);
   const mail = mailWord(a);
@@ -259,6 +305,7 @@ function AccountCard({ a, csrf, details, by = "service" }: { a: AccountStatus; c
         {a.group && <li className="tag tag-neutral">Company: {a.group}</li>}
         <li className={`tag tag-${access.tone}`}>{access.word}</li>
         {mail && <li className={`tag tag-${mail.tone}`}>{mail.word}</li>}
+        {a.calendarGranted && <li className="tag tag-ok">Calendar</li>}
       </ul>
       {health.detail && (
         <p className="acct-problem">
@@ -322,6 +369,7 @@ function AccountCard({ a, csrf, details, by = "service" }: { a: AccountStatus; c
             }
           />
         )}
+        {mailSwitch && a.mail !== "off" && <MailIdentityForm a={a} csrf={csrf} by={by} identity={identity} />}
         <GroupForm a={a} csrf={csrf} by={by} />
       </div>
       <div className="acct-actions">
@@ -333,9 +381,16 @@ function AccountCard({ a, csrf, details, by = "service" }: { a: AccountStatus; c
             </div>
           </details>
         ) : (
-          <a className="btn" href={reconnectHref(a)}>
-            {needsMailGrant ? "Grant mail access" : "Reconnect"}
-          </a>
+          <>
+            <a className="btn" href={reconnectHref(a)}>
+              {needsMailGrant ? "Grant mail access" : "Reconnect"}
+            </a>
+            {calendarOffer(a) && (
+              <a className="btn" href={reconnectHref(a, true)}>
+                Reconnect (grant Calendar)
+              </a>
+            )}
+          </>
         )}
         <Disconnect
           csrf={csrf}
@@ -442,6 +497,11 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
           </div>
         </div>
       </details>
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-calendar`}>
+          <input id={`${fid}-calendar`} type="checkbox" name="calendar" value="1" /> Also grant Calendar (events: read, create, update, respond)
+        </label>
+      )}
       <div className="connect-submit">
         <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
           {reconnectLabel ? `Replace token for ${reconnectLabel}` : `Connect ${s.name}`}
@@ -488,6 +548,11 @@ function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; pri
           </span>
           <input id={`${fid}-org`} name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           <small>Binds the label to this organisation. Needed when you can see more than one.</small>
+        </label>
+      )}
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-calendar`}>
+          <input id={`${fid}-calendar`} type="checkbox" name="calendar" value="1" /> Also grant Calendar (events: read, create, update, respond)
         </label>
       )}
       <div className="connect-submit">
@@ -664,6 +729,13 @@ export interface AdminViewProps {
   details?: Record<string, AdminDetails>;
   /** How the connected accounts are grouped (`?by=`). */
   by?: GroupBy;
+  /** Owner-set sender name and signature per mail label (never part of the status tool). */
+  mailIdentity?: Record<string, MailIdentity>;
+}
+
+export interface MailIdentity {
+  fromName?: string;
+  signature?: string;
 }
 
 /** Plain links between the two groupings: works without JavaScript. */
@@ -932,7 +1004,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} by={by} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} by={by} />
                 ))}
               </div>
             </details>
@@ -948,7 +1020,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} />
                 ))}
               </div>
             </details>

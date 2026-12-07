@@ -45,6 +45,10 @@ export interface Account {
    * the AI client act per company. Absent on older records. No tool can change it.
    */
   group?: string;
+  /** Mail (Google and Microsoft): display name for the From header of the account's own address, set by the owner on /connect. No tool can change it. */
+  mailFromName?: string;
+  /** Mail: signature appended to outgoing mail (plain text or HTML), set by the owner on /connect; takes precedence over Gmail's. No tool can change it. */
+  mailSignature?: string;
 }
 
 /** The providers built into Crossdrive before the service kit. */
@@ -94,6 +98,19 @@ export function mailGranted(a: Pick<Account, "scopes" | "provider">): boolean {
   const p = accountProvider(a);
   if (p === "google") return gmailGranted(a);
   if (p === "microsoft") return MS_MAIL_SCOPE_NAMES.every((s) => (a.scopes ?? []).includes(s));
+  return false;
+}
+
+/** Google Calendar scope (events only, not calendar management), as a short name. */
+export const CALENDAR_SCOPE_NAME = "calendar.events";
+/** Microsoft Graph scope the Outlook calendar tools need. */
+export const MS_CALENDAR_SCOPE_NAMES = ["Calendars.ReadWrite"] as const;
+
+/** Whether the calendar_* tools can work on this account: calendar.events on Google, Calendars.ReadWrite on Microsoft. */
+export function calendarGranted(a: Pick<Account, "scopes" | "provider">): boolean {
+  const p = accountProvider(a);
+  if (p === "google") return accountScopes(a).includes(CALENDAR_SCOPE_NAME);
+  if (p === "microsoft") return MS_CALENDAR_SCOPE_NAMES.every((s) => (a.scopes ?? []).includes(s));
   return false;
 }
 
@@ -330,13 +347,13 @@ export async function replaceServiceAccessToken(label: string, expected: string,
 }
 
 /** Change mode / mail of a stored account. Throws for an unknown label. */
-export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail" | "group">>): Promise<Account> {
+export async function updateAccount(label: string, patch: Partial<Pick<Account, "mode" | "mail" | "group" | "mailFromName" | "mailSignature">>): Promise<Account> {
   const accounts = await loadAccounts(true);
   const i = accounts.findIndex((a) => a.label === label);
   const cur = accounts[i];
   if (!cur) throw new Error(`No connected account labelled "${label}"`);
   const next: Account = { ...cur, ...patch };
-  if ("group" in patch && patch.group === undefined) delete next.group;
+  for (const k of ["group", "mailFromName", "mailSignature"] as const) if (k in patch && patch[k] === undefined) delete next[k];
   accounts[i] = next;
   await saveAccounts(accounts);
   return next;

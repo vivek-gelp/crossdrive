@@ -11,9 +11,14 @@
  * - removing INBOX moves to Archive, adding TRASH moves to Deleted Items
  *   (restorable). There is no permanent delete here, like gmail.ts;
  * - drafts are messages: draftId = message id; mail is built as MIME by
- *   mime.ts, uploaded as a draft and sent with `messages/{id}/send`.
+ *   mime.ts, uploaded as a draft and sent with `messages/{id}/send`. Graph
+ *   cannot replace a message's MIME, so updating a draft files a new draft
+ *   and moves the old one to Deleted Items (the draft id changes); discarding
+ *   a draft moves it to Deleted Items;
+ * - send-as: only the mailbox's own address; labels (categories) cannot be
+ *   created without MailboxSettings.ReadWrite, which is not requested.
  */
-import type { GmailDraft, GmailHeader, GmailLabel, GmailMessage, GmailPart, GmailThread, MessageFormat } from "./gmail";
+import type { DraftListPage, DraftThreading, GmailDraft, GmailHeader, GmailLabel, GmailMessage, GmailPart, GmailThread, MessageFormat, SendAs } from "./gmail";
 import { base64Url, decodeBase64Url } from "./mime";
 import { fetchWithRetry, isIdempotentMethod } from "./retry";
 
@@ -29,6 +34,9 @@ export class OutlookError extends Error {
     super(message);
   }
 }
+
+/** An Outlook attachment that is an attached item or a link, not a file: it has no bytes to download. */
+export class NotAFileAttachment extends Error {}
 
 interface Recipient {
   emailAddress?: { name?: string; address?: string };
@@ -135,11 +143,11 @@ export class OutlookClient {
     private readonly base = `${GRAPH_BASE}/me`,
   ) {}
 
-  private async request(pathOrUrl: string, init: RequestInit = {}, noRetry = false): Promise<Response> {
+  private async request(pathOrUrl: string, init: RequestInit = {}, noRetry = false, bodyType: "text" | "html" = "text"): Promise<Response> {
     const url = pathOrUrl.startsWith("https://") ? pathOrUrl : `${this.base}${pathOrUrl}`;
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${this.accessToken}`);
-    headers.set("Prefer", 'IdType="ImmutableId", outlook.body-content-type="text"');
+    headers.set("Prefer", `IdType="ImmutableId", outlook.body-content-type="${bodyType}"`);
     const res = await fetchWithRetry(this.fetchImpl, url, { ...init, headers }, { idempotent: isIdempotentMethod(init.method), noRetry });
     if (!res.ok) {
       let detail = "";
@@ -283,7 +291,7 @@ export class OutlookClient {
   /** Bytes of a file attachment, base64url like Gmail's attachments.get. */
   async getAttachment(messageId: string, attachmentId: string): Promise<{ size?: number; data: string }> {
     const a = await this.json<GraphAttachment>(`/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`);
-    if (a.contentBytes === undefined) throw new Error(`Attachment ${a.name ?? attachmentId} is an attached item or link, not a file; open it in Outlook`);
+    if (a.contentBytes === undefined) throw new NotAFileAttachment(`Attachment ${a.name ?? attachmentId} is an attached item or link, not a file; open it in Outlook`);
     const bytes = Buffer.from(a.contentBytes, "base64");
     return { size: bytes.length, data: base64Url(bytes) };
   }
@@ -323,6 +331,77 @@ export class OutlookClient {
       if (hit?.value?.[0]) id = hit.value[0].id;
     }
     return { id, threadId: d.conversationId ?? draftId, labelIds: ["SENT"] };
+  }
+
+  async listDrafts(opts: { maxResults: number; pageToken?: string }): Promise<DraftListPage> {
+    let url: string;
+    if (opts.pageToken) {
+      if (!opts.pageToken.startsWith(`${this.base}/mailFolders/drafts/messages?`)) throw new Error("Invalid pageToken");
+      url = opts.pageToken;
+    } else {
+      const q = new URLSearchParams({ $top: String(Math.min(Math.max(opts.maxResults, 1), 100)), $select: META_SELECT, $orderby: "lastModifiedDateTime desc" });
+      url = `${this.base}/mailFolders/drafts/messages?${q}`;
+    }
+    const page = await this.json<{ value?: GraphMessage[]; "@odata.nextLink"?: string }>(url);
+    const drafts = await Promise.all((page.value ?? []).map(async (m) => ({ id: m.id, message: await this.toGmail(m) })));
+    return { drafts, nextPageToken: page["@odata.nextLink"] };
+  }
+
+  private async draftMessage(draftId: string): Promise<GraphMessage> {
+    const m = await this.json<GraphMessage>(`/messages/${encodeURIComponent(draftId)}?$select=id,conversationId,isDraft,subject`);
+    if (!m.isDraft) throw new Error(`${draftId} is not a draft`);
+    return m;
+  }
+
+  /** In-Reply-To and References from the draft's MIME, so a replacement stays in the conversation. */
+  async draftThreading(draftId: string): Promise<DraftThreading> {
+    const m = await this.draftMessage(draftId);
+    const raw = await (await this.request(`/messages/${encodeURIComponent(draftId)}/$value`)).text();
+    const head = raw.split(/\r?\n\r?\n/, 1)[0]!.replace(/\r?\n[ \t]+/g, " ");
+    const h = (name: string) => new RegExp(`^${name}:[ \\t]*(.+)$`, "im").exec(head)?.[1]?.trim();
+    return { threadId: m.conversationId, inReplyTo: h("In-Reply-To"), references: h("References") };
+  }
+
+  private moveToDeletedItems(id: string): Promise<unknown> {
+    return this.json(`/messages/${encodeURIComponent(id)}/move`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ destinationId: "deleteditems" }) });
+  }
+
+  /** Graph cannot replace a message's MIME: file the new content as a new draft, then move the old draft to Deleted Items. */
+  async updateDraft(draftId: string, raw: string): Promise<GmailDraft & { warning?: string }> {
+    await this.draftMessage(draftId);
+    const next = await this.createDraft(raw);
+    try {
+      await this.moveToDeletedItems(draftId);
+    } catch (e) {
+      // The new draft exists either way: report it (and get it audited) rather than fail.
+      return { ...next, warning: `The new draft was saved, but the old one (${draftId}) could not be moved to Deleted Items (${e instanceof Error ? e.message : String(e)}); discard it with mail_draft_discard.` };
+    }
+    return next;
+  }
+
+  /** Discard a draft: move it to Deleted Items (restorable). */
+  async trashDraft(draftId: string): Promise<{ id: string; messageId: string }> {
+    await this.draftMessage(draftId);
+    await this.moveToDeletedItems(draftId);
+    return { id: draftId, messageId: draftId };
+  }
+
+  /** The mailbox's own address and display name (`/me`); Graph exposes no aliases or signatures. */
+  async listSendAs(): Promise<SendAs[]> {
+    const me = await this.json<{ displayName?: string; mail?: string | null; userPrincipalName?: string }>("?$select=displayName,mail,userPrincipalName");
+    return [{ sendAsEmail: me.mail || me.userPrincipalName || "", displayName: me.displayName ?? "", isPrimary: true, verificationStatus: "accepted", signature: "" }];
+  }
+
+  async createLabel(name: string): Promise<GmailLabel> {
+    throw new Error(
+      `Outlook categories cannot be created here (that needs the MailboxSettings.ReadWrite permission, which Crossdrive does not request). Create "${name}" in Outlook (Categorize > Manage categories), then use it with mail_label.`,
+    );
+  }
+
+  /** The message with its body as HTML where Outlook has it (for forwarding). */
+  async getMessageRich(id: string): Promise<GmailMessage> {
+    const m = (await (await this.request(`/messages/${encodeURIComponent(id)}?$select=${META_SELECT},internetMessageHeaders,body`, {}, false, "html")).json()) as GraphMessage;
+    return this.toGmail(m, await this.attachmentsOf(m));
   }
 
   /** Graph has no one-shot MIME send that returns ids, so: create the draft, then send it. */
