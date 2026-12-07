@@ -19,12 +19,30 @@ Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more,
 choice. Self-hosted MCP server, open source.
 
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
-account you have, each under a label you choose: Google Drive and Gmail today; in beta, Outlook, OneDrive, Dropbox,
+account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs and Google Calendar today; in beta, Outlook, OneDrive, Dropbox,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
 Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
 YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
+
+### New in 1.9.0
+
+- **Rich mail.** Markdown tables and headings in a plain-text body, or your own HTML (sanitised). Inline images
+  (`cid:`) and attachments made on the fly, not only from Drive.
+- **Proper sender identity.** Display name and signature per account (from Gmail or set on `/connect`), and send-as
+  aliases with `from` (`mail_aliases` lists them).
+- **Drafts and threads.** List, edit and discard drafts (discard moves to Trash), forward with the original
+  attachments (`mail_forward`), create Gmail labels.
+- **Scheduled mail and mail merge.** `sendAt` on send, reply and forward: a real draft is created now and sent on
+  time. `mail_merge` sends one personal message per Sheet row with `{{column}}` placeholders, previews by default and
+  stops at a daily cap.
+- **Google Sheets and Docs.** Read, append, update and create sheets and tabs; append, find-and-replace and create
+  docs. Needs the Sheets and Docs APIs enabled; no new consent.
+- **Calendar.** Events across all accounts, free/busy with free slots, create and update events with Meet or Teams
+  links, respond to invitations. Optional grant: Reconnect (grant Calendar) on `/connect`. No delete.
+
+See [docs/CHANGELOG.md](docs/CHANGELOG.md) for details and the owner steps.
 
 ### What makes it safe
 
