@@ -1,6 +1,6 @@
 /**
- * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_read, mail_labels,
- * mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
+ * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_followups
+ * (mail-followups.ts), mail_read, mail_labels, mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
  * mail_send, mail_reply, mail_forward (all three take sendAt: mail-schedule.ts), mail_unschedule, mail_merge
  * (mail-merge.ts), mail_label, mail_label_create. Every tool takes `account` (the sender is never inferred;
  * `from` may only pick one of its verified send-as addresses); every write is audit-logged with recipients and
@@ -34,6 +34,7 @@ import {
   type MailCtx,
   type SaveTarget,
 } from "./mail";
+import { findFollowups, FOLLOWUP_MAX_OLDER_THAN, FOLLOWUP_MAX_WITHIN, MAX_THREADS_PER_ACCOUNT } from "./mail-followups";
 import { cancelMailSchedule, checkSendAt, mailScheduleOverview, scheduleDraft } from "./mail-schedule";
 import { MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS, MERGE_TEMPLATE_DEFAULT_LIMIT, mergeDailyCap, runMerge, type MergeArgs } from "./mail-merge";
 import { actorOf } from "./oauth";
@@ -234,6 +235,32 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
       }
       threads.sort((x, y) => y.date.localeCompare(x.date));
       return { account: a.account, threads, nextPageToken: page.nextPageToken, resultSizeEstimate: page.resultSizeEstimate };
+    }),
+  );
+
+  server.registerTool(
+    "mail_followups",
+    {
+      title: "Mail awaiting a reply",
+      description:
+        "Threads where the last message was sent by the account (its address or a send-as alias) at least olderThanDays ago (default 3) and within withinDays (default 30), with no reply since. " +
+        `All mail-enabled accounts in parallel, or one account; Gmail and Outlook. At most ${MAX_THREADS_PER_ACCOUNT} sent threads are examined per account (examinedCapped=true). ` +
+        "query narrows with Gmail syntax (KQL for Outlook); excludeAutomated (default true) skips threads whose recipients are all noreply/notifications addresses. " +
+        "Returns account, threadId, subject, to, lastSentAt, daysWaiting and webLink, longest waiting first; check errors/partial. Read-only.",
+      inputSchema: z.object({
+        account: label.optional().describe("Only this account; omit for every mail-enabled account"),
+        olderThanDays: z.number().int().min(1).max(FOLLOWUP_MAX_OLDER_THAN).default(3).describe("The last sent message is at least this many days old"),
+        withinDays: z.number().int().min(2).max(FOLLOWUP_MAX_WITHIN).default(30).describe("Only mail sent in the last N days"),
+        query: z.string().min(1).max(500).optional().describe("Extra search terms (Gmail syntax; KQL for Outlook), e.g. to:@acme.example"),
+        excludeAutomated: z.boolean().default(true),
+        limit: z.number().int().min(1).max(200).default(50),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    wrap(async (a) => {
+      if (a.olderThanDays >= a.withinDays) throw new Error(`olderThanDays (${a.olderThanDays}) must be smaller than withinDays (${a.withinDays}).`);
+      const r = await findFollowups(a);
+      return { notice: UNTRUSTED_NOTICE, ...r };
     }),
   );
 

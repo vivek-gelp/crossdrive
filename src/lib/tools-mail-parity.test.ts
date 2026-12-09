@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
-import { readAudit } from "./audit";
+import { readAudit } from "./testing/audit";
+import { readAudit as readAuditAll } from "./audit";
 import { FOLDER_MIME } from "./drive";
 import { setMailFetch } from "./mail";
 import { getAccount, setStore } from "./store";
@@ -225,7 +226,7 @@ describe("mail parity: sender, signatures, aliases, drafts, forward, inline part
       expect(gmail.log.some((l) => l.method === "DELETE")).toBe(false);
       const entry = (await readAudit(1))[0]!;
       expect(entry).toMatchObject({ tool: "mail_draft_discard", account: "drafty", draftId: d1.json!.draftId, subject: "First", recipients: ["sam@northwind.example"] });
-      expect(JSON.stringify(await readAudit())).not.toContain("secret body one");
+      expect(JSON.stringify(await readAuditAll())).not.toContain("secret body one");
       // A discarded draft is not sent by mistake.
       const send = await call(tools, "mail_send", { account: "drafty", draftId: d1.json!.draftId });
       expect(send.isError).toBe(true);

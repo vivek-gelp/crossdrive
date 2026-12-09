@@ -48,6 +48,15 @@ Convert, OCR and documents from templates.
   routes; a reconnect keeps the grant). Owner steps: enable the People API, add the two scopes to the consent screen,
   add `Contacts.Read` in Azure. `accounts` reports `contacts`, `status` reports `contactsGranted`.
 - Tool count 82 → 84.
+- **Failure log.** Every failed tool call (rejected arguments, refusals, provider errors; reads and writes) now appends
+  a `failed: true` audit entry with the tool, account, actor, `errorKind` (`validation` or `error`), the error
+  (secrets and URL query strings redacted, at most 500 characters) and allow-listed argument metadata (ids, paths,
+  counts, the mail subject), never bodies, html, cell values, text or base64 content. Capped at 10 per tool and 60 in
+  all per minute per server instance (`droppedFailures` counts the rest); a failed log write never hides the
+  original error. `audit` gains `failedOnly`; `undo` refuses failed entries.
+- **`mail_followups`** (read): sent threads still awaiting a reply, across all Gmail and Outlook accounts in parallel
+  or one `account`: the last message is from the account or an accepted alias, `olderThanDays` (default 3) to
+  `withinDays` (default 30) old; `query`, `excludeAutomated`; per-account errors and `partial`.
 
 ## 1.9.0 (2026-12-04)
 

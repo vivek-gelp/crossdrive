@@ -13,6 +13,13 @@ export function fail(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
+/** Error results that came from a zod validation error inside a handler (read by the failure log, failure-log.ts). */
+const validationResults = new WeakSet<object>();
+
+export function isValidationResult(r: unknown): boolean {
+  return typeof r === "object" && r !== null && validationResults.has(r);
+}
+
 /** Run a handler; any thrown error becomes an isError text result instead of a protocol error. */
 export function wrap<A>(fn: (args: A, ctx: ServerContext) => Promise<unknown>) {
   return async (args: A, ctx: ServerContext): Promise<ToolResult> => {
@@ -20,7 +27,9 @@ export function wrap<A>(fn: (args: A, ctx: ServerContext) => Promise<unknown>) {
       const out = await fn(args, ctx);
       return text(out);
     } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e));
+      const r = fail(e instanceof Error ? e.message : String(e));
+      if (e instanceof z.ZodError) validationResults.add(r);
+      return r;
     }
   };
 }

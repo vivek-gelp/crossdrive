@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
-import { readAudit } from "./audit";
+import { readAudit } from "./testing/audit";
 import { FOLDER_MIME, SHORTCUT_MIME } from "./drive";
 import { transfer, type TransferPlan, type TransferResult } from "./providers/transfer";
 import { setStore } from "./store";

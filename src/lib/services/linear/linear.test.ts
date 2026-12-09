@@ -2,7 +2,8 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setAccountMode } from "../../accounts";
-import { readAudit } from "../../audit";
+import { readAudit } from "../../testing/audit";
+import { readAudit as readAuditAll } from "../../audit";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
 import { accountStatus } from "../../status";
 import { getAccount, setStore, upsertAccount, type Account } from "../../store";
@@ -299,7 +300,7 @@ describe("Linear accounts", () => {
     expect(err).not.toContain(wrong);
     await connectTokenService(linear, new URLSearchParams({ label: "acme-x", apiKey: LINEAR_KEY }), "o@example.com");
     expect(await getAccount("acme-x")).toMatchObject({ provider: "linear", mode: "read", mail: "off", email: "ada@example.com", service: { identity: "ada@example.com", detail: "Acme (linear.app/acme)" } });
-    expect(JSON.stringify(await readAudit(10))).not.toContain(LINEAR_KEY);
+    expect(JSON.stringify(await readAuditAll(10))).not.toContain(LINEAR_KEY);
   });
 
   it("status reports a revoked key without leaking it", async () => {

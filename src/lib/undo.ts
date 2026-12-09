@@ -75,6 +75,7 @@ async function folderPath(c: Ctx, id: string): Promise<string> {
 
 async function undoOne(e: StoredAuditEntry, actor: string, dryRun: boolean): Promise<UndoItem> {
   const base = { entryId: e.id, tool: e.tool, account: e.account, fileId: e.fileId, name: e.name };
+  if (e.failed) return { ...base, status: "refused", message: `cannot undo ${e.tool}: this entry records a failed call, which changed nothing.` };
   if (!(UNDOABLE_TOOLS as readonly string[]).includes(e.tool) || !e.fileId) {
     return { ...base, status: "refused", message: `cannot undo ${e.tool}: ${refusal(e)}` };
   }

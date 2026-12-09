@@ -3,7 +3,7 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { FOLDER_MIME, SHORTCUT_MIME } from "./drive";
 import { registerAllTools, registerReadTools, setDriveFetch } from "./tools";
 import { setStore } from "./store";
-import { readAudit } from "./audit";
+import { readAudit } from "./testing/audit";
 import { canTransferDirectly } from "./permissions";
 import { fakeDrive, memoryStore, type FakeFile } from "./testing/fakeDrive";
 

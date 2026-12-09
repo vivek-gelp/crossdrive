@@ -105,6 +105,13 @@ Agents have deleted data they were told to leave alone. The rule is that safety 
   Drives return an explicit error, folder copies list failures.
 - The append-only audit log records each completed write: tool, account, affected item and actor, grouped by batch id.
   Mail entries also carry the recipients, the subject and attachment file names; never bodies.
+- Failed tool calls (refused arguments, refusals, provider errors; reads and writes) are logged as `failed: true`
+  entries: tool, account, actor, the error with tokens, key=value secrets, JWTs and URL query strings redacted and cut
+  to 500 characters, and argument metadata from an allow-list per tool family (ids, paths, labels, counts and sizes,
+  the mail subject). Keys not on the list are left out, so bodies, html, cell values, document text, descriptions,
+  SQL and base64 content never reach the log. At most 10 per tool and 60 in all per minute per server instance are
+  written (the rest are counted in `droppedFailures`); a failed log write never hides the original error. `undo`
+  refuses failed entries, and `audit` with `failedOnly` lists only them.
 
 ### Ask me first: the approval queue (services, beta)
 

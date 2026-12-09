@@ -7,7 +7,8 @@ import { join } from "node:path";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { readAudit } from "../audit";
+import { readAudit } from "../testing/audit";
+import { readAudit as readAuditAll } from "../audit";
 import { buildInstructions } from "../instructions";
 import { setProviderFetch, setProviderSleep } from "../providers/env";
 import { accountStatus } from "../status";
@@ -546,7 +547,7 @@ describe.each(ids)("service %s", (id) => {
     const st = await accountStatus("fresh");
     expect(st.accounts[0]?.token.ok, st.accounts[0]?.token.error).toBe(true);
     noSecret(JSON.stringify(st));
-    noSecret(JSON.stringify(await readAudit(10)));
+    noSecret(JSON.stringify(await readAuditAll(10)));
   });
 
   it("is named in the MCP instructions when connected", () => {

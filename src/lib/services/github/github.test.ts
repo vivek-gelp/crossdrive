@@ -2,7 +2,8 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { disconnectAccount, setAccountMode } from "../../accounts";
-import { readAudit } from "../../audit";
+import { readAudit } from "../../testing/audit";
+import { readAudit as readAuditAll } from "../../audit";
 import { buildInstructions } from "../../instructions";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
 import { accountStatus } from "../../status";
@@ -223,7 +224,7 @@ describe("GitHub accounts", () => {
     await connectTokenService(github, new URLSearchParams({ label: "gh-x", token: GH_TOKEN, reconnect: "1" }), "o@example.com");
     expect((await getAccount("gh-x")).mode).toBe("write");
     await expect(connectTokenService(github, new URLSearchParams({ label: "personal", token: GH_TOKEN, reconnect: "1" }), "o@example.com")).rejects.toThrow(/already used by a Google Drive account/);
-    expect(JSON.stringify(await readAudit(10))).not.toContain(GH_TOKEN);
+    expect(JSON.stringify(await readAuditAll(10))).not.toContain(GH_TOKEN);
   });
 
   it("status reports a revoked token without leaking it; disconnect removes the credential", async () => {

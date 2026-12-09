@@ -2,7 +2,8 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setAccountMode } from "../../accounts";
-import { readAudit } from "../../audit";
+import { readAudit } from "../../testing/audit";
+import { readAudit as readAuditAll } from "../../audit";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
 import { accountStatus } from "../../status";
 import { getAccount, loadAccounts, setStore, upsertAccount, type Account } from "../../store";
@@ -239,8 +240,8 @@ describe("Slack write tools", () => {
     const r = await call("slack_message_post", { account: "acme", channel: "C1", text: secret });
     const [e] = await readAudit(5);
     expect(e).toMatchObject({ tool: "slack_message_post", service: "slack", target: `C1 (#general)@${String((r.json!.result as { ts: string }).ts)}`, summary: "posted a message" });
-    expect(JSON.stringify(await readAudit(5))).not.toContain("acquisition");
-    expect(JSON.stringify(await readAudit(5))).not.toContain(SLACK_USER_TOKEN);
+    expect(JSON.stringify(await readAuditAll(5))).not.toContain("acquisition");
+    expect(JSON.stringify(await readAuditAll(5))).not.toContain(SLACK_USER_TOKEN);
   });
 
   it("slack_message_schedule: future window, user token only, says the person can cancel it", async () => {

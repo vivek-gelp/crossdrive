@@ -61,7 +61,7 @@ Each rule is enforced in code before any provider is called, not requested in a 
 - **Ask me first.** Set a service label (Slack, Telegram, WhatsApp, Instagram, GitHub, ...) to Ask me first and the AI's messages, posts and changes wait in your Outbox, shown exactly as they would be sent, until you approve them. No tool can approve for you. If a send's outcome is unclear (a timeout after the service accepted it), the item is marked "may have been sent" and needs a second confirmation.
 - **Dry runs.** Most write tools accept `dryRun`, and `batch` and `transfer` preview by default. Sending mail has no dry run: that is what draft mode is for.
 - **Undo.** Moves, renames, trashes and untrashes can be reversed from the audit log. Copies, shares and sent mail cannot.
-- **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Never file contents, mail bodies or tokens.
+- **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Failed calls are logged too (`failed: true`, the error with secrets removed, ids and counts only), so you can see why something did not happen. Never file contents, mail bodies or tokens.
 
 ### Who it is for
 
@@ -104,7 +104,7 @@ compares the other ways, including ones that need no new software.
 |---|---|
 | **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`; only when you grant Contacts, `contacts.readonly` and `contacts.other.readonly` (read only). No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
 | **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in your own store: a free Supabase project (recommended) or a private Vercel Blob store. The key is an environment variable only you hold. |
-| **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
+| **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Every failed tool call: the error (secrets and URL query strings removed) and argument ids and counts. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
 | **Defaults** | No permanent delete (trash only). Mail is draft-only for new accounts, and new accounts start read + write: switch a work account to read-only on its card right after connecting it. A "disconnect everything" button revokes every token. |
 
 ## What has been tested
@@ -345,7 +345,7 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 
 ## Tools
 
-87 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+88 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -364,7 +364,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `permissions` | read | Who has access to a file |
 | `duplicates` | read | Duplicate groups within or across accounts, with a suggested keeper |
 | `changes` | read | Files modified since a time, across accounts |
-| `audit` | read | Recent write-log entries |
+| `audit` | read | Recent write-log entries, and failed calls (`failedOnly`) |
 | `mkdir` | write | Create a folder (idempotent) |
 | `put` | write | Upload small content, or stream a web file into Drive |
 | `upload_begin`, `upload_finish` | write | Pre-authorised large upload from the client's machine, or a browser upload link (`/upload/<token>`, owner sign-in, one file, 30 minutes) whose file `upload_finish {uploadId}` returns |
@@ -383,6 +383,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `doc_from_template` | write | Fill `{{key}}` placeholders in a copy of a Google Doc or Word template; keep the Doc, a PDF or both; unfilled placeholders reported |
 | `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail or Outlook search, read, label list, attachment text |
 | `mail_drafts`, `mail_aliases` | read | List drafts; list the send-as addresses usable as `from` |
+| `mail_followups` | read | Sent threads still awaiting a reply, across all mail accounts |
 | `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML; Drive, generated or inline (`cid:`) attachments |
 | `mail_draft_update`, `mail_draft_discard` | write | Replace a draft's content; move a draft to Trash (never a permanent delete) |
 | `mail_send`, `mail_reply`, `mail_forward` | write | Send, reply or forward (with the original attachments); only for accounts whose mail mode is `send`, or as a draft; `sendAt` schedules it as a real draft sent at that time |
