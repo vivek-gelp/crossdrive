@@ -503,14 +503,17 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     "audit",
     {
       title: "Audit log",
-      description: "Recent write-log entries (newest first), each with a stable id. Optional date YYYY-MM-DD. Entries from one batch call share a batchId. Pass an id or batchId to undo to reverse move/rename/trash/untrash.",
+      description:
+        "Recent write-log entries (newest first), each with a stable id. Optional date YYYY-MM-DD. Entries from one batch call share a batchId. Pass an id or batchId to undo to reverse move/rename/trash/untrash. " +
+        "Failed tool calls are logged too, marked failed: true, with errorKind (validation or error), the error (redacted, shortened) and argument metadata (ids, paths, counts; never content); failedOnly=true lists only those. Undo ignores failed entries.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(500).default(50),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        failedOnly: z.boolean().default(false).describe("Only failed tool calls"),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    wrap(async (a) => ({ entries: await readAudit(a.limit, a.date) })),
+    wrap(async (a) => ({ entries: await readAudit(a.limit, a.date, undefined, a.failedOnly ? "only" : "include") })),
   );
 
   server.registerTool(

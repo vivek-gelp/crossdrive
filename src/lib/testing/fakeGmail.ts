@@ -167,7 +167,7 @@ function toMessage(m: FakeMessageSpec, format: string, metadataHeaders: string[]
   return { id: m.id, threadId: m.threadId, labelIds: m.labelIds ?? ["INBOX"], snippet: m.snippet ?? (m.text ?? "").slice(0, 60), internalDate: String(m.date), payload: payloadOf(m, format, metadataHeaders, volatile) };
 }
 
-/** Tiny Gmail query evaluator: from:, to:, subject:, is:unread, has:attachment, label:/in:, and bare words against subject/text. */
+/** Tiny Gmail query evaluator: from:, to:, subject:, is:unread, has:attachment, newer_than:/older_than: (days), label:/in:, and bare words against subject/text. */
 function matches(m: FakeMessageSpec, q: string): boolean {
   const labels = m.labelIds ?? ["INBOX"];
   for (const tok of q.split(/\s+/).filter(Boolean)) {
@@ -186,6 +186,12 @@ function matches(m: FakeMessageSpec, q: string): boolean {
       if (!labels.includes("UNREAD")) return false;
     } else if (op === "has" && v === "attachment") {
       if (!m.attachments?.length) return false;
+    } else if (op === "newer_than" || op === "older_than") {
+      const days = /^(\d+)d$/.exec(v);
+      if (days) {
+        const cut = Date.now() - Number(days[1]) * 86_400_000;
+        if (op === "newer_than" ? m.date < cut : m.date >= cut) return false;
+      }
     } else if (op === "label" || op === "in") {
       if (v !== "anywhere" && !labels.map((l) => l.toLowerCase()).includes(v)) return false;
     }

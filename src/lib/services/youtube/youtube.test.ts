@@ -1,7 +1,7 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readAudit } from "../../audit";
+import { readAudit } from "../../testing/audit";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
 import { getAccount, setStore, upsertAccount, type Account } from "../../store";
 import { memoryStore } from "../../testing/fakeDrive";

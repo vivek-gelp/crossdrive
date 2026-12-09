@@ -149,8 +149,15 @@ export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, cat
       return json({ id: `fld-${m[1]}`, totalItemCount: inFolder.length, unreadItemCount: inFolder.filter((x) => x.isRead === false).length });
     }
     if (path === "/mailFolders/sentitems/messages" && method === "GET") {
-      const f = /internetMessageId eq '(.*)'$/.exec(url.searchParams.get("$filter") ?? "");
-      return json({ value: [...box.values()].filter((x) => x.folder === "sentitems" && x.internetMessageId === f?.[1]?.replace(/''/g, "'")).map((x) => view(x, select)) });
+      const filter = url.searchParams.get("$filter") ?? "";
+      const sentInFolder = [...box.values()].filter((x) => x.folder === "sentitems").sort((a, b) => b.date - a.date);
+      const top = Number(url.searchParams.get("$top") ?? 10);
+      const since = /^sentDateTime ge (\S+)$/.exec(filter);
+      if (since) return json({ value: sentInFolder.filter((x) => x.date >= Date.parse(since[1]!)).slice(0, top).map((x) => view(x, select)) });
+      const search = url.searchParams.get("$search");
+      if (search) return json({ value: sentInFolder.filter((x) => matchesKql(x, search)).slice(0, top).map((x) => view(x, select)) });
+      const f = /internetMessageId eq '(.*)'$/.exec(filter);
+      return json({ value: sentInFolder.filter((x) => x.internetMessageId === f?.[1]?.replace(/''/g, "'")).map((x) => view(x, select)) });
     }
     if (path === "/outlook/masterCategories") return json({ value: categories.map((displayName) => ({ displayName })) });
 

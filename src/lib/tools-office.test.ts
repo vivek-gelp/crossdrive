@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
-import { readAudit } from "./audit";
+import { readAudit } from "./testing/audit";
+import { readAudit as readAuditAll } from "./audit";
 import { appendRequests, countOccurrences, DOC_MIME, parseMarkdown, type GoogleDocument } from "./docs";
 import { FOLDER_MIME } from "./drive";
 import { serviceDisabled, serviceDisabledMessage } from "./office-api";
@@ -225,7 +226,7 @@ describe("sheet_* and doc_* tools", () => {
     expect(office.sheets.leads!.tabs[0]!.rows[1]).toEqual(["Ann", "new@x"]);
     expect(writes(office)[0]!.params.get("valueInputOption")).toBe("RAW");
     expect((await readAudit(1))[0]).toMatchObject({ tool: "sheet_update", summary: "updated 1 cells in 1 rows" });
-    expect(JSON.stringify(await readAudit(1))).not.toMatch(/new@x/);
+    expect(JSON.stringify(await readAuditAll(1))).not.toMatch(/new@x/);
     const big = Array.from({ length: 101 }, () => Array.from({ length: 100 }, () => 1));
     expect((await call(tools, "sheet_update", { account: "work", fileId: "leads", range: "Leads!A1", values: big })).text).toMatch(/at most 10000/);
   });

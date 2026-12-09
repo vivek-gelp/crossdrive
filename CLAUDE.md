@@ -44,8 +44,9 @@ before opening a pull request.
 | `src/lib/ops.ts`, `batch.ts`, `permissions.ts`, `copytree.ts`, `upload.ts`, `duplicates.ts`, `changes.ts` | Write and read logic shared by single tools and `batch` |
 | `src/lib/drive.ts`, `gmail.ts`, `google.ts` | Google REST clients and OAuth helpers |
 | `src/lib/mail.ts`, `mime.ts` | Mail composition, attachments, MIME building |
+| `src/lib/mail-followups.ts` | `mail_followups`: sent threads awaiting a reply (Gmail `in:sent` search or Outlook Sent Items, then headers only), per-account errors and `partial` |
 | `src/lib/mail-schedule.ts`, `mail-merge.ts` | Scheduled mail (`sendAt`: a real draft plus an encrypted `mailsched/` row without subject or body; `dispatchDueMail`, called by `/api/cron/dispatch` after the kit's `dispatchDue`; states scheduled, missed, failed, unknown, gone) and `mail_merge` (templates, sheet or inline rows, dry run by default, daily cap `mergecap/`, resume cursor, status column) |
-| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`; `supabaseKeyProblem` refuses a publishable or anon key), append-only audit log |
+| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`; `supabaseKeyProblem` refuses a publishable or anon key), append-only audit log; `failure-log.ts` adds a `failed` entry for every failed tool call (applied in `guard.ts` `withResultGuard`; redacted error, allow-listed argument metadata, per-minute cap) |
 | `src/lib/jwt.ts`, `oauth.ts` | HS256 JWT artefacts with a `use` claim; OAuth logic |
 | `src/lib/paths.ts`, `naming.ts`, `readers.ts` | `label:/path` resolution, optional naming rule, PDF/docx/xlsx/text extraction |
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |

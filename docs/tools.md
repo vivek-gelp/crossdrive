@@ -1,6 +1,6 @@
 # Tool reference
 
-Crossdrive registers 82 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 83 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
@@ -67,7 +67,7 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | `permissions` | read | Who has access to a file: email, role, type, pending owner, expiry. A temporary copy grant that has not been removed is marked `temporary: true`. Without `fileId` (or with `leftovers: true`), the temporary copy grants on that account that Drive still shows, each checked against Drive, with how to remove it |
 | `duplicates` | read | Duplicate groups by hash or name and size, within one account (optionally under `path` or `folderId`), sorted by wasted bytes, with a suggested keeper. With `acrossAccounts`: the same md5 and size in two or more accounts. `accounts` picks the accounts (default: all Google accounts; OneDrive, Dropbox and Supabase accounts are then listed under `skipped`), and `path`/`paths` (`label:/folder`) or `account` + `folderId` limit an account to one folder tree. Groups come `limit` at a time (default 25) with `page.totalGroups`, `page.hasMore` and `page.cursor`. `minSize` drops small files |
 | `changes` | read | Files modified since `24h`, `7d` or a date, across Google accounts, newest first. Without `accounts`, OneDrive, Dropbox and Supabase accounts are skipped and listed under `skipped` |
-| `audit` | read | Recent write-log entries, newest first (last 60 days, or one `date`); `batchId` groups the entries of one batch |
+| `audit` | read | Recent write-log entries, newest first (last 60 days, or one `date`); `batchId` groups the entries of one batch. Failed tool calls appear marked `failed: true` with `errorKind` (`validation` or `error`), the error (secrets and URL query strings redacted, at most 500 characters), `readOnly` for reads and `args` (allow-listed ids, paths, counts and the mail subject; never bodies, html, cell values, text or base64); `failedOnly: true` lists only those. At most 10 per tool and 60 in all per minute per server instance are kept; the next entry carries `droppedFailures`. `undo` refuses failed entries |
 
 ## Writing files
 
@@ -122,6 +122,7 @@ decides which of them work.
 | Tool | Access | Description |
 |---|---|---|
 | `mail_search` | read | Gmail search syntax (`from:`, `subject:`, `has:attachment`, `is:unread`, `newer_than:7d`); threads newest first; paged |
+| `mail_followups` | read | Threads awaiting a reply: the last message is from the account (its address or an accepted send-as alias), at least `olderThanDays` old (default 3, max 60) and within `withinDays` (default 30, max 90). All mail accounts in parallel or one `account`; Gmail and Outlook; `query` narrows (Gmail syntax, KQL for Outlook); `excludeAutomated` (default true) skips threads sent only to noreply/notifications addresses. Up to 100 sent threads examined per account (`examinedCapped`), 20 s per account, per-account `errors`, `partial` and `skipped`. Returns account, threadId, subject, to, lastSentAt, daysWaiting, messageCount and webLink, longest waiting first; headers only, wrapped as untrusted |
 | `mail_read` | read (write with `saveAttachmentsTo`) | One message or a whole thread; bodies as plain text, never raw HTML; attachment metadata. `saveAttachmentsTo` (full access only) saves attachments to Drive; a read-only token that sends it gets an error and nothing is saved. Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_attachment` | read (write with `saveTo`) | One attachment, selected by `messageId` plus `partId`, `index` or `filename`: text for PDF, docx, xlsx, csv and txt, or saved to Drive with `saveTo` (full access only; refused with an error on a read-only token). Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_labels` | read | All labels with ids and unread counts |
