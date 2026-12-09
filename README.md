@@ -19,7 +19,7 @@ Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more,
 choice. Self-hosted MCP server, open source.
 
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
-account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs and Google Calendar today; in beta, Outlook, OneDrive, Dropbox,
+account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs, Google Calendar and Google Contacts today; in beta, Outlook, OneDrive, Dropbox,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
 Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
 YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
@@ -41,6 +41,9 @@ chat app, decides what the AI may do with them.
   docs. Needs the Sheets and Docs APIs enabled; no new consent.
 - **Calendar.** Events across all accounts, free/busy with free slots, create and update events with Meet or Teams
   links, respond to invitations. Optional grant: Reconnect (grant Calendar) on `/connect`. No delete.
+- **Contacts.** Find people across every account's contacts and "Other contacts" (people you have e-mailed), and turn
+  names like "Shashank IREDA" into ranked addresses for To: fields. Read only. Optional grant: Reconnect (grant
+  Contacts) on `/connect`.
 
 See [docs/CHANGELOG.md](docs/CHANGELOG.md) for details and the owner steps.
 
@@ -96,7 +99,7 @@ compares the other ways, including ones that need no new software.
 
 | | |
 |---|---|
-| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`. No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
+| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`; only when you grant Contacts, `contacts.readonly` and `contacts.other.readonly` (read only). No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
 | **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in your own store: a free Supabase project (recommended) or a private Vercel Blob store. The key is an environment variable only you hold. |
 | **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
 | **Defaults** | No permanent delete (trash only). Mail is draft-only for new accounts, and new accounts start read + write: switch a work account to read-only on its card right after connecting it. A "disconnect everything" button revokes every token. |
@@ -241,6 +244,11 @@ account in parallel, find a free slot across all of them with `calendar_freebusy
 Meet or Teams link) and accept or decline invitations. Nobody is e-mailed unless the request asks for it, and there is
 no delete or cancel tool.
 
+**Contacts (optional grant, read only).** `contacts_find` searches saved contacts and "Other contacts" (people the
+account has e-mailed) on every Google account granted Contacts, and in beta Outlook contacts, merged and de-duplicated
+by e-mail. `contacts_resolve` turns names into ranked addresses with an `ambiguous` flag, so the AI can fill To: fields
+and show you the addresses before anything is sent.
+
 **Large files.** `upload_begin` returns a pre-authorised Drive upload URL so the bytes go from your computer straight to
 Google. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
 
@@ -320,7 +328,7 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 
 ## Tools
 
-82 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+84 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -364,6 +372,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `mail_label_create` | write | Create a Gmail label (idempotent) |
 | `calendar_list`, `calendar_events`, `calendar_freebusy` | read | Calendars, events across accounts, busy blocks and free slots (needs the account's Calendar grant) |
 | `calendar_event_create`, `calendar_event_update`, `calendar_event_respond` | write | Create or change events, respond to invitations; `dryRun`; no delete or cancel |
+| `contacts_find`, `contacts_resolve` | read | Search contacts and "Other contacts" across accounts (de-duplicated by e-mail); resolve names to ranked addresses (needs the account's Contacts grant) |
 | `transfer` (beta) | write | Copy or move files and trees between any two accounts, across providers |
 | `cloud_list`, `cloud_find`, `cloud_read` (beta) | read | List, search and read on OneDrive and Dropbox accounts |
 | `cloud_mkdir`, `cloud_move`, `cloud_rename`, `cloud_trash` (beta) | write | Write operations on OneDrive and Dropbox accounts |

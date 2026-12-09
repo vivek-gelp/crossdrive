@@ -114,6 +114,22 @@ export function calendarGranted(a: Pick<Account, "scopes" | "provider">): boolea
   return false;
 }
 
+/** Google contacts scopes (read only), as short names: saved contacts and "Other contacts" (people the account has e-mailed). */
+export const CONTACTS_SCOPE_NAMES = ["contacts.readonly", "contacts.other.readonly"] as const;
+/** Microsoft Graph scope the Outlook contacts tools need. */
+export const MS_CONTACTS_SCOPE_NAMES = ["Contacts.Read"] as const;
+
+/**
+ * Whether the contacts_* tools can work on this account: either Google contacts scope (Google's granular consent lets
+ * the owner untick one; only the granted sources are searched), Contacts.Read on Microsoft.
+ */
+export function contactsGranted(a: Pick<Account, "scopes" | "provider">): boolean {
+  const p = accountProvider(a);
+  if (p === "google") return CONTACTS_SCOPE_NAMES.some((s) => accountScopes(a).includes(s));
+  if (p === "microsoft") return MS_CONTACTS_SCOPE_NAMES.every((s) => (a.scopes ?? []).includes(s));
+  return false;
+}
+
 const ACCOUNTS_PATH = "accounts.enc";
 
 // ---- raw text store ---------------------------------------------------------

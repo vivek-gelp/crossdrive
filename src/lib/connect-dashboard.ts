@@ -252,6 +252,11 @@ export function calendarOffer(a: Pick<AccountStatus, "provider" | "calendarGrant
   return (a.provider === "google" || a.provider === "microsoft") && a.calendarGranted !== true;
 }
 
+/** Whether the card offers "Reconnect (grant Contacts)": a Google or Microsoft account without the contacts grant. */
+export function contactsOffer(a: Pick<AccountStatus, "provider" | "contactsGranted">): boolean {
+  return (a.provider === "google" || a.provider === "microsoft") && a.contactsGranted !== true;
+}
+
 /** Things on one account that the owner should act on. */
 export function accountAttention(a: AccountStatus): string[] {
   const out: string[] = [];

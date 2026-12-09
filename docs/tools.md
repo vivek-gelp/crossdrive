@@ -1,6 +1,6 @@
 # Tool reference
 
-Crossdrive registers 82 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 84 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
@@ -13,7 +13,8 @@ run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_dra
 The Drive and sharing tools work on Google accounts only; given a OneDrive or Dropbox label they return an error
 that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
 accounts; see [Outlook accounts](#outlook-accounts-beta). The calendar tools work on Google and Microsoft (BETA)
-accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
+accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). The contacts tools (read only) work on
+Google and Microsoft (BETA) accounts that were granted Contacts; see [Contacts](#contacts-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
 every other tool refuses them, and the `supabase_*` tools refuse every other label; see
 [Supabase organisations](#supabase-organisations-beta).
 
@@ -50,8 +51,8 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), `contacts` (Contacts granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, `contactsGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing
@@ -312,6 +313,30 @@ a meeting is created or changed, so creating or updating an event with attendees
 the allow-list); `none` is refused rather than silently sending. Responses honour `sendUpdates` (`none` responds
 without telling the organizer). Recurrence is refused. `q` filters the returned page (Graph has no calendar search).
 Times come back in UTC.
+
+## Contacts (Google and Outlook)
+
+Contacts is an optional, read-only grant per account. On `/connect`, a Google or Microsoft account without it shows
+**Reconnect (grant Contacts)**; new connections can tick **Also grant Contacts** (off by default). Google asks for
+`https://www.googleapis.com/auth/contacts.readonly` (saved contacts) and
+`https://www.googleapis.com/auth/contacts.other.readonly` ("Other contacts": people the account has e-mailed, usually
+the most useful source); either one counts as the grant and only the granted sources are searched. Microsoft asks for
+`Contacts.Read`. `accounts` and `status` report whether it is granted. Without the grant both tools refuse the account
+with that instruction, before any call to Google or Microsoft. On Google the People API must be enabled in your Cloud
+project; if it is not, the tools say so (Google answers `SERVICE_DISABLED`).
+
+Nothing is written, so nothing is audited. Names, companies and titles come back wrapped as untrusted data; each person
+carries at most 5 addresses and 5 phone numbers. Google answers searches from a cache that an empty warm-up search
+refreshes; Crossdrive sends it once per account and source per server instance (at most hourly).
+
+| Tool | Access | Description |
+|---|---|---|
+| `contacts_find` | read | `query` (name, e-mail fragment or company), optional `account` (omit for every account with the grant in parallel: per-account `errors`, `partial`, 20 s timeout, accounts without the grant in `skipped`), `limit` (default 20, max 50). Results are merged across accounts and de-duplicated by e-mail: `name`, `emails` (with `type`), `phones`, `organization`, `title`, `seenIn` (labels of the accounts that know the person), `source` (`contacts` = saved, `other` = only e-mailed), `updated` |
+| `contacts_resolve` | read | `names`: up to 10 names or partial strings such as `["Shashank IREDA", "Mugunthan"]`; `candidates` per name (default 3). Ranked: exact name or e-mail match, then name words, then company or e-mail domain (a word that matches nothing rules a person out); saved contacts, people several accounts know and recent changes break ties. Each result: `candidates` (`name`, `email`, `emails`, `organization`, `seenIn`, `source`, `score`, `why`), `best` when not ambiguous, `ambiguous`. The AI must show the user the resolved addresses before sending |
+
+**Outlook (BETA).** Tested only against an in-memory fake of Microsoft Graph. Searches `/me/contacts` with `$search`;
+a mailbox that refuses it gets a `$filter` on the start of the name, company or address. Saved contacts only (Outlook has
+no "Other contacts").
 
 ## Other providers (beta)
 

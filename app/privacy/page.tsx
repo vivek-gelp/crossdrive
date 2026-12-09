@@ -60,6 +60,12 @@ export default function Privacy() {
           same file operations; on Microsoft accounts, Outlook mail with the same rules as Gmail.
         </li>
         <li>
+          <strong>Contacts (Google and, in beta, Outlook; only if you grant it for an account):</strong> names, e-mail
+          addresses, phone numbers, companies and job titles of saved contacts and, on Google, &quot;Other contacts&quot;
+          (people the account has e-mailed), read only, to find people and suggest addresses for mail. Nothing is
+          changed or stored.
+        </li>
+        <li>
           <strong>Supabase organisations (beta):</strong> the organisation&apos;s projects, their database schemas,
           logs, advisors and the results of read-only queries; changes only at the level the operator sets.
         </li>

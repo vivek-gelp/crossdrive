@@ -170,6 +170,15 @@ describe("connect flows", () => {
     expect(upserts.at(-1)!.scopes).not.toContain("Mail.Send");
   });
 
+  it("Microsoft with contacts: Contacts.Read in the consent, the state and the stored scopes", async () => {
+    const url = new URL(await connectStartUrl("microsoft", "work", "admin@example.com", undefined, false, false, true));
+    expect(url.searchParams.get("scope")).toBe("offline_access Files.ReadWrite.All User.Read Contacts.Read");
+    const state = url.searchParams.get("state")!;
+    expect((await verifyProviderState(state, "microsoft")).contacts).toBe(true);
+    expect(await connectCallback("microsoft", new URLSearchParams({ state, code: "code-work" }), "admin@example.com")).toBe("work");
+    expect(upserts.at(-1)!.scopes).toContain("Contacts.Read");
+  });
+
   it("Dropbox: offline access, PKCE; refuses another admin's state and a label held by another provider", async () => {
     const url = new URL(await connectStartUrl("dropbox", "client-a", "admin@example.com"));
     expect(url.searchParams.get("token_access_type")).toBe("offline");
