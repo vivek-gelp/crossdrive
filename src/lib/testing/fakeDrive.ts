@@ -27,6 +27,10 @@ export interface FakeFile extends DriveFile {
   sharedWithMe?: boolean;
   /** Bytes served for `alt=media` downloads (utf8). Google-native files export as `PDF(<name>)`. */
   content?: string;
+  /** Served for non-PDF exports (e.g. text/plain) of a Google-native file instead of `PDF(<name>)`. */
+  exportText?: string;
+  /** Text Drive's OCR "finds" when this PDF/image is copied into a Google Doc (becomes the Doc's exportText). */
+  ocrText?: string;
 }
 
 export interface Recorded {
@@ -59,6 +63,8 @@ export interface FakeDrive {
   queries: string[];
   /** Resumable upload sessions by upload_id. */
   sessions: Record<string, FakeUploadSession>;
+  /** Called after every files.copy with the source and the new file (fakeOffice keeps its documents in step). */
+  copyHooks: ((src: FakeFile, copy: FakeFile) => void)[];
 }
 
 export function memoryStore(): TextStore {
@@ -115,6 +121,8 @@ export interface FakeDriveOpts {
   rejectExpiration?: boolean;
   /** permissions.delete answers this status (e.g. 500) instead of removing the permission. */
   failRemovePermissionWith?: number;
+  /** files.export of these ids answers Drive's 403 "too large to be exported". */
+  exportTooLargeIds?: string[];
   /** Serve non-Google URLs (e.g. a `sourceUrl` for put); undefined falls through to a 404. */
   external?: (url: URL, init?: RequestInit) => Response | Promise<Response> | undefined;
 }
@@ -124,6 +132,7 @@ export function fakeDrive(specs: FakeAccountSpec[], files: Record<string, FakeFi
   const log: Recorded[] = [];
   const queries: string[] = [];
   const sessions: Record<string, FakeUploadSession> = {};
+  const copyHooks: ((src: FakeFile, copy: FakeFile) => void)[] = [];
 
   const byLabel = new Map(specs.map((s) => [s.label, s]));
   /** `${email}:${fileId}` -> number of direct requests for that file, for inheritDelay. */
@@ -342,21 +351,23 @@ export function fakeDrive(specs: FakeAccountSpec[], files: Record<string, FakeFi
       if (src.copyRequiresWriterPermission && role !== "owner" && role !== "writer") {
         return json({ error: { message: "The copy, print and download options are disabled for readers of this file" } }, 403);
       }
-      const b = body as { name?: string; parents: string[] };
+      const b = body as { name?: string; parents: string[]; mimeType?: string };
       const id = nextId("copy");
       const parent = files[b.parents[0]!];
+      const converted = !!b.mimeType && b.mimeType !== src.mimeType;
       const f: FakeFile = {
         id,
         name: b.name ?? src.name,
-        mimeType: src.mimeType,
-        size: src.size,
-        md5Checksum: src.md5Checksum,
+        mimeType: b.mimeType ?? src.mimeType,
+        ...(converted ? {} : { size: src.size, md5Checksum: src.md5Checksum }),
+        ...(converted && b.mimeType === "application/vnd.google-apps.document" ? { exportText: src.ocrText ?? src.content ?? "" } : src.exportText !== undefined ? { exportText: src.exportText } : {}),
         parents: b.parents,
         owners: parent?.driveId ? undefined : [{ emailAddress: spec.email }],
         driveId: parent?.driveId,
         modifiedTime: "2026-11-09T12:00:00.000Z",
       };
       files[id] = f;
+      for (const h of copyHooks) h(src, f);
       return json(view(spec, f));
     }
 
@@ -365,7 +376,9 @@ export function fakeDrive(specs: FakeAccountSpec[], files: Record<string, FakeFi
       const f = files[decodeURIComponent(exportM[1]!)];
       if (!f || !visible(spec, f)) return json({ error: { message: "File not found" } }, 404);
       const mime = url.searchParams.get("mimeType") ?? "application/pdf";
-      return new Response(`PDF(${f.name})`, { status: 200, headers: { "Content-Type": mime } });
+      if (opts.exportTooLargeIds?.includes(f.id)) return json({ error: { code: 403, message: "This file is too large to be exported.", errors: [{ reason: "exportSizeLimitExceeded" }] } }, 403);
+      const out = mime !== "application/pdf" && f.exportText !== undefined ? f.exportText : `PDF(${f.name})`;
+      return new Response(out, { status: 200, headers: { "Content-Type": mime } });
     }
 
     const permM = /^\/drive\/v3\/files\/([^/]+)\/permissions(?:\/([^/]+))?$/.exec(p);
@@ -426,5 +439,5 @@ export function fakeDrive(specs: FakeAccountSpec[], files: Record<string, FakeFi
     return json({ error: { message: `unexpected ${method} ${p}` } }, 500);
   };
 
-  return { fetchImpl: fetchImpl as typeof fetch, files, permissions, log, queries, sessions };
+  return { fetchImpl: fetchImpl as typeof fetch, files, permissions, log, queries, sessions, copyHooks };
 }

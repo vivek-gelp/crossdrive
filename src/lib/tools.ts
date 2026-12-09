@@ -7,6 +7,7 @@ import { executeBatch, MAX_BATCH_OPS, previewBatch, type BatchOp } from "./batch
 import { listChanges, parseSince } from "./changes";
 import { baseUrl } from "./config";
 import { assertWritable, checkName, ctxFor, currentDriveFetch, folderFromPath, inboxFolder, ownerLabel, previewPutTarget, resolvePutTarget, toResult } from "./ctx";
+import { isOcrable } from "./convert";
 import { DEFAULT_CROSS_LIMIT, findCrossAccountDuplicates, MAX_CROSS_LIMIT } from "./crossdup";
 import { DriveClient, FOLDER_MIME, SharedDrivesUnavailableError } from "./drive";
 import { findAcross } from "./find";
@@ -31,6 +32,7 @@ import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./provide
 import { accessTokenFor, accountMail, accountMode, accountProvider, calendarGranted, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerCalendarReadTools, registerCalendarWriteTools } from "./tools-calendar";
+import { registerDocgenWriteTools } from "./tools-docgen";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
 import { registerOfficeReadTools, registerOfficeWriteTools } from "./tools-office";
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
@@ -341,7 +343,8 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       const kind = exportMime ? "text" : pickReader(meta.mimeType, meta.name);
       const size = meta.size ? Number(meta.size) : 0;
       if (kind === "none" || size > MAX_READ_BYTES) {
-        return { ...base, content: null, note: kind === "none" ? "No text reader for this type; open webViewLink." : "File exceeds 25 MB; open webViewLink." };
+        const ocrHint = isOcrable(meta.mimeType, meta.name) ? " For an image, the ocr tool reads its text with Drive's OCR." : "";
+        return { ...base, content: null, note: kind === "none" ? `No text reader for this type; open webViewLink.${ocrHint}` : `File exceeds 25 MB; open webViewLink.${ocrHint}` };
       }
       const { bytes } = await c.drive.download(meta.id, exportMime);
       try {
@@ -948,6 +951,7 @@ export function registerWriteTools(rawServer: McpServer) {
 
   registerMailWriteTools(server);
   registerOfficeWriteTools(server);
+  registerDocgenWriteTools(server);
   registerCalendarWriteTools(server);
   registerProviderWriteTools(server);
   registerSupabaseWriteTools(server);

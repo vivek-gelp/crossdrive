@@ -17,7 +17,8 @@
 import { allowedRecipients, recipientAllowed, bareAddress } from "./access";
 import { appendAudit } from "./audit";
 import { env } from "./config";
-import { compose, loadAttachments, mailAudit, mailCtxFor, mailWebLink, resolveSender, type AttachmentRef } from "./mail";
+import { prepareMergeTemplate, type AttachTemplateSpec, type MergeTemplate } from "./docgen";
+import { compose, loadAttachments, mailAudit, mailCtxFor, mailWebLink, MAX_ATTACHMENT_BYTES, resolveSender, type AttachmentRef } from "./mail";
 import { checkSendAt, listMailSchedules, newScheduleId, scheduleDraft } from "./mail-schedule";
 import { htmlToText } from "./mime";
 import { SCHEDULE_MAX_LEAD_MS, type SendAt } from "./services/schedule";
@@ -28,6 +29,8 @@ import { UNTRUSTED_NOTICE } from "./untrusted";
 
 export const MERGE_MAX_ROWS = 500;
 export const MERGE_DEFAULT_LIMIT = 100;
+/** Default rows per call when every row also generates a document (attachTemplate). */
+export const MERGE_TEMPLATE_DEFAULT_LIMIT = 20;
 export const MERGE_DEFAULT_DAILY_CAP = 400;
 /** A call stops taking rows after this long (the MCP route's maxDuration is 60 s). */
 export const MERGE_BUDGET_MS = 45_000;
@@ -56,6 +59,18 @@ const NAMED_RE = /^[^<>]*<[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>$/;
 
 export function placeholderNames(template: string): string[] {
   return [...template.matchAll(PH_RE)].map((m) => m[1]!.trim());
+}
+
+export interface PlaceholderToken {
+  /** The placeholder exactly as written, e.g. `{{ Name | there }}`. */
+  token: string;
+  name: string;
+  fallback?: string;
+}
+
+/** Every placeholder in `text`, as written (doc_from_template replaces these tokens one by one). */
+export function placeholderTokens(text: string): PlaceholderToken[] {
+  return [...text.matchAll(PH_RE)].map((m) => ({ token: m[0], name: m[1]!.trim(), ...(m[2] !== undefined ? { fallback: m[2] } : {}) }));
 }
 
 function escapeHtml(s: string): string {
@@ -220,6 +235,10 @@ export interface MergeArgs {
   limit?: number;
   startRow?: number;
   trackColumn?: string;
+  /** One generated document per row (doc_from_template with the row's values), attached to that row's message. */
+  attachTemplate?: AttachTemplateSpec;
+  /** Sheet column that receives the link of each row's generated document. */
+  docColumn?: string;
   dryRun?: boolean;
 }
 
@@ -256,13 +275,15 @@ function check(a: MergeArgs) {
   if (mode !== "schedule" && a.sendAt) throw new Error('sendAt is only used with deliver "schedule".');
   if (mode !== "schedule" && a.spacingSeconds) throw new Error('spacingSeconds is only used with deliver "schedule".');
   if (a.trackColumn && !a.sheet) throw new Error("trackColumn needs a sheet source (the status is written back to that sheet).");
+  if (a.docColumn && !a.attachTemplate) throw new Error("docColumn needs attachTemplate (it receives the link of each row's generated document).");
+  if (a.docColumn && !a.sheet) throw new Error("docColumn needs a sheet source (the links are written back to that sheet).");
   return mode;
 }
 
 export async function runMerge(a: MergeArgs, actor: string) {
   const mode = check(a);
   const dryRun = a.dryRun !== false;
-  const limit = Math.min(a.limit ?? MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS);
+  const limit = Math.min(a.limit ?? (a.attachTemplate ? MERGE_TEMPLATE_DEFAULT_LIMIT : MERGE_DEFAULT_LIMIT), MERGE_MAX_ROWS);
   const startRow = Math.max(1, a.startRow ?? 1);
   const c = await mailCtxFor(a.account, mode === "draft" ? "draft" : "send");
   const base = mode === "schedule" ? checkSendAt(a.sendAt!) : undefined;
@@ -273,6 +294,7 @@ export async function runMerge(a: MergeArgs, actor: string) {
   const emailCol = (a.emailColumn ?? "email").trim().toLowerCase();
   const ccCol = a.ccColumn?.trim().toLowerCase();
   const trackCol = a.trackColumn?.trim().toLowerCase();
+  const docCol = a.docColumn?.trim().toLowerCase();
 
   const templateProblems: string[] = [];
   if (!lc.has(emailCol)) templateProblems.push(`emailColumn "${emailCol}" is not a column. Available columns: ${listCols()}`);
@@ -281,16 +303,28 @@ export async function runMerge(a: MergeArgs, actor: string) {
   const unknown = [...new Set([a.subject, a.body ?? "", a.html ?? ""].flatMap(placeholderNames).filter((n) => !lc.has(n.toLowerCase())))];
   if (unknown.length) templateProblems.push(`Unknown placeholder${unknown.length === 1 ? "" : "s"} ${unknown.map((n) => `{{${n}}}`).join(", ")}. Available columns: ${listCols()}`);
 
-  // Track column: where it is, and whether the sheet's account may write it (checked before anything is sent).
+  if (docCol && !lc.has(docCol)) templateProblems.push(`docColumn "${docCol}" is not a column; add that header to the sheet first. Available columns: ${listCols()}`);
+  const gen: MergeTemplate | undefined = a.attachTemplate ? await prepareMergeTemplate(a.attachTemplate, a.account, src.columns, emailCol) : undefined;
+  if (gen) templateProblems.push(...gen.problems);
+
+  // Track and doc columns: where they are, and whether the sheet's account may write them (checked before anything is sent).
   let track: { letter: string; account: string } | undefined;
-  if (trackCol && src.sheet && lc.has(trackCol)) {
-    const offset = src.sheet.header.indexOf(trackCol);
+  let docTrack: { letter: string } | undefined;
+  let sheetWritable: string | undefined;
+  if (src.sheet && ((trackCol && lc.has(trackCol)) || (docCol && lc.has(docCol)))) {
     try {
       await officeTarget(src.sheet.c, src.sheet.fileId, "sheet", true);
-      track = { letter: colLetters(src.sheet.startCol + offset), account: src.sheet.account };
     } catch (e) {
-      templateProblems.push(`trackColumn: ${src.sheet.account} cannot write ${src.sheet.name}: ${e instanceof Error ? e.message : String(e)}`);
+      sheetWritable = `${src.sheet.account} cannot write ${src.sheet.name}: ${e instanceof Error ? e.message : String(e)}`;
     }
+  }
+  if (trackCol && src.sheet && lc.has(trackCol)) {
+    if (sheetWritable) templateProblems.push(`trackColumn: ${sheetWritable}`);
+    else track = { letter: colLetters(src.sheet.startCol + src.sheet.header.indexOf(trackCol)), account: src.sheet.account };
+  }
+  if (docCol && src.sheet && lc.has(docCol)) {
+    if (sheetWritable) templateProblems.push(`docColumn: ${sheetWritable}`);
+    else docTrack = { letter: colLetters(src.sheet.startCol + src.sheet.header.indexOf(docCol)) };
   }
 
   // Per-row checks over the whole list (duplicates count across slices).
@@ -318,6 +352,8 @@ export async function runMerge(a: MergeArgs, actor: string) {
         const refused = [to, ...cc].filter((x) => x && validAddress(x) && !recipientAllowed(x, allow));
         if (refused.length) problems.push(`not an allowed recipient: ${refused.map(bareAddress).join(", ")}`);
       }
+      const docProblem = gen?.rowProblem(r);
+      if (docProblem) problems.push(docProblem);
     }
     const done = trackCol ? (r[trackCol] ?? "").trim() : "";
     return { row, to, cc, problems, empty, ...(trackCol && STATUS_DONE_RE.test(done) ? { done } : {}) };
@@ -349,7 +385,15 @@ export async function runMerge(a: MergeArgs, actor: string) {
     const previews = sendable.slice(0, 3).map((p) => {
       const m = rendered(p);
       const text = m.body ?? htmlToText(m.html ?? "");
-      return { row: p.row, to: p.to, ...(p.cc.length ? { cc: p.cc } : {}), subject: m.subject, preview: text.slice(0, PREVIEW_CHARS), ...(text.length > PREVIEW_CHARS ? { previewTruncated: true } : {}) };
+      return {
+        row: p.row,
+        to: p.to,
+        ...(p.cc.length ? { cc: p.cc } : {}),
+        subject: m.subject,
+        preview: text.slice(0, PREVIEW_CHARS),
+        ...(text.length > PREVIEW_CHARS ? { previewTruncated: true } : {}),
+        ...(gen ? { generatedAttachment: gen.fileName(src.rows[p.row - 1]!) } : {}),
+      };
     });
     return {
       dryRun: true,
@@ -371,6 +415,8 @@ export async function runMerge(a: MergeArgs, actor: string) {
       ...(sending ? { dailyCap: { cap: cap.cap, day: capDay, usedByMerges: used, remaining: Math.max(0, cap.cap - used) } } : {}),
       ...(base && sendable.length ? { schedule: { first: sendAtFor(0)!.at, last: sendAtFor(sendable.length - 1)!.at } } : {}),
       ...(track ? { trackColumn: { column: a.trackColumn, letter: track.letter, writesTo: `${src.sheet!.name}` } } : {}),
+      ...(gen ? { attachTemplate: gen.info } : {}),
+      ...(docTrack ? { docColumn: { column: a.docColumn, letter: docTrack.letter, writesTo: `${src.sheet!.name}` } } : {}),
       ...(slice.length && slice[slice.length - 1]!.row < plans.length ? { next: { startRow: slice[slice.length - 1]!.row + 1 } } : {}),
       hint: "Nothing was written. Fix the problems (rows with problems are skipped), then call again with dryRun=false.",
     };
@@ -384,80 +430,102 @@ export async function runMerge(a: MergeArgs, actor: string) {
   const preloaded = await loadAttachments(a.attachments, a.account);
   let waiting = mode === "schedule" ? (await listMailSchedules(a.account)).filter((r) => r.state === "scheduled").length : 0;
   const counts = { drafted: 0, sent: 0, scheduled: 0, skipped: 0, failed: 0, alreadyDone: 0 };
-  const results: { row: number; to: string; status: string; draftId?: string; messageId?: string; scheduleId?: string; sendAt?: string; error?: string }[] = [];
+  const results: { row: number; to: string; status: string; draftId?: string; messageId?: string; scheduleId?: string; sendAt?: string; document?: { fileId: string; name: string }; error?: string }[] = [];
   const statuses: (string | null)[] = [];
+  const docLinks = new Map<number, string>();
   let stoppedBy: string | undefined;
   let resumeRow: number | undefined;
   let k = 0;
-  for (const p of slice) {
-    if (clock() - started > MERGE_BUDGET_MS) {
-      stoppedBy = "time budget for one call";
-      resumeRow = p.row;
-      break;
-    }
-    if (p.empty) {
-      statuses.push(null);
-      continue;
-    }
-    if (p.done) {
-      counts.alreadyDone++;
-      statuses.push(null);
-      results.push({ row: p.row, to: p.to, status: "already done", error: p.done.slice(0, 80) });
-      continue;
-    }
-    if (p.problems.length) {
-      counts.skipped++;
-      statuses.push(statusLimit(`error: ${p.problems.join("; ")}`));
-      results.push({ row: p.row, to: p.to, status: "skipped", error: p.problems.join("; ") });
-      continue;
-    }
-    const when = sendAtFor(k);
-    const capDay = dayOf(when ? Date.parse(when.at) : Date.now());
-    if (sending && (await cap.used(capDay)) >= cap.cap) {
-      stoppedBy = `daily merge cap of ${cap.cap} messages for ${a.account} on ${capDay} (CROSSDRIVE_MERGE_DAILY_CAP)`;
-      resumeRow = p.row;
-      break;
-    }
-    const m = rendered(p);
-    try {
-      if (!m.subject) throw new Error("the subject renders empty");
-      if (!(m.body ?? "").trim() && !(m.html ?? "").trim()) throw new Error("the body renders empty");
-      const composed = await compose(c, { to: [p.to], ...(p.cc.length ? { cc: p.cc } : {}), ...m, preloaded }, sender);
-      const ids = { mergeId, note: `mail merge row ${p.row}` };
-      if (mode === "send") {
-        const sent = await c.client.sendMessage(composed.raw);
-        await mailAudit(c, "mail_send", actor, composed, a.subject, { messageId: sent.id, threadId: sent.threadId, ...ids });
-        await cap.add(capDay);
-        counts.sent++;
-        statuses.push("sent");
-        results.push({ row: p.row, to: p.to, status: "sent", messageId: sent.id });
-      } else {
-        const draft = await c.client.createDraft(composed.raw);
-        await mailAudit(c, "mail_draft", actor, composed, a.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, ...ids });
-        if (mode === "draft") {
-          counts.drafted++;
-          statuses.push("drafted");
-          results.push({ row: p.row, to: p.to, status: "drafted", draftId: draft.id });
-        } else {
-          const s = await scheduleDraft(c, { draftId: draft.id, threadId: draft.message.threadId, sendAt: when!, recipients: composed.recipients, tool: "mail_merge", actor, subject: a.subject, mergeId, waiting: waiting++ });
-          await cap.add(capDay);
-          k++;
-          counts.scheduled++;
-          statuses.push(`scheduled ${s.sendAt}`);
-          results.push({ row: p.row, to: p.to, status: "scheduled", draftId: draft.id, scheduleId: s.scheduleId, sendAt: s.sendAt });
-        }
-      }
-    } catch (e) {
-      const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
-      if (isQuotaError(e)) {
-        stoppedBy = `the mail provider's rate or quota limit: ${msg}`;
+  // Generating a document per row is slow: stop before a row that would not fit in the budget.
+  let slowest = 0;
+  if (gen && sendable.length) await gen.open(actor, mergeId);
+  let genTemp: Awaited<ReturnType<MergeTemplate["close"]>>;
+  try {
+    for (const p of slice) {
+      if (clock() - started + (gen ? slowest : 0) > MERGE_BUDGET_MS) {
+        stoppedBy = "time budget for one call";
         resumeRow = p.row;
         break;
       }
-      counts.failed++;
-      statuses.push(statusLimit(`error: ${msg}`));
-      results.push({ row: p.row, to: p.to, status: "failed", error: msg });
+      if (p.empty) {
+        statuses.push(null);
+        continue;
+      }
+      if (p.done) {
+        counts.alreadyDone++;
+        statuses.push(null);
+        results.push({ row: p.row, to: p.to, status: "already done", error: p.done.slice(0, 80) });
+        continue;
+      }
+      if (p.problems.length) {
+        counts.skipped++;
+        statuses.push(statusLimit(`error: ${p.problems.join("; ")}`));
+        results.push({ row: p.row, to: p.to, status: "skipped", error: p.problems.join("; ") });
+        continue;
+      }
+      const when = sendAtFor(k);
+      const capDay = dayOf(when ? Date.parse(when.at) : Date.now());
+      if (sending && (await cap.used(capDay)) >= cap.cap) {
+        stoppedBy = `daily merge cap of ${cap.cap} messages for ${a.account} on ${capDay} (CROSSDRIVE_MERGE_DAILY_CAP)`;
+        resumeRow = p.row;
+        break;
+      }
+      const m = rendered(p);
+      const rowStarted = clock();
+      let document: { fileId: string; name: string } | undefined;
+      try {
+        if (!m.subject) throw new Error("the subject renders empty");
+        if (!(m.body ?? "").trim() && !(m.html ?? "").trim()) throw new Error("the body renders empty");
+        let attach = preloaded;
+        if (gen) {
+          const g = await gen.generate(src.rows[p.row - 1]!, p.row, actor, mergeId);
+          document = { fileId: g.file.fileId, name: g.file.name };
+          docLinks.set(p.row, g.file.link);
+          const total = preloaded.parts.reduce((n, x) => n + x.bytes.length, 0) + g.part.bytes.length;
+          if (total > MAX_ATTACHMENT_BYTES) throw new Error(`attachments exceed ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB with the generated ${g.part.filename} (it stays in Drive)`);
+          attach = { parts: [...preloaded.parts, g.part], summary: [...preloaded.summary, g.summary] };
+        }
+        const composed = await compose(c, { to: [p.to], ...(p.cc.length ? { cc: p.cc } : {}), ...m, preloaded: attach }, sender);
+        const ids = { mergeId, note: `mail merge row ${p.row}` };
+        if (mode === "send") {
+          const sent = await c.client.sendMessage(composed.raw);
+          await mailAudit(c, "mail_send", actor, composed, a.subject, { messageId: sent.id, threadId: sent.threadId, ...ids });
+          await cap.add(capDay);
+          counts.sent++;
+          statuses.push("sent");
+          results.push({ row: p.row, to: p.to, status: "sent", messageId: sent.id, ...(document ? { document } : {}) });
+        } else {
+          const draft = await c.client.createDraft(composed.raw);
+          await mailAudit(c, "mail_draft", actor, composed, a.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, ...ids });
+          if (mode === "draft") {
+            counts.drafted++;
+            statuses.push("drafted");
+            results.push({ row: p.row, to: p.to, status: "drafted", draftId: draft.id, ...(document ? { document } : {}) });
+          } else {
+            const s = await scheduleDraft(c, { draftId: draft.id, threadId: draft.message.threadId, sendAt: when!, recipients: composed.recipients, tool: "mail_merge", actor, subject: a.subject, mergeId, waiting: waiting++ });
+            await cap.add(capDay);
+            k++;
+            counts.scheduled++;
+            statuses.push(`scheduled ${s.sendAt}`);
+            results.push({ row: p.row, to: p.to, status: "scheduled", draftId: draft.id, scheduleId: s.scheduleId, sendAt: s.sendAt, ...(document ? { document } : {}) });
+          }
+        }
+      } catch (e) {
+        const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+        if (isQuotaError(e)) {
+          stoppedBy = `the mail provider's rate or quota limit: ${msg}`;
+          resumeRow = p.row;
+          break;
+        }
+        counts.failed++;
+        statuses.push(statusLimit(`error: ${msg}`));
+        results.push({ row: p.row, to: p.to, status: "failed", ...(document ? { document } : {}), error: msg });
+      } finally {
+        slowest = Math.max(slowest, clock() - rowStarted);
+      }
     }
+  } finally {
+    genTemp = gen ? await gen.close(actor) : undefined;
   }
 
   // Status back into the sheet: one write for the block of rows handled by this call (null leaves a cell as it is).
@@ -484,6 +552,21 @@ export async function runMerge(a: MergeArgs, actor: string) {
     }
   }
 
+  let docTracked: { range: string; cells: number } | { error: string } | undefined;
+  if (docTrack && src.sheet && docLinks.size) {
+    const first = slice[0]!.row;
+    const r1 = src.sheet.headerRow + first;
+    const cells = slice.slice(0, statuses.length).map((p) => [docLinks.get(p.row) ?? null]);
+    const range = `${src.sheet.sheetRef}!${docTrack.letter}${r1}:${docTrack.letter}${r1 + cells.length - 1}`;
+    try {
+      const w = await src.sheet.sheets.update(src.sheet.fileId, range, cells, "RAW");
+      await appendAudit({ tool: "sheet_update", account: src.sheet.account, fileId: src.sheet.fileId, name: src.sheet.name, actor, target: w.updatedRange ?? range, summary: `mail_merge document column: ${docLinks.size} links`, mergeId });
+      docTracked = { range: w.updatedRange ?? range, cells: docLinks.size };
+    } catch (e) {
+      docTracked = { error: `Could not write the document column: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) };
+    }
+  }
+
   const lastHandled = resumeRow !== undefined ? resumeRow - 1 : (slice[slice.length - 1]?.row ?? startRow - 1);
   if (resumeRow === undefined && lastHandled < plans.length) resumeRow = lastHandled + 1;
   const done = resumeRow === undefined;
@@ -498,7 +581,8 @@ export async function runMerge(a: MergeArgs, actor: string) {
     attachments: preloaded.summary.map((x) => x.filename),
     done,
     mergeId,
-    note: a.sheet ? `sheet in ${src.sheet!.account}` : "inline rows",
+    ...(a.attachTemplate ? { target: a.attachTemplate.templateFileId } : {}),
+    note: (a.sheet ? `sheet in ${src.sheet!.account}` : "inline rows") + (gen ? `; one document per row from template ${a.attachTemplate!.templateFileId} (${docLinks.size} generated)` : ""),
   });
   const resumeSendAt = base && !done ? sendAtFor(k)!.at : undefined;
   return {
@@ -515,6 +599,8 @@ export async function runMerge(a: MergeArgs, actor: string) {
     ...(done ? {} : { resume: { startRow: resumeRow!, ...(resumeSendAt ? { sendAt: resumeSendAt } : {}) } }),
     ...(stoppedBy ? { stoppedBy } : {}),
     ...(tracked ? { trackColumn: tracked } : {}),
+    ...(docTracked ? { docColumn: docTracked } : {}),
+    ...(gen ? { documents: docLinks.size, ...(genTemp ? { temporaryTemplate: genTemp } : {}) } : {}),
     webLink: mailWebLink(c, undefined, mode === "send" ? "all" : "drafts"),
     auditId: entry.id,
     ...(done ? {} : { hint: "Call mail_merge again with the same arguments and startRow=resume.startRow" + (resumeSendAt ? " and sendAt=resume.sendAt" : "") + " to continue." }),

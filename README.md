@@ -241,6 +241,15 @@ account in parallel, find a free slot across all of them with `calendar_freebusy
 Meet or Teams link) and accept or decline invitations. Nobody is e-mailed unless the request asks for it, and there is
 no delete or cancel tool.
 
+**Proposals from a template, mailed per row.** Write a proposal once as a Google Doc (or Word file) with
+`{{client}}`, `{{amount}}` and `{{date|on request}}` placeholders. `doc_from_template` fills a copy, headers and
+footers included, and saves the Doc and a PDF next to the template; its dry run lists every placeholder and any
+left unfilled. To send one to each prospect, give `mail_merge` the template as `attachTemplate`: every Sheet row gets
+its own filled PDF attached to its own draft (or sent or scheduled), the link goes back to the sheet, and the dry run
+checks the placeholders against the columns first. `convert` turns Office files into Google files and Google files
+into PDF, Word, Excel or PowerPoint; `ocr` reads scanned PDFs and photos with Drive's own OCR. Temporary files go to
+Trash, never deleted, and the audit log keeps the keys, never the values.
+
 **Large files.** `upload_begin` returns a pre-authorised Drive upload URL so the bytes go from your computer straight to
 Google. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
 
@@ -320,7 +329,7 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 
 ## Tools
 
-82 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+85 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -353,13 +362,16 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `sheet_read` | read | Google Sheet values by A1 range, or the tabs and the first tab |
 | `sheet_append`, `sheet_update`, `sheet_create`, `sheet_add_tab` | write | Add rows, update cells, create a Sheet, add a tab; Google Sheets only, dry run, values never logged |
 | `doc_append`, `doc_replace_text`, `doc_create` | write | Append text (simple markdown), find and replace, create a Doc; Google Docs only, dry run, text never logged |
+| `convert` | write | Office/ODF/CSV to Google Doc/Sheet/Slides, or Google files to PDF, Word, Excel, PowerPoint, text or CSV; the source is never changed |
+| `ocr` | write | Text of a scanned PDF or image through a temporary Google Doc (Drive's OCR), moved to Trash afterwards |
+| `doc_from_template` | write | Fill `{{key}}` placeholders in a copy of a Google Doc or Word template; keep the Doc, a PDF or both; unfilled placeholders reported |
 | `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail or Outlook search, read, label list, attachment text |
 | `mail_drafts`, `mail_aliases` | read | List drafts; list the send-as addresses usable as `from` |
 | `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML; Drive, generated or inline (`cid:`) attachments |
 | `mail_draft_update`, `mail_draft_discard` | write | Replace a draft's content; move a draft to Trash (never a permanent delete) |
 | `mail_send`, `mail_reply`, `mail_forward` | write | Send, reply or forward (with the original attachments); only for accounts whose mail mode is `send`, or as a draft; `sendAt` schedules it as a real draft sent at that time |
 | `mail_scheduled`, `mail_unschedule` | read, write | List scheduled mails; remove a schedule (the draft stays) |
-| `mail_merge` | write | Personalised mail per Google Sheet row (`{{column}}` templates): drafts, send or schedule; dry run by default, daily cap, resumable, optional status column |
+| `mail_merge` | write | Personalised mail per Google Sheet row (`{{column}}` templates): drafts, send or schedule; dry run by default, daily cap, resumable, optional status column; `attachTemplate` attaches a document generated per row |
 | `mail_label` | write | Label, archive, trash, mark read; no permanent delete |
 | `mail_label_create` | write | Create a Gmail label (idempotent) |
 | `calendar_list`, `calendar_events`, `calendar_freebusy` | read | Calendars, events across accounts, busy blocks and free slots (needs the account's Calendar grant) |
@@ -513,7 +525,8 @@ free operations it would use up. What is counted, how to tag links and the limit
 - Folder copy runs in slices (the client follows a resume cursor) because serverless requests are time-limited.
 - `put` with inline content is for small files because Vercel limits request bodies to about 4.5 MB; use
   `upload_begin` or `sourceUrl` for anything bigger.
-- Scanned PDFs without a text layer are not read; there is no OCR and none is planned.
+- Scanned PDFs and images are read only through `ocr` (Google Drive's OCR, with Drive's limits); `read` itself does
+  not OCR.
 - Never built: permanent delete, forwarding filters, fetching URLs found inside documents.
 - OneDrive and Dropbox support is BETA and not yet tested against live accounts.
 - Crossdrive is not a backup tool or a bulk migration service; rclone and similar tools are better at that.
@@ -527,7 +540,6 @@ Not promises, in rough order of interest:
 - Folder-scoped tokens (a token confined to one subtree).
 - A verified hosted option, if there is demand and the verification work is worth it.
 - Promote OneDrive and Dropbox out of beta once they have been tested against live accounts.
-- OCR is not planned.
 
 ## Contributing
 
