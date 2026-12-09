@@ -513,7 +513,7 @@ free operations it would use up. What is counted, how to tag links and the limit
   same browser to connect it.
 - **`shared` flag.** `shared` on a result means "owned by someone else and visible through sharing", not "this file has
   collaborators".
-- On Google: Drive, Gmail, Sheets and Docs content (values and text, not formatting or formulas you did not write) and
+- On Google: Drive, Gmail, Sheets and Docs content (cell values and document text, not formatting) and
   Calendar events. No Slides, Forms, Chat or Tasks, and no calendar delete; use another server for those.
 - One owner per deployment. It is not a multi-tenant hosted service.
 - Folder copy runs in slices (the client follows a resume cursor) because serverless requests are time-limited.
