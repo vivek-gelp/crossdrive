@@ -73,10 +73,26 @@ allow-list.
 Data handling: event data passes through to the user's assistant; the audit log keeps event id, calendar id, summary,
 start time and attendee count, never descriptions.
 
+## https://www.googleapis.com/auth/contacts.readonly and https://www.googleapis.com/auth/contacts.other.readonly (optional)
+
+Requested only when the owner grants Contacts for an account on the connect page ("Also grant Contacts" or "Reconnect
+(grant Contacts)"); accounts without it never ask. They let the assistant search the user's saved contacts and "Other
+contacts" (people the account has e-mailed) by name, e-mail or company, so it can suggest the right address when the
+user asks it to write to someone; the assistant must show the resolved addresses to the user before anything is sent.
+Google lists both as sensitive scopes (confirm against the current scope table): verification without a security
+assessment.
+
+Why narrower is insufficient: there is no narrower read scope for contacts; "Other contacts" is only reachable with
+`contacts.other.readonly`, and it holds most of the people a user writes to. Why not broader: `contacts` would allow
+creating, changing and deleting contacts, which the product does not do; no tool writes contacts.
+
+Data handling: results pass through to the user's assistant (merged across the user's own accounts and capped in
+size); nothing is stored and, as nothing is changed, nothing is written to the audit log.
+
 ## Scopes not requested
 
 `https://mail.google.com/` (would allow permanent deletion), Drive `drive.readonly` as a substitute for `drive`, the
-full `calendar` scope, and Contacts or any other product scope.
+full `calendar` scope, the read-write `contacts` scope, and any other product scope.
 
 ## Design fallback if review pushes back
 

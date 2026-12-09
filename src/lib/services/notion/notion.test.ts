@@ -1,7 +1,8 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readAudit } from "../../audit";
+import { readAudit } from "../../testing/audit";
+import { readAudit as readAuditAll } from "../../audit";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
 import { getAccount, setStore, upsertAccount, type Account } from "../../store";
 import { memoryStore } from "../../testing/fakeDrive";
@@ -354,7 +355,7 @@ describe("Notion write tools", () => {
     const w = fake.writes();
     expect(w[0]!.body).toMatchObject({ parent: { page_id: ID.home } });
     expect(w[1]!.body).toEqual({ discussion_id: ID.discussion, rich_text: [{ type: "text", text: { content: "A reply in the thread" } }] });
-    expect(JSON.stringify(await readAudit(5))).not.toMatch(/comment here|reply in the thread/);
+    expect(JSON.stringify(await readAuditAll(5))).not.toMatch(/comment here|reply in the thread/);
   });
 
   it("trash is Notion's restorable trash over PATCH, with the restore path named; restore undoes it", async () => {

@@ -267,6 +267,31 @@ export class OutlookClient {
     return { threads, nextPageToken: page["@odata.nextLink"], resultSizeEstimate: threads.length };
   }
 
+  /**
+   * Conversation ids of Sent Items sent since `since`, newest first, at most `max` (mail_followups). `query` (Gmail or
+   * KQL syntax) narrows with $search instead of the date filter, which Graph cannot combine with it.
+   */
+  async listSentConversations(opts: { since: Date; max: number; query?: string }): Promise<string[]> {
+    const top = String(Math.min(Math.max(opts.max, 1), 100));
+    const q = new URLSearchParams({ $top: top, $select: "id,conversationId,sentDateTime" });
+    if (opts.query) {
+      const days = Math.max(1, Math.ceil((Date.now() - opts.since.getTime()) / 86_400_000));
+      const { kql } = toKql(`${opts.query} newer_than:${days}d`);
+      q.set("$search", `"${kql.replace(/"/g, "'")}"`);
+    } else {
+      q.set("$filter", `sentDateTime ge ${opts.since.toISOString()}`);
+      q.set("$orderby", "sentDateTime desc");
+    }
+    const page = await this.json<{ value?: GraphMessage[] }>(`/mailFolders/sentitems/messages?${q}`);
+    const out: string[] = [];
+    for (const m of page.value ?? []) {
+      const id = m.conversationId ?? m.id;
+      if (!out.includes(id)) out.push(id);
+      if (out.length >= opts.max) break;
+    }
+    return out;
+  }
+
   private async conversation(id: string, format: MessageFormat): Promise<GraphMessage[]> {
     const select = format === "minimal" ? "id,conversationId,parentFolderId,isRead,isDraft,flag,categories" : `${META_SELECT},internetMessageHeaders${format === "full" ? ",body" : ""}`;
     const q = new URLSearchParams({ $filter: `conversationId eq '${id.replace(/'/g, "''")}'`, $select: select, $top: "100" });

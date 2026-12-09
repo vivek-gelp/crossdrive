@@ -9,7 +9,7 @@ and personal accounts, WhatsApp Business, Facebook Pages, Instagram, YouTube, Li
 cross-posting), under user-chosen labels. The kit schedules publishing calls itself (`sendAt`, `/api/cron/dispatch`
 poked by an outside timer). Stack: Next.js (app
 router), TypeScript (strict), `mcp-handler`, `jose`, `@vercel/blob`, raw Drive v3 and Gmail v1 REST over `fetch`, pnpm 10, Node 24. Deployed on Vercel.
-The MCP endpoint is `/api/mcp`; admin pages are `/connect`, `/outbox` and `/setup`; `/health` reports status without secrets.
+The MCP endpoint is `/api/mcp`; admin pages are `/connect`, `/outbox`, `/upload` and `/setup`; `/health` reports status without secrets.
 The only public route that accepts outside data is the WhatsApp webhook `/api/hooks/whatsapp/<label>` (signed, 404 for
 every refusal).
 
@@ -35,6 +35,7 @@ before opening a pull request.
 | `app/api/mcp/route.ts` | MCP endpoint; bearer verification; full vs read-only tool set chosen by the token's scope (account modes are enforced per tool) |
 | `app/oauth/*`, `app/.well-known/*` | Stateless OAuth 2.1 authorization server: dynamic client registration, PKCE S256, metadata, consent |
 | `app/connect/*`, `app/api/google/callback` | Admin pages; account consent (Google, and beta Microsoft/Dropbox under `app/connect/{microsoft,dropbox}`); encrypted refresh tokens stored with granted scopes |
+| `app/upload/*`, `src/lib/browser-upload.ts`, `upload-http.ts` | Browser upload page (owner session + CSRF): `/upload/<token>` links from `upload_begin` (JWT `use: "upload"`, 30 min, single-use `upload-used/<id>`, encrypted state `upload/<id>`), owner-only `/upload`; Drive session opened with `Origin` so the browser PUTs to Google directly, `/upload/chunk` relay fallback; finish verifies the file and audits `upload_finish` |
 | `app/setup`, `app/health` | Setup checklist (with the storage section) and status JSON |
 | `src/lib/connect-dashboard.ts`, `connect-ui.ts`, `app/connect/view.tsx`, `app/ui.css` | `/connect` view model (data-driven `SERVICES` list, needs-setup detection, plain status words, overview summary, grouping), banner/label helpers, markup, shared styles for `/connect` and `/setup` |
 | `middleware.ts`, `src/lib/stats.ts`, `stats-record.ts`, `stats-store.ts`, `app/stats/*`, `app/api/stats/*` | Visit counter for the public pages (docs/stats.md): one event write per view (data in the path), compaction of closed days with `createIfAbsent`, admin-only `/stats` and `/api/stats`, daily `/api/stats/compact` cron; off on Blob |
@@ -44,8 +45,10 @@ before opening a pull request.
 | `src/lib/ops.ts`, `batch.ts`, `permissions.ts`, `copytree.ts`, `upload.ts`, `duplicates.ts`, `changes.ts` | Write and read logic shared by single tools and `batch` |
 | `src/lib/drive.ts`, `gmail.ts`, `google.ts` | Google REST clients and OAuth helpers |
 | `src/lib/mail.ts`, `mime.ts` | Mail composition, attachments, MIME building |
+| `src/lib/mail-followups.ts` | `mail_followups`: sent threads awaiting a reply (Gmail `in:sent` search or Outlook Sent Items, then headers only), per-account errors and `partial` |
 | `src/lib/mail-schedule.ts`, `mail-merge.ts` | Scheduled mail (`sendAt`: a real draft plus an encrypted `mailsched/` row without subject or body; `dispatchDueMail`, called by `/api/cron/dispatch` after the kit's `dispatchDue`; states scheduled, missed, failed, unknown, gone) and `mail_merge` (templates, sheet or inline rows, dry run by default, daily cap `mergecap/`, resume cursor, status column) |
-| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`; `supabaseKeyProblem` refuses a publishable or anon key), append-only audit log |
+| `src/lib/convert.ts`, `docgen.ts`, `tools-docgen.ts` | `convert` (Drive import via `files.copy`, export streamed into a resumable upload), `ocr` (temporary OCR Doc, trashed), `doc_from_template` and `mail_merge`'s `attachTemplate` (template copy + `replaceAllText`, optional PDF) |
+| `src/lib/crypto.ts`, `store.ts`, `store-supabase.ts`, `audit.ts` | AES-256-GCM token storage (Supabase via PostgREST when `CROSSDRIVE_SUPABASE_URL` and `CROSSDRIVE_SUPABASE_SERVICE_KEY` are set, else private Blob, else memory; schema in `supabase/schema.sql`; `supabaseKeyProblem` refuses a publishable or anon key), append-only audit log; `failure-log.ts` adds a `failed` entry for every failed tool call (applied in `guard.ts` `withResultGuard`; redacted error, allow-listed argument metadata, per-minute cap) |
 | `src/lib/jwt.ts`, `oauth.ts` | HS256 JWT artefacts with a `use` claim; OAuth logic |
 | `src/lib/paths.ts`, `naming.ts`, `readers.ts` | `label:/path` resolution, optional naming rule, PDF/docx/xlsx/text extraction |
 | `src/lib/testing/` | Fakes of Drive and Gmail REST for handler-level tests, fixtures |

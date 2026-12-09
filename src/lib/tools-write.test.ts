@@ -3,7 +3,7 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { FOLDER_MIME, type DriveFile } from "./drive";
 import { registerAllTools, setDriveFetch } from "./tools";
 import { setStore, type TextStore } from "./store";
-import { readAudit } from "./audit";
+import { readAudit } from "./testing/audit";
 
 const ME = "alex@acme.example";
 const TEAM = "team@acme.example";

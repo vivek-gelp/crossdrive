@@ -19,12 +19,27 @@ Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more,
 choice. Self-hosted MCP server, open source.
 
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
-account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs and Google Calendar today; in beta, Outlook, OneDrive, Dropbox,
+account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs, Google Calendar and Google Contacts today; in beta, Outlook, OneDrive, Dropbox,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
 Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
 YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
+
+### New in 1.10.0
+
+- **Attach files from your computer, even in a chat app.** `upload_begin` returns a link to a Crossdrive upload page
+  (`/upload/<token>`, 30 minutes, one file, owner sign-in required): your browser sends the file to Drive, then the AI
+  attaches it. `/connect` also has an "Upload a file" tile.
+- **Proposals from templates.** `doc_from_template` fills `{{placeholders}}` in a Doc or Word template and saves the
+  Doc and a PDF; `mail_merge` with `attachTemplate` attaches each prospect's own PDF to their message.
+- **Convert and OCR.** `convert` turns Office files into Google files and Google files into PDF, Word, Excel or
+  PowerPoint; `ocr` reads scanned PDFs and photos with Drive's own OCR.
+- **Contacts (optional grant).** `contacts_find` and `contacts_resolve` find people across every account, including
+  people you have e-mailed, so you can say "mail Shashank at IREDA". Read only.
+- **Follow-ups.** `mail_followups` lists threads you sent that have had no reply for N days, across all accounts.
+- **Failed calls are logged.** Refused or failed tool calls now leave an audit entry with the reason and safe ids only
+  (never bodies, values or file contents); `audit` with `failedOnly` shows them.
 
 ### New in 1.9.0
 
@@ -32,6 +47,9 @@ chat app, decides what the AI may do with them.
   (`cid:`) and attachments made on the fly, not only from Drive.
 - **Proper sender identity.** Display name and signature per account (from Gmail or set on `/connect`), and send-as
   aliases with `from` (`mail_aliases` lists them).
+- **Attach a file from your computer.** In a chat app Claude gives you an upload link (`upload_begin`); you open it,
+  sign in, pick or drop the file, and it goes from your browser straight to Drive, ready to attach. `/upload` (linked
+  on `/connect`) does the same without a chat.
 - **Drafts and threads.** List, edit and discard drafts (discard moves to Trash), forward with the original
   attachments (`mail_forward`), create Gmail labels.
 - **Scheduled mail and mail merge.** `sendAt` on send, reply and forward: a real draft is created now and sent on
@@ -41,6 +59,9 @@ chat app, decides what the AI may do with them.
   docs. Needs the Sheets and Docs APIs enabled; no new consent.
 - **Calendar.** Events across all accounts, free/busy with free slots, create and update events with Meet or Teams
   links, respond to invitations. Optional grant: Reconnect (grant Calendar) on `/connect`. No delete.
+- **Contacts.** Find people across every account's contacts and "Other contacts" (people you have e-mailed), and turn
+  names like "Shashank IREDA" into ranked addresses for To: fields. Read only. Optional grant: Reconnect (grant
+  Contacts) on `/connect`.
 
 See [docs/CHANGELOG.md](docs/CHANGELOG.md) for details and the owner steps.
 
@@ -55,7 +76,7 @@ Each rule is enforced in code before any provider is called, not requested in a 
 - **Ask me first.** Set a service label (Slack, Telegram, WhatsApp, Instagram, GitHub, ...) to Ask me first and the AI's messages, posts and changes wait in your Outbox, shown exactly as they would be sent, until you approve them. No tool can approve for you. If a send's outcome is unclear (a timeout after the service accepted it), the item is marked "may have been sent" and needs a second confirmation.
 - **Dry runs.** Most write tools accept `dryRun`, and `batch` and `transfer` preview by default. Sending mail has no dry run: that is what draft mode is for.
 - **Undo.** Moves, renames, trashes and untrashes can be reversed from the audit log. Copies, shares and sent mail cannot.
-- **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Never file contents, mail bodies or tokens.
+- **Audit log.** Every write is recorded: tool, account, item, actor, and for mail the recipients, subject and attachment names. Failed calls are logged too (`failed: true`, the error with secrets removed, ids and counts only), so you can see why something did not happen. Never file contents, mail bodies or tokens.
 
 ### Who it is for
 
@@ -96,9 +117,9 @@ compares the other ways, including ones that need no new software.
 
 | | |
 |---|---|
-| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`. No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
+| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`; only when you grant Contacts, `contacts.readonly` and `contacts.other.readonly` (read only). No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
 | **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in your own store: a free Supabase project (recommended) or a private Vercel Blob store. The key is an environment variable only you hold. |
-| **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
+| **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Every failed tool call: the error (secrets and URL query strings removed) and argument ids and counts. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
 | **Defaults** | No permanent delete (trash only). Mail is draft-only for new accounts, and new accounts start read + write: switch a work account to read-only on its card right after connecting it. A "disconnect everything" button revokes every token. |
 
 ## What has been tested
@@ -246,8 +267,22 @@ account in parallel, find a free slot across all of them with `calendar_freebusy
 Meet or Teams link) and accept or decline invitations. Nobody is e-mailed unless the request asks for it, and there is
 no delete or cancel tool.
 
+**Proposals from a template, mailed per row.** Write a proposal once as a Google Doc (or Word file) with
+`{{client}}`, `{{amount}}` and `{{date|on request}}` placeholders. `doc_from_template` fills a copy, headers and
+footers included, and saves the Doc and a PDF next to the template; its dry run lists every placeholder and any
+left unfilled. To send one to each prospect, give `mail_merge` the template as `attachTemplate`: every Sheet row gets
+its own filled PDF attached to its own draft (or sent or scheduled), the link goes back to the sheet, and the dry run
+checks the placeholders against the columns first. `convert` turns Office files into Google files and Google files
+into PDF, Word, Excel or PowerPoint; `ocr` reads scanned PDFs and photos with Drive's own OCR. Temporary files go to
+Trash, never deleted, and the audit log keeps the keys, never the values.
+**Contacts (optional grant, read only).** `contacts_find` searches saved contacts and "Other contacts" (people the
+account has e-mailed) on every Google account granted Contacts, and in beta Outlook contacts, merged and de-duplicated
+by e-mail. `contacts_resolve` turns names into ranked addresses with an `ambiguous` flag, so the AI can fill To: fields
+and show you the addresses before anything is sent.
+
 **Large files.** `upload_begin` returns a pre-authorised Drive upload URL so the bytes go from your computer straight to
-Google. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
+Google, and a browser upload link for chat apps whose sandbox cannot reach Google: you open it, pick a file, and it
+goes from your browser to Drive, ready to attach to an e-mail. The same upload page is linked from `/connect`. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
 
 **Control from any browser.** The connect page lets you flip an account between read-only and write, change its mail
 mode, reconnect it, disconnect it (which revokes the token at Google) or disconnect everything.
@@ -325,7 +360,7 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 
 ## Tools
 
-82 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+88 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -344,10 +379,10 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `permissions` | read | Who has access to a file |
 | `duplicates` | read | Duplicate groups within or across accounts, with a suggested keeper |
 | `changes` | read | Files modified since a time, across accounts |
-| `audit` | read | Recent write-log entries |
+| `audit` | read | Recent write-log entries, and failed calls (`failedOnly`) |
 | `mkdir` | write | Create a folder (idempotent) |
 | `put` | write | Upload small content, or stream a web file into Drive |
-| `upload_begin`, `upload_finish` | write | Pre-authorised large upload from the client's machine |
+| `upload_begin`, `upload_finish` | write | Pre-authorised large upload from the client's machine, or a browser upload link (`/upload/<token>`, owner sign-in, one file, 30 minutes) whose file `upload_finish {uploadId}` returns |
 | `move`, `rename` | write | Move or rename within an account |
 | `trash`, `untrash` | write | Trash is the only delete |
 | `undo` | write | Reverse a move, rename, trash or untrash from the audit log |
@@ -358,17 +393,22 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `sheet_read` | read | Google Sheet values by A1 range, or the tabs and the first tab |
 | `sheet_append`, `sheet_update`, `sheet_create`, `sheet_add_tab` | write | Add rows, update cells, create a Sheet, add a tab; Google Sheets only, dry run, values never logged |
 | `doc_append`, `doc_replace_text`, `doc_create` | write | Append text (simple markdown), find and replace, create a Doc; Google Docs only, dry run, text never logged |
+| `convert` | write | Office/ODF/CSV to Google Doc/Sheet/Slides, or Google files to PDF, Word, Excel, PowerPoint, text or CSV; the source is never changed |
+| `ocr` | write | Text of a scanned PDF or image through a temporary Google Doc (Drive's OCR), moved to Trash afterwards |
+| `doc_from_template` | write | Fill `{{key}}` placeholders in a copy of a Google Doc or Word template; keep the Doc, a PDF or both; unfilled placeholders reported |
 | `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail or Outlook search, read, label list, attachment text |
 | `mail_drafts`, `mail_aliases` | read | List drafts; list the send-as addresses usable as `from` |
+| `mail_followups` | read | Sent threads still awaiting a reply, across all mail accounts |
 | `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML; Drive, generated or inline (`cid:`) attachments |
 | `mail_draft_update`, `mail_draft_discard` | write | Replace a draft's content; move a draft to Trash (never a permanent delete) |
 | `mail_send`, `mail_reply`, `mail_forward` | write | Send, reply or forward (with the original attachments); only for accounts whose mail mode is `send`, or as a draft; `sendAt` schedules it as a real draft sent at that time |
 | `mail_scheduled`, `mail_unschedule` | read, write | List scheduled mails; remove a schedule (the draft stays) |
-| `mail_merge` | write | Personalised mail per Google Sheet row (`{{column}}` templates): drafts, send or schedule; dry run by default, daily cap, resumable, optional status column |
+| `mail_merge` | write | Personalised mail per Google Sheet row (`{{column}}` templates): drafts, send or schedule; dry run by default, daily cap, resumable, optional status column; `attachTemplate` attaches a document generated per row |
 | `mail_label` | write | Label, archive, trash, mark read; no permanent delete |
 | `mail_label_create` | write | Create a Gmail label (idempotent) |
 | `calendar_list`, `calendar_events`, `calendar_freebusy` | read | Calendars, events across accounts, busy blocks and free slots (needs the account's Calendar grant) |
 | `calendar_event_create`, `calendar_event_update`, `calendar_event_respond` | write | Create or change events, respond to invitations; `dryRun`; no delete or cancel |
+| `contacts_find`, `contacts_resolve` | read | Search contacts and "Other contacts" across accounts (de-duplicated by e-mail); resolve names to ranked addresses (needs the account's Contacts grant) |
 | `transfer` (beta) | write | Copy or move files and trees between any two accounts, across providers |
 | `cloud_list`, `cloud_find`, `cloud_read` (beta) | read | List, search and read on OneDrive and Dropbox accounts |
 | `cloud_mkdir`, `cloud_move`, `cloud_rename`, `cloud_trash` (beta) | write | Write operations on OneDrive and Dropbox accounts |
@@ -392,7 +432,7 @@ are never relied on.
   Workspace); consumer Gmail accounts refuse one, so there the protection is the immediate removal plus the leftover
   listing in `status` ([details](docs/security.md#cross-account-copies-google-to-google)).
 - **Unknown arguments are rejected.** A misnamed argument is an error that names it and suggests the right one, never
-  silently ignored, and `mkdir`, `move`, `copy` and `upload_begin` need an explicit destination. (In 1.0.0 `mkdir` with
+  silently ignored, and `mkdir`, `move`, `copy` and `upload_begin` (for its `uploadUrl`) need an explicit destination. (In 1.0.0 `mkdir` with
   `path` instead of `parentPath` created the folder at the My Drive root.)
 - **Mail modes** per account: `off`, `draft` or `send`. New accounts start at `draft`. Send can be restricted with
   `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS`. The sender is never inferred.
@@ -519,7 +559,8 @@ free operations it would use up. What is counted, how to tag links and the limit
 - Folder copy runs in slices (the client follows a resume cursor) because serverless requests are time-limited.
 - `put` with inline content is for small files because Vercel limits request bodies to about 4.5 MB; use
   `upload_begin` or `sourceUrl` for anything bigger.
-- Scanned PDFs without a text layer are not read; there is no OCR and none is planned.
+- Scanned PDFs and images are read only through `ocr` (Google Drive's OCR, with Drive's limits); `read` itself does
+  not OCR.
 - Never built: permanent delete, forwarding filters, fetching URLs found inside documents.
 - OneDrive and Dropbox support is BETA and not yet tested against live accounts.
 - Crossdrive is not a backup tool or a bulk migration service; rclone and similar tools are better at that.
@@ -533,7 +574,6 @@ Not promises, in rough order of interest:
 - Folder-scoped tokens (a token confined to one subtree).
 - A verified hosted option, if there is demand and the verification work is worth it.
 - Promote OneDrive and Dropbox out of beta once they have been tested against live accounts.
-- OCR is not planned.
 
 ## Contributing
 

@@ -10,9 +10,9 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 
 /**
  * Begin the Microsoft (OneDrive + Outlook mail) consent flow for one labelled account (admin only), with the same query parameters as the
- * Google flow and the /connect page: ?label=<label>[&email=<address>][&reconnect=1][&mail=0][&calendar=1]. `email` (alias `login_hint`) pre-selects
+ * Google flow and the /connect page: ?label=<label>[&email=<address>][&reconnect=1][&mail=0][&calendar=1][&contacts=1]. `email` (alias `login_hint`) pre-selects
  * the Microsoft account; `mail=0` asks for OneDrive only (for tenants that do not allow consenting to mail);
- * `calendar=1` adds Calendars.ReadWrite (kept on a reconnect of a label that already has it).
+ * `calendar=1` adds Calendars.ReadWrite and `contacts=1` Contacts.Read (each kept on a reconnect of a label that already has it).
  * An existing label is only replaced when reconnect=1 (the card's Reconnect button).
  */
 export async function GET(req: Request) {
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
   try {
     const existing = (await loadAccounts(true)).find((a) => a.label === label);
     if (existing && !reconnect) return back(`"${label}" is already connected. Use Reconnect on its card, or pick another label.`);
-    const target = await connectStartUrl("microsoft", label, admin, email || undefined, url.searchParams.get("mail") !== "0", url.searchParams.get("calendar") === "1");
+    const target = await connectStartUrl("microsoft", label, admin, email || undefined, url.searchParams.get("mail") !== "0", url.searchParams.get("calendar") === "1", url.searchParams.get("contacts") === "1");
     return NextResponse.redirect(target, { status: 302, headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return htmlError(400, e instanceof Error ? e.message : "Unexpected error");

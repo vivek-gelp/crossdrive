@@ -7,6 +7,7 @@ import { executeBatch, MAX_BATCH_OPS, previewBatch, type BatchOp } from "./batch
 import { listChanges, parseSince } from "./changes";
 import { baseUrl } from "./config";
 import { assertWritable, checkName, ctxFor, currentDriveFetch, folderFromPath, inboxFolder, ownerLabel, previewPutTarget, resolvePutTarget, toResult } from "./ctx";
+import { isOcrable } from "./convert";
 import { DEFAULT_CROSS_LIMIT, findCrossAccountDuplicates, MAX_CROSS_LIMIT } from "./crossdup";
 import { DriveClient, FOLDER_MIME, SharedDrivesUnavailableError } from "./drive";
 import { findAcross } from "./find";
@@ -28,12 +29,15 @@ import { exportMimeFor, MAX_READ_BYTES, NoTextError, paginate, pickReader, readC
 import { assertGoogleAccount, PROVIDER_NAMES } from "./providers/guards";
 import { registerProviderReadTools, registerProviderWriteTools } from "./providers/register";
 import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./providers/supabase-tools";
-import { accessTokenFor, accountMail, accountMode, accountProvider, calendarGranted, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
+import { accessTokenFor, accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerCalendarReadTools, registerCalendarWriteTools } from "./tools-calendar";
+import { registerDocgenWriteTools } from "./tools-docgen";
+import { registerContactsTools } from "./tools-contacts";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
 import { registerOfficeReadTools, registerOfficeWriteTools } from "./tools-office";
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
+import { BROWSER_MAX_BYTES, createUploadLink, finishByUploadId } from "./browser-upload";
 
 // Re-exported for tests and callers that predate the ctx module.
 export { assertWritable, fileResult, inboxFolder, resolvePutTarget, setDriveFetch, type FileResult } from "./ctx";
@@ -118,7 +122,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Connected drives",
       description:
-        "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), whether Calendar is granted (calendar: true|false, Google and Microsoft), " +
+        "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), whether Calendar is granted (calendar: true|false, Google and Microsoft), whether Contacts is granted (contacts: true|false, Google and Microsoft), " +
         "mode (read|write: read-only accounts refuse every write), mail (off|draft|send) and group (the company or brand the owner assigned, when set; only the owner changes it, on /connect). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
           "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
       inputSchema: z.object({}),
@@ -165,7 +169,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               provider,
               gmail: false,
               outlook: mailGranted(a),
-              ...(provider === "microsoft" ? { calendar: calendarGranted(a) } : {}),
+              ...(provider === "microsoft" ? { calendar: calendarGranted(a), contacts: contactsGranted(a) } : {}),
               mode: accountMode(a),
               mail: accountMail(a),
               note:
@@ -183,13 +187,14 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               provider,
               gmail: gmailGranted(a),
               calendar: calendarGranted(a),
+              contacts: contactsGranted(a),
               mode: accountMode(a),
               mail: accountMail(a),
               storageUsed: Number(about.storageQuota?.usage ?? 0),
               storageQuota: about.storageQuota?.limit ? Number(about.storageQuota.limit) : null,
             };
           } catch (e) {
-            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), calendar: calendarGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
+            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), calendar: calendarGranted(a), contacts: contactsGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
           }
         }),
       );
@@ -341,7 +346,8 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
       const kind = exportMime ? "text" : pickReader(meta.mimeType, meta.name);
       const size = meta.size ? Number(meta.size) : 0;
       if (kind === "none" || size > MAX_READ_BYTES) {
-        return { ...base, content: null, note: kind === "none" ? "No text reader for this type; open webViewLink." : "File exceeds 25 MB; open webViewLink." };
+        const ocrHint = isOcrable(meta.mimeType, meta.name) ? " For an image, the ocr tool reads its text with Drive's OCR." : "";
+        return { ...base, content: null, note: kind === "none" ? `No text reader for this type; open webViewLink.${ocrHint}` : `File exceeds 25 MB; open webViewLink.${ocrHint}` };
       }
       const { bytes } = await c.drive.download(meta.id, exportMime);
       try {
@@ -503,14 +509,17 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     "audit",
     {
       title: "Audit log",
-      description: "Recent write-log entries (newest first), each with a stable id. Optional date YYYY-MM-DD. Entries from one batch call share a batchId. Pass an id or batchId to undo to reverse move/rename/trash/untrash.",
+      description:
+        "Recent write-log entries (newest first), each with a stable id. Optional date YYYY-MM-DD. Entries from one batch call share a batchId. Pass an id or batchId to undo to reverse move/rename/trash/untrash. " +
+        "Failed tool calls are logged too, marked failed: true, with errorKind (validation or error), the error (redacted, shortened) and argument metadata (ids, paths, counts; never content); failedOnly=true lists only those. Undo ignores failed entries.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(500).default(50),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        failedOnly: z.boolean().default(false).describe("Only failed tool calls"),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    wrap(async (a) => ({ entries: await readAudit(a.limit, a.date) })),
+    wrap(async (a) => ({ entries: await readAudit(a.limit, a.date, undefined, a.failedOnly ? "only" : "include") })),
   );
 
   server.registerTool(
@@ -518,7 +527,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Account status",
       description:
-        "Health of each connected account (or one): connection, token, mode, mail setting, calendarGranted, group (company) and warnings that need attention on /connect. " +
+        "Health of each connected account (or one): connection, token, mode, mail setting, calendarGranted, contactsGranted, group (company) and warnings that need attention on /connect. " +
         "temporaryGrants lists any temporary read grant Crossdrive created for a cross-account copy that still exists on Drive (it should be none). Read-only.",
       inputSchema: z.object({ account: optLabel }),
       annotations: { readOnlyHint: true },
@@ -559,6 +568,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
   registerMailReadTools(server, { allowSave: opts.full });
   registerOfficeReadTools(server);
   registerCalendarReadTools(server);
+  registerContactsTools(server);
   registerProviderReadTools(server);
   registerSupabaseReadTools(server);
 }
@@ -659,45 +669,67 @@ export function registerWriteTools(rawServer: McpServer) {
     {
       title: "Begin a large upload",
       description:
-        `Open a Google Drive resumable upload session for a file that is on the client's side (any size). Validates ${namingRuleEnabled() ? "the naming rule and " : ""}write access, then returns uploadUrl: ` +
-        "a pre-authorised session URL. PUT the bytes straight to it (no Google credentials, no Crossdrive token): either one PUT with the whole body and " +
-        "`Content-Range: bytes 0-<size-1>/<size>`, or chunks whose length is a multiple of 256 KiB (8 MiB recommended) each with its Content-Range; every chunk but the last " +
-        "answers 308 (Resume Incomplete) with a Range header, the last answers 200 with the file JSON (id, name, size). To recover after a network error PUT an empty body with " +
-        "`Content-Range: bytes */<size>` and continue from the end of the Range header. Then call upload_finish {account, fileId} so the file is audit-logged. Sessions expire after about a week. " +
-        "The destination is required: path or folderId.",
+        `Upload a file that is on the user's or client's side (any size). Validates ${namingRuleEnabled() ? "the naming rule and " : ""}write access. Two ways, both in one result:\n` +
+        "1. browserUploadUrl (always returned): a Crossdrive page where the user's own browser uploads the file. If you cannot send the bytes yourself (e.g. in a chat app), give the user browserUploadUrl, ask them to open it and pick the file, " +
+        "then call upload_finish {account, uploadId} (or with fileId) to get the fileId. The link is valid for 30 minutes, uploads one file and needs the owner to be signed in; name and size are optional for it " +
+        "(the name comes from the picked file unless name is given). Without path or folderId it goes to the Inbox folder.\n" +
+        "2. uploadUrl (only when name, mimeType and size are given and browser is not true): a pre-authorised Drive session. PUT the bytes straight to it (no Google credentials, no Crossdrive token): one PUT with " +
+        "`Content-Range: bytes 0-<size-1>/<size>`, or chunks whose length is a multiple of 256 KiB (8 MiB recommended) each with its Content-Range; every chunk but the last answers 308 (Resume Incomplete) with a Range header, " +
+        "the last answers 200 with the file JSON (id, name, size). To recover after a network error PUT an empty body with `Content-Range: bytes */<size>` and continue from the end of the Range header. " +
+        "Then call upload_finish {account, fileId} so the file is audit-logged. Sessions expire after about a week; this way needs path or folderId.",
       inputSchema: z.object({
         account: label,
-        path: pathArg.optional().describe("Destination folder (required unless folderId is given; label:/ is the My Drive root)"),
+        path: pathArg.optional().describe("Destination folder (label:/ is the My Drive root). Required for uploadUrl; the browser link defaults to the Inbox folder"),
         folderId: z.string().optional().describe("Destination folder id (alternative to path)"),
-        name: z.string().min(1),
-        mimeType: z.string().min(1),
-        size: z.number().int().min(0).describe("Exact byte size of the file"),
+        name: z.string().min(1).optional().describe("File name. Required for uploadUrl; for the browser link it fixes the name (otherwise the picked file's name is used)"),
+        mimeType: z.string().min(1).optional().describe("Required for uploadUrl; the browser sends the picked file's type"),
+        size: z.number().int().min(0).optional().describe("Exact byte size of the file (required for uploadUrl)"),
+        browser: z.boolean().default(false).describe("true: only the browser link (no uploadUrl session is opened)"),
+        maxBytes: z.number().int().min(1).optional().describe(`Browser link: largest file accepted (at most ${BROWSER_MAX_BYTES} bytes, the default)`),
         allowNonStandardName: z.boolean().default(false),
       }),
       annotations: { destructiveHint: false },
     },
     wrap(async (a, ctx) => {
-      checkName(a.name, a.mimeType, a.allowNonStandardName);
+      const direct = !a.browser && a.name !== undefined && a.mimeType !== undefined && a.size !== undefined;
+      if (a.name !== undefined) checkName(a.name, a.mimeType, a.allowNonStandardName);
       const c = await ctxFor(a.account);
       await assertAccountWritable(c.account);
-      if (!a.folderId && !a.path) throw new Error("upload_begin needs path or folderId for the destination folder; no upload session was opened.");
+      if (direct && !a.folderId && !a.path) throw new Error("upload_begin needs path or folderId for the destination folder; no upload session was opened.");
+      // Partial direct arguments: say what is missing rather than silently dropping uploadUrl.
+      const missing = (["name", "mimeType", "size"] as const).filter((k) => a[k] === undefined);
+      const note = !direct && !a.browser && missing.length < 3 ? `No uploadUrl: it needs name, mimeType and size (missing: ${missing.join(", ")}). Use the browser link.` : undefined;
+      if (a.size !== undefined && a.size > Math.min(a.maxBytes ?? BROWSER_MAX_BYTES, BROWSER_MAX_BYTES) && !direct) throw new Error(`size ${a.size} is above the browser upload limit of ${BROWSER_MAX_BYTES} bytes.`);
       const folderId = await resolvePutTarget(c.drive, { path: a.path, folderId: a.folderId }, c.rootId);
       assertWritable(await c.drive.getFile(folderId), "addChildren");
-      const uploadUrl = await c.drive.beginResumableUpload({ name: a.name, parents: [folderId], mimeType: a.mimeType }, a.mimeType, a.size);
-      await appendAudit({ tool: "upload_begin", account: a.account, name: a.name, to: folderId, owner: "me", actor: actorOf(ctx.http?.authInfo), size: a.size });
+      const folderPath = await pathResolver.displayPath(c.account.label, c.drive, folderId, c.rootId);
+      const actor = actorOf(ctx.http?.authInfo);
+      const link = await createUploadLink({ label: a.account, folderId, folderPath, name: a.name, maxBytes: a.maxBytes, allowNonStandardName: a.allowNonStandardName, requestedBy: actor });
+      const uploadUrl = direct ? await c.drive.beginResumableUpload({ name: a.name!, parents: [folderId], mimeType: a.mimeType }, a.mimeType!, a.size) : undefined;
+      await appendAudit({ tool: "upload_begin", account: a.account, name: a.name, to: folderId, owner: "me", actor, size: a.size, note: `uploadId ${link.uploadId}` });
+      const browserSteps =
+        `Browser: give the user browserUploadUrl, ask them to open it (signed in as the owner) and pick the file; it is valid until ${link.expiresAt}. ` +
+        `Then call upload_finish {account: "${a.account}", uploadId: "${link.uploadId}"} to get the fileId.`;
       return {
         account: a.account,
-        name: a.name,
+        ...(a.name !== undefined ? { name: a.name } : {}),
         folderId,
-        folderPath: await pathResolver.displayPath(c.account.label, c.drive, folderId, c.rootId),
-        size: a.size,
-        uploadUrl,
-        expiresInSeconds: SESSION_TTL_SECONDS,
-        chunkBytes: CHUNK_BYTES,
-        instructions:
-          `PUT ${a.size} bytes to uploadUrl. Single request: header Content-Range: bytes 0-${Math.max(a.size - 1, 0)}/${a.size}. ` +
-          `Chunked: ${CHUNK_BYTES}-byte pieces (any multiple of 262144 works), each with Content-Range: bytes <start>-<end>/${a.size}; expect 308 until the last chunk, which returns the file JSON. ` +
-          `Status after an interruption: PUT with no body and Content-Range: bytes */${a.size}; the Range header says what arrived. Finally call upload_finish with the returned id.`,
+        folderPath,
+        ...(a.size !== undefined ? { size: a.size } : {}),
+        ...(uploadUrl
+          ? { uploadUrl, expiresInSeconds: SESSION_TTL_SECONDS, chunkBytes: CHUNK_BYTES }
+          : {}),
+        browserUploadUrl: link.browserUploadUrl,
+        uploadId: link.uploadId,
+        expiresAt: link.expiresAt,
+        maxBytes: link.maxBytes,
+        ...(note ? { note } : {}),
+        instructions: uploadUrl
+          ? `PUT ${a.size} bytes to uploadUrl. Single request: header Content-Range: bytes 0-${Math.max(a.size! - 1, 0)}/${a.size}. ` +
+            `Chunked: ${CHUNK_BYTES}-byte pieces (any multiple of 262144 works), each with Content-Range: bytes <start>-<end>/${a.size}; expect 308 until the last chunk, which returns the file JSON. ` +
+            `Status after an interruption: PUT with no body and Content-Range: bytes */${a.size}; the Range header says what arrived. Finally call upload_finish with the returned id. ` +
+            `If you cannot send the bytes yourself (e.g. in a chat app): ${browserSteps}`
+          : browserSteps,
       };
     }),
   );
@@ -706,14 +738,26 @@ export function registerWriteTools(rawServer: McpServer) {
     "upload_finish",
     {
       title: "Finish a large upload",
-      description: "After the bytes were PUT to an upload_begin session: fetch the new file's metadata, write the audit entry and return the file (path, size, owner).",
-      inputSchema: z.object({ account: label, fileId: z.string().min(1) }),
+      description:
+        "After an upload_begin: with fileId (bytes PUT to uploadUrl) fetch the new file's metadata, write the audit entry and return the file (path, size, owner). " +
+        "With uploadId (the browser link) return the file the user uploaded, or an error while it is not uploaded yet (ask the user to open the link).",
+      inputSchema: z.object({
+        account: label,
+        fileId: z.string().min(1).optional(),
+        uploadId: z.string().min(1).optional().describe("From upload_begin: the browser upload link's id"),
+      }),
       annotations: { destructiveHint: false, idempotentHint: true },
     },
     wrap(async (a, ctx) => {
+      if ((a.fileId === undefined) === (a.uploadId === undefined)) throw new Error("Provide exactly one of fileId or uploadId");
+      const actor = actorOf(ctx.http?.authInfo);
+      if (a.uploadId !== undefined) {
+        await ctxFor(a.account);
+        return finishByUploadId(a.account, a.uploadId, actor);
+      }
       const c = await ctxFor(a.account);
       await assertAccountWritable(c.account);
-      const file = await c.drive.getFile(a.fileId);
+      const file = await c.drive.getFile(a.fileId!);
       if (file.mimeType === FOLDER_MIME) throw new Error(`${a.fileId} is a folder, not an uploaded file`);
       await appendAudit({
         tool: "upload_finish",
@@ -722,7 +766,7 @@ export function registerWriteTools(rawServer: McpServer) {
         name: file.name,
         to: file.parents?.[0],
         owner: ownerLabel(c, file),
-        actor: actorOf(ctx.http?.authInfo),
+        actor,
         size: file.size ? Number(file.size) : undefined,
       });
       return toResult(c, file);
@@ -948,6 +992,7 @@ export function registerWriteTools(rawServer: McpServer) {
 
   registerMailWriteTools(server);
   registerOfficeWriteTools(server);
+  registerDocgenWriteTools(server);
   registerCalendarWriteTools(server);
   registerProviderWriteTools(server);
   registerSupabaseWriteTools(server);

@@ -82,6 +82,12 @@ export function fakeOffice(drive: FakeDrive, specs: FakeAccountSpec[], opts: { d
   const docs: Record<string, FakeDoc> = {};
   const log: OfficeRecord[] = [];
   const disabled = new Set(opts.disabled ?? []);
+  // files.copy of a Doc copies its text; a Word file converted into a Doc gets its content as the text.
+  drive.copyHooks.push((src, copy) => {
+    if (copy.mimeType !== DOC_MIME) return;
+    const text = src.mimeType === DOC_MIME ? docs[src.id]?.text : (src.ocrText ?? src.content) !== undefined ? `${(src.ocrText ?? src.content)!.replace(/\n?$/, "\n")}` : undefined;
+    if (text !== undefined) docs[copy.id] = { text };
+  });
 
   const rootOf = (email: string) =>
     Object.values(drive.files).find((f) => !f.parents && !f.driveId && f.name === "My Drive" && f.owners?.[0]?.emailAddress?.toLowerCase() === email)?.id ?? "root";
@@ -202,7 +208,15 @@ export function fakeOffice(drive: FakeDrive, specs: FakeAccountSpec[], opts: { d
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const api = url.hostname === "sheets.googleapis.com" ? "sheets" : url.hostname === "docs.googleapis.com" ? "docs" : undefined;
-    if (!api) return drive.fetchImpl(input, init);
+    if (!api) {
+      const exp = /^\/drive\/v3\/files\/([^/]+)\/export$/.exec(url.pathname);
+      const doc = exp ? docs[decodeURIComponent(exp[1]!)] : undefined;
+      if (doc && url.searchParams.get("mimeType") === "text/plain") {
+        await drive.fetchImpl(input, init);
+        return new Response(doc.text, { status: 200, headers: { "Content-Type": "text/plain" } });
+      }
+      return drive.fetchImpl(input, init);
+    }
     const method = init?.method ?? "GET";
     const label = new Headers(init?.headers).get("Authorization")?.replace(/^Bearer tok-/, "") ?? "";
     const spec = specs.find((s) => s.label === label);

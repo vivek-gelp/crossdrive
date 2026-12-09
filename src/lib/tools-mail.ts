@@ -1,6 +1,6 @@
 /**
- * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_read, mail_labels,
- * mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
+ * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_followups
+ * (mail-followups.ts), mail_read, mail_labels, mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
  * mail_send, mail_reply, mail_forward (all three take sendAt: mail-schedule.ts), mail_unschedule, mail_merge
  * (mail-merge.ts), mail_label, mail_label_create. Every tool takes `account` (the sender is never inferred;
  * `from` may only pick one of its verified send-as addresses); every write is audit-logged with recipients and
@@ -34,8 +34,9 @@ import {
   type MailCtx,
   type SaveTarget,
 } from "./mail";
+import { findFollowups, FOLLOWUP_MAX_OLDER_THAN, FOLLOWUP_MAX_WITHIN, MAX_THREADS_PER_ACCOUNT } from "./mail-followups";
 import { cancelMailSchedule, checkSendAt, mailScheduleOverview, scheduleDraft } from "./mail-schedule";
-import { MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS, mergeDailyCap, runMerge, type MergeArgs } from "./mail-merge";
+import { MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS, MERGE_TEMPLATE_DEFAULT_LIMIT, mergeDailyCap, runMerge, type MergeArgs } from "./mail-merge";
 import { actorOf } from "./oauth";
 import { sendAtArg, type SendAt } from "./services/schedule";
 import { label, wrap } from "./toolkit";
@@ -234,6 +235,32 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
       }
       threads.sort((x, y) => y.date.localeCompare(x.date));
       return { account: a.account, threads, nextPageToken: page.nextPageToken, resultSizeEstimate: page.resultSizeEstimate };
+    }),
+  );
+
+  server.registerTool(
+    "mail_followups",
+    {
+      title: "Mail awaiting a reply",
+      description:
+        "Threads where the last message was sent by the account (its address or a send-as alias) at least olderThanDays ago (default 3) and within withinDays (default 30), with no reply since. " +
+        `All mail-enabled accounts in parallel, or one account; Gmail and Outlook. At most ${MAX_THREADS_PER_ACCOUNT} sent threads are examined per account (examinedCapped=true). ` +
+        "query narrows with Gmail syntax (KQL for Outlook); excludeAutomated (default true) skips threads whose recipients are all noreply/notifications addresses. " +
+        "Returns account, threadId, subject, to, lastSentAt, daysWaiting and webLink, longest waiting first; check errors/partial. Read-only.",
+      inputSchema: z.object({
+        account: label.optional().describe("Only this account; omit for every mail-enabled account"),
+        olderThanDays: z.number().int().min(1).max(FOLLOWUP_MAX_OLDER_THAN).default(3).describe("The last sent message is at least this many days old"),
+        withinDays: z.number().int().min(2).max(FOLLOWUP_MAX_WITHIN).default(30).describe("Only mail sent in the last N days"),
+        query: z.string().min(1).max(500).optional().describe("Extra search terms (Gmail syntax; KQL for Outlook), e.g. to:@acme.example"),
+        excludeAutomated: z.boolean().default(true),
+        limit: z.number().int().min(1).max(200).default(50),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    wrap(async (a) => {
+      if (a.olderThanDays >= a.withinDays) throw new Error(`olderThanDays (${a.olderThanDays}) must be smaller than withinDays (${a.withinDays}).`);
+      const r = await findFollowups(a);
+      return { notice: UNTRUSTED_NOTICE, ...r };
     }),
   );
 
@@ -774,7 +801,9 @@ export function registerMailWriteTools(server: McpServer) {
         "deliver: draft (default; one draft per row, allowed with mail setting draft), send (mail setting send), schedule (with sendAt, optional spacingSeconds between messages; a draft per row sent at its time). " +
         `dryRun DEFAULTS TO TRUE: it returns the row count, the first 3 rendered messages and each row's problems (missing/invalid/duplicate email, recipients not allowed) and writes nothing; call again with dryRun=false to run. Rows with problems are skipped. ` +
         `At most limit rows per call (default ${MERGE_DEFAULT_LIMIT}, max ${MERGE_MAX_ROWS}), about 45 seconds per call; continue with startRow=resume.startRow while done=false. Sends and schedules count against a daily cap per account (CROSSDRIVE_MERGE_DAILY_CAP, now ${mergeDailyCap()}); the merge stops at the cap or on the provider's rate/quota error and returns resume. ` +
-        "trackColumn (sheet only, a column that exists, account must be able to edit the sheet) receives drafted / sent / scheduled <time> / error: ... per row; rows already marked drafted, sent or scheduled are skipped on a re-run. Audit: one entry per call plus recipients and the subject template per message.",
+        "trackColumn (sheet only, a column that exists, account must be able to edit the sheet) receives drafted / sent / scheduled <time> / error: ... per row; rows already marked drafted, sent or scheduled are skipped on a re-run. " +
+        "attachTemplate generates one document per row from a Google Doc or Word template filled with that row's columns (placeholders must be columns; checked by dryRun, which also previews each attachment name) and attaches it as PDF; docColumn receives each document's link. " +
+        "Audit: one entry per call plus recipients and the subject template per message.",
       inputSchema: z.object({
         account: label.describe("The sending account (never inferred)"),
         from: fromArg,
@@ -805,6 +834,20 @@ export function registerMailWriteTools(server: McpServer) {
         limit: z.number().int().min(1).max(MERGE_MAX_ROWS).optional().describe(`Rows this call (default ${MERGE_DEFAULT_LIMIT})`),
         startRow: z.number().int().min(1).optional().describe("First data row to handle (1 = the row after the header); use resume.startRow"),
         trackColumn: z.string().min(1).max(100).optional().describe("Sheet column that receives each row's status"),
+        attachTemplate: z
+          .object({
+            templateFileId: z.string().min(1).describe("Google Doc or Word (.docx) template with {{column}} placeholders"),
+            account: label.optional().describe("Google account that reads the template and stores the documents; default the sending account"),
+            name: z.string().min(1).max(255).optional().describe("Document name template, e.g. Proposal - {{company}} (default: template name - {{email}})"),
+            output: z.enum(["pdf", "doc"]).optional().describe("pdf (default): a PDF is saved and attached; doc: the filled Google Doc is kept and attached as PDF"),
+            path: z.string().optional().describe("Folder for the documents as label:/Folder; default the template's folder"),
+            folderId: z.string().optional(),
+            allowNonStandardName: z.boolean().optional(),
+          })
+          .strict()
+          .optional()
+          .describe(`One document per row: the template filled with that row's columns (like doc_from_template), attached to the row's message besides attachments. Default limit ${MERGE_TEMPLATE_DEFAULT_LIMIT} rows per call`),
+        docColumn: z.string().min(1).max(100).optional().describe("Sheet column that receives the link of each row's generated document (needs attachTemplate)"),
         dryRun: z.boolean().optional().describe("Default TRUE: check and preview only. Pass false to create/send"),
       }),
       annotations: { destructiveHint: false, idempotentHint: false },

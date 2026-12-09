@@ -2,7 +2,8 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { disconnectAccount } from "../../accounts";
-import { readAudit } from "../../audit";
+import { readAudit } from "../../testing/audit";
+import { readAudit as readAuditAll } from "../../audit";
 import { serviceDef, serviceSetup } from "../../connect-dashboard";
 import { accountStatus } from "../../status";
 import { getAccount, getStore, setStore, upsertAccount, type Account } from "../../store";
@@ -382,7 +383,7 @@ describe("sign-in", () => {
     await expect(finishLogin({ label: "tg-new", password: "wrong one" }, ADMIN)).rejects.toThrow(/password is wrong/);
     expect(await finishLogin({ label: "tg-new", password: "correct horse battery" }, ADMIN)).toMatchObject({ step: "done" });
     for (const p of await getStore().listPaths("")) expect((await getStore().read(p)) ?? "").not.toContain("correct horse battery");
-    expect(JSON.stringify(await readAudit(20))).not.toContain("correct horse");
+    expect(JSON.stringify(await readAuditAll(20))).not.toContain("correct horse");
   });
 
   it("the password can be given together with the code", async () => {

@@ -8,7 +8,7 @@ import { createMcpHandler } from "mcp-handler";
 import { FOLDER_MIME } from "./drive";
 import { registerAllTools, registerReadTools, setDriveFetch } from "./tools";
 import { setStore } from "./store";
-import { readAudit } from "./audit";
+import { readAudit } from "./testing/audit";
 import { suggestKeys, unknownKeysMessage } from "./strict";
 import { fakeDrive, memoryStore, type FakeFile } from "./testing/fakeDrive";
 

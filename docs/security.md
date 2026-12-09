@@ -95,7 +95,8 @@ Agents have deleted data they were told to leave alone. The rule is that safety 
   a key it does not know before the handler runs, and the error names the key and suggests the intended one. Before
   1.0.1 an unknown key was dropped silently: in a live test `mkdir {path: ...}` (it takes `parentPath`) created the
   folder at the My Drive root. Tools that create or place something (`mkdir`, `move`, `copy`, `upload_begin`) also
-  require their destination; only `put` and attachment saving default to the inbox folder, never to the root.
+  require their destination (`upload_begin` for its `uploadUrl`); only `put`, attachment saving and the browser upload
+  link default to the inbox folder, never to the root.
 - Most write tools accept `dryRun` (the full list is in [tools.md](tools.md)); `batch` and `transfer` preview by
   default, and `batch` reports mutation counts, so one approval covers a whole plan.
 - `undo` reverses moves, renames, trashes and untrashes using the audit log.
@@ -104,6 +105,13 @@ Agents have deleted data they were told to leave alone. The rule is that safety 
   Drives return an explicit error, folder copies list failures.
 - The append-only audit log records each completed write: tool, account, affected item and actor, grouped by batch id.
   Mail entries also carry the recipients, the subject and attachment file names; never bodies.
+- Failed tool calls (refused arguments, refusals, provider errors; reads and writes) are logged as `failed: true`
+  entries: tool, account, actor, the error with tokens, key=value secrets, JWTs and URL query strings redacted and cut
+  to 500 characters, and argument metadata from an allow-list per tool family (ids, paths, labels, counts and sizes,
+  the mail subject). Keys not on the list are left out, so bodies, html, cell values, document text, descriptions,
+  SQL and base64 content never reach the log. At most 10 per tool and 60 in all per minute per server instance are
+  written (the rest are counted in `droppedFailures`); a failed log write never hides the original error. `undo`
+  refuses failed entries, and `audit` with `failedOnly` lists only them.
 
 ### Ask me first: the approval queue (services, beta)
 
@@ -165,6 +173,29 @@ instead of being run; nothing reaches the service until the owner approves the i
   `CROSSDRIVE_MEDIA_MAX_MB` (default 50), checked again while streaming. On Blob, Drive references are refused.
 - LinkedIn uploads go straight from Drive to LinkedIn's own upload host (`www.linkedin.com`), never through the bucket.
 - The audit log records file id and size, never the link.
+
+### Browser upload page
+
+`upload_begin` returns a link `/upload/<token>` that the AI posts in a chat; the owner's browser then uploads one file
+from the computer into Drive. `/upload` (linked on `/connect`) is the same page without a chat.
+
+- **The link alone allows nothing.** The page and its routes (`POST /upload/action`, `PUT /upload/chunk`) need the
+  owner's admin session (the `/connect` sign-in) and the per-session CSRF token (sent as `X-Csrf-Token`) with the Origin
+  and `Sec-Fetch-Site` checks of the admin forms. Someone who sees the link in a chat transcript cannot write to Drive.
+- **The token** is a signed JWT (`use: "upload"`, 30 minutes) naming the label, destination folder, optional name and
+  size cap and an upload id; it carries no credential. One file per link: a single-use marker `upload-used/<id>`
+  (create-if-absent) is taken when the Drive session is opened; a refused name or size does not use it up. Once a
+  file was picked, progress and the last step keep working up to 24 hours so a slow upload can finish.
+- **Gates in code.** Read-only accounts and non-Google labels are refused when the link is made and again on every
+  step, with the mode read fresh; the naming rule runs on the final name; the folder must accept new files.
+- **The Drive session URL is pre-authorised.** It is opened with `Origin: <this deployment>` so Google accepts the
+  browser's CORS PUTs, returned only to the signed-in owner's page, and stored only inside the encrypted state row
+  (`upload/<id>`, AES-256-GCM with the accounts key). It is never logged, audited or returned to the AI client. If the
+  browser cannot reach Google, chunks of at most 4 MiB pass through `/upload/chunk` to the same session and are not
+  stored.
+- **Completion is checked server-side.** The finish step asks the session itself for the file, then reads it with the
+  account's Drive client and requires it to sit in the destination folder before recording it. The `upload_finish`
+  audit entry carries the admin as actor, name, size, file id and folder; never contents.
 
 ### WhatsApp webhook (public route, beta)
 
@@ -305,7 +336,7 @@ only against in-memory fakes of their APIs; do not rely on it for the only copy 
 - Fetching URLs found inside documents or mail.
 - Unattended or arbitrary-recipient mail send as a default.
 - Multi-tenant hosting on one Google client. Each deployment has one owner.
-- OCR, and therefore reading scanned images.
+- OCR of our own. The `ocr` tool uses Google Drive's OCR on a temporary Google Doc (moved to Trash afterwards).
 - A shared, verified Google client. See the README and [google-verification](google-verification/README.md).
 - Reliance on tool annotations for safety.
 

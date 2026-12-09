@@ -10,6 +10,9 @@ import { CHUNK_BYTES, putToSession, SESSION_TTL_SECONDS, uploadFromUrl } from ".
 
 // These tests exercise the optional naming rule (VAULT_NAMING_RULE=date-entity).
 process.env.VAULT_NAMING_RULE = "date-entity";
+// upload_begin also signs a browser upload link and stores its state encrypted.
+process.env.VAULT_JWT_SECRET = Buffer.alloc(32, 9).toString("base64");
+process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
 const WORK = "alex@acme.example";
 const SPECS = [{ label: "work", email: WORK }];
 

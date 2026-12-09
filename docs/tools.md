@@ -1,11 +1,11 @@
 # Tool reference
 
-Crossdrive registers 82 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 88 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
 `mail_draft_discard`, `mail_forward`, `mail_unschedule`, `mail_merge` (default true), `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
-`calendar_event_respond` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
+`calendar_event_respond`, `convert`, `ocr`, `doc_from_template` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
 `supabase_*` write and manage tool accepts `dryRun` (default false).
@@ -13,7 +13,8 @@ run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_dra
 The Drive and sharing tools work on Google accounts only; given a OneDrive or Dropbox label they return an error
 that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
 accounts; see [Outlook accounts](#outlook-accounts-beta). The calendar tools work on Google and Microsoft (BETA)
-accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
+accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). The contacts tools (read only) work on
+Google and Microsoft (BETA) accounts that were granted Contacts; see [Contacts](#contacts-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
 every other tool refuses them, and the `supabase_*` tools refuse every other label; see
 [Supabase organisations](#supabase-organisations-beta).
 
@@ -24,8 +25,9 @@ names differ between tools (`mkdir` takes `parentPath`, `put` and `list` take `p
 so read the error rather than retrying blindly. (Before 1.0.1 an unknown argument was silently ignored.)
 
 **Destinations are explicit.** `mkdir` needs `parentPath` or `parentId`, `move` needs `toPath` or `toFolderId`, `copy`
-needs `toPath` or `toFolderId`, and `upload_begin` needs `path` or `folderId`; for the My Drive root pass `label:/`.
-Only `put` (and saving a mail attachment with `saveTo`) has a default: the configured inbox folder.
+needs `toPath` or `toFolderId`, and `upload_begin` needs `path` or `folderId` for its `uploadUrl`; for the My Drive
+root pass `label:/`. Only `put`, the browser upload link of `upload_begin` (and saving a mail attachment with `saveTo`)
+have a default: the configured inbox folder.
 
 ## Addressing
 
@@ -50,8 +52,8 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), `contacts` (Contacts granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, `contactsGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing
@@ -67,7 +69,7 @@ return the `auditId` of their audit entry (the id `undo` takes).
 | `permissions` | read | Who has access to a file: email, role, type, pending owner, expiry. A temporary copy grant that has not been removed is marked `temporary: true`. Without `fileId` (or with `leftovers: true`), the temporary copy grants on that account that Drive still shows, each checked against Drive, with how to remove it |
 | `duplicates` | read | Duplicate groups by hash or name and size, within one account (optionally under `path` or `folderId`), sorted by wasted bytes, with a suggested keeper. With `acrossAccounts`: the same md5 and size in two or more accounts. `accounts` picks the accounts (default: all Google accounts; OneDrive, Dropbox and Supabase accounts are then listed under `skipped`), and `path`/`paths` (`label:/folder`) or `account` + `folderId` limit an account to one folder tree. Groups come `limit` at a time (default 25) with `page.totalGroups`, `page.hasMore` and `page.cursor`. `minSize` drops small files |
 | `changes` | read | Files modified since `24h`, `7d` or a date, across Google accounts, newest first. Without `accounts`, OneDrive, Dropbox and Supabase accounts are skipped and listed under `skipped` |
-| `audit` | read | Recent write-log entries, newest first (last 60 days, or one `date`); `batchId` groups the entries of one batch |
+| `audit` | read | Recent write-log entries, newest first (last 60 days, or one `date`); `batchId` groups the entries of one batch. Failed tool calls appear marked `failed: true` with `errorKind` (`validation` or `error`), the error (secrets and URL query strings redacted, at most 500 characters), `readOnly` for reads and `args` (allow-listed ids, paths, counts and the mail subject; never bodies, html, cell values, text or base64); `failedOnly: true` lists only those. At most 10 per tool and 60 in all per minute per server instance are kept; the next entry carries `droppedFailures`. `undo` refuses failed entries |
 
 ## Writing files
 
@@ -75,14 +77,33 @@ return the `auditId` of their audit entry (the id `undo` takes).
 |---|---|---|
 | `mkdir` | write | Create a folder inside `parentPath` or `parentId` (required); idempotent |
 | `put` | write | Upload small text or base64 content, or stream an https `sourceUrl` into Drive server-side (200 MB cap). Without `mimeType` the type comes from the file extension (`sourceUrl`: the server's Content-Type). Defaults to the inbox folder, which is created at the root of My Drive when missing |
-| `upload_begin` | write | Validates the name and access and returns a pre-authorised Drive resumable-upload URL for the folder in `path` or `folderId` (required); the client sends the bytes straight to Google |
-| `upload_finish` | write | Fetches the finished file's metadata and writes the audit entry |
+| `upload_begin` | write | Validates the name and access. Always returns `browserUploadUrl`, `uploadId` and `expiresAt`: a 30-minute, single-use Crossdrive page where the owner's browser uploads one file (`name` and `size` optional; default folder: the inbox; see [Uploading from a computer](#uploading-from-a-computer)). With `name`, `mimeType` and `size` (and without `browser: true`) also a pre-authorised Drive resumable-upload URL `uploadUrl` for the folder in `path` or `folderId` (required for it); the client sends the bytes straight to Google. `maxBytes` lowers the browser cap (200 MB) |
+| `upload_finish` | write | With `fileId`: fetches the finished file's metadata and writes the audit entry. With `uploadId`: returns the file the user uploaded on the browser page, or "Not uploaded yet" while the link is unused |
 | `move` | write | Move a file or folder within one account to `toPath` or `toFolderId` (required) |
 | `rename` | write | Rename a file or folder |
 | `trash`, `untrash` | write | Move to or restore from trash. Trash is the only delete |
 | `undo` | write | Reverse a move, rename, trash or untrash recorded in the audit log (by entry `id` or `batchId`); refuses copies, uploads, sharing and mail |
 | `copy` | write | Copy a file or a whole folder tree, within or across accounts. Folder copies are breadth-first and sliced; pass the returned `resume` cursor back until `done` is true. Existing items with the same name and size are skipped. Across Google accounts with a writable source: a temporary `reader` grant on one file at a time, removed right after the copy and audited (`method: "share"`). An expiry is set on the grant only where Google allows one (Google Workspace); consumer Gmail accounts refuse it, so there the protection is the immediate removal plus the leftover listing in `status`. With a read-only source, or a file only writers may copy: streamed through the server, with nothing written to the source (`method: "stream"`; Docs/Sheets/Slides are converted by export/import, Forms and other types without an import are listed in `notCopied`). The dry run reports the method per file. `trashOriginal` makes a cross-account move (refused for a read-only source). See [security.md](security.md#cross-account-copies-google-to-google) |
 | `batch` | write | Up to 100 `move`, `rename`, `trash`, `copy` and `mkdir` operations. `dryRun` (default) previews with mutation counts; executing runs sequentially with per-item status and one `batchId` |
+
+### Uploading from a computer
+
+AI clients that can run code with network access PUT the bytes to `uploadUrl` themselves. In the Claude chat apps the
+model's sandbox cannot reach Google, so use the browser link instead:
+
+1. `upload_begin {account, path?}` (add `name` to fix the file name, `browser: true` to skip `uploadUrl`) returns
+   `browserUploadUrl` (`<base>/upload/<token>`), `uploadId` and `expiresAt` (30 minutes).
+2. The AI gives the user the link. The user opens it, signs in as the owner if needed (the same Google sign-in as
+   `/connect`; holding the link alone allows nothing), picks or drops one file and watches the progress bar. The file
+   goes from the browser straight to Google in 8 MiB chunks, resuming after network errors; a browser that cannot
+   reach Google sends 4 MiB chunks through Crossdrive instead. The page ends with "Uploaded — go back to your chat".
+3. `upload_finish {account, uploadId}` returns the file (`id` is the `driveFileId` for mail attachments); before the
+   upload it answers "Not uploaded yet — ask the user to open the link".
+
+The naming rule applies to the final name (the picked file's name unless `name` was given), read-only accounts and
+non-Google labels are refused at both steps, and each link uploads one file. The owner can also start an upload
+without a chat from `/upload` (linked on `/connect`): pick a Google account with write access and a folder (default
+the inbox); the page shows the file id and a copyable "attach driveFileId X from account Y" line.
 
 ## Sheets and Docs
 
@@ -105,6 +126,20 @@ to enable. No new scope is requested. Every write checks the account mode and th
 | `doc_replace_text` | write | Replace every occurrence of each `find` with `replace` (`matchCase` default false). The dry run counts occurrences per `find` |
 | `doc_create` | write | New Google Doc `title` in `path`/`folderId` (default: the inbox folder), optional initial `text` in the same markdown subset |
 
+## Convert, OCR and templates
+
+New files made from existing ones on Google accounts. The source (or template) is never changed or trashed;
+temporary Google files these tools create are moved to Trash afterwards (restorable for 30 days, never deleted for
+good), and both the creation and the trash are audited. Every tool checks the account mode first, takes `dryRun`, and
+is audited with file ids and names, never contents or template values. No new scope: the `drive` scope covers all of
+it (`doc_from_template` also needs the Google Docs API enabled, like the `doc_*` tools).
+
+| Tool | Access | Description |
+|---|---|---|
+| `convert` | write | `to: "google"` imports a Word, Excel, PowerPoint, OpenDocument, CSV/TSV, RTF or text file as a Google Doc, Sheet or Slides (Drive converts server-side). `to: "pdf"`, `"docx"`, `"xlsx"`, `"pptx"`, `"txt"` or `"csv"` exports a Google Doc (pdf, docx, txt), Sheet (pdf, xlsx, csv: first tab) or Slides (pdf, pptx, txt) into a new file, streamed into a resumable upload. An Office file asked for in another format (e.g. `.docx` to pdf) goes through a temporary Google file. Default folder: the source's folder (else the inbox); default name: the source name with the new extension. Drive caps exports at about 10 MB of output: larger ones return an error and create nothing |
+| `ocr` | write | Text of a scanned PDF or an image (PNG, JPEG, GIF, BMP) with Drive's OCR: a temporary Google Doc is made (`files.copy`, optional `language` hint such as `en` or `hi`), its text returned under the untrusted-content notice and paged with `offset`/`maxChars` like `read`, and the Doc moved to Trash, unless `keepDoc: true` (then it stays next to the source, or in the My Drive root, and its id is returned). Each call runs OCR again: for long texts use `keepDoc` and `read`. `read` points here when a PDF has no text layer |
+| `doc_from_template` | write | Copy a template (a Google Doc, or a Word `.docx` first converted into a temporary Google Doc) and fill `{{key}}` / `{{key\|fallback}}` placeholders (keys case-insensitive, as in `mail_merge`) from `values`, in the body, tables, headers and footers (Docs `replaceAllText`). `name` may use placeholders. `output`: `both` (default: the filled Doc plus a PDF next to it), `doc`, or `pdf` (the filled Doc goes to Trash). Default folder: the template's folder. Placeholders without a value or fallback stay as written and are listed in `unfilled`; `strict: true` refuses instead, before anything is created. The dry run lists each placeholder with its occurrences and whether a value, a fallback or nothing fills it, plus `unused` keys. Sheets templates are not supported. Audit: template id, new file ids and the placeholder keys, never the values |
+
 ## Sharing
 
 | Tool | Access | Description |
@@ -122,6 +157,7 @@ decides which of them work.
 | Tool | Access | Description |
 |---|---|---|
 | `mail_search` | read | Gmail search syntax (`from:`, `subject:`, `has:attachment`, `is:unread`, `newer_than:7d`); threads newest first; paged |
+| `mail_followups` | read | Threads awaiting a reply: the last message is from the account (its address or an accepted send-as alias), at least `olderThanDays` old (default 3, max 60) and within `withinDays` (default 30, max 90). All mail accounts in parallel or one `account`; Gmail and Outlook; `query` narrows (Gmail syntax, KQL for Outlook); `excludeAutomated` (default true) skips threads sent only to noreply/notifications addresses. Up to 100 sent threads examined per account (`examinedCapped`), 20 s per account, per-account `errors`, `partial` and `skipped`. Returns account, threadId, subject, to, lastSentAt, daysWaiting, messageCount and webLink, longest waiting first; headers only, wrapped as untrusted |
 | `mail_read` | read (write with `saveAttachmentsTo`) | One message or a whole thread; bodies as plain text, never raw HTML; attachment metadata. `saveAttachmentsTo` (full access only) saves attachments to Drive; a read-only token that sends it gets an error and nothing is saved. Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_attachment` | read (write with `saveTo`) | One attachment, selected by `messageId` plus `partId`, `index` or `filename`: text for PDF, docx, xlsx, csv and txt, or saved to Drive with `saveTo` (full access only; refused with an error on a read-only token). Advertised with `readOnlyHint` only to read-only tokens |
 | `mail_labels` | read | All labels with ids and unread counts |
@@ -180,6 +216,18 @@ error and returns `resume`. `trackColumn` (sheet sources, a column that exists, 
 gets `drafted`, `sent`, `scheduled <time>` or `error: ...` per row in one RAW write; rows already marked `drafted`,
 `sent` or `scheduled` are skipped on a re-run. The audit log gets one `mail_merge` entry per call (counts, mode, sheet
 id) and one entry per message with its recipients and the subject template, never bodies or other row values.
+
+**A document per row (`attachTemplate`).** `attachTemplate: {templateFileId, account?, name?, output?, path? or
+folderId?}` runs `doc_from_template` for every row with that row's columns as values and attaches the result to the
+row's message, after any common `attachments`. `output: "pdf"` (default) saves a PDF (the filled Doc goes to Trash);
+`"doc"` keeps the filled Google Doc and attaches it as PDF. `name` is a template too (default: template name -
+`{{email}}`); the documents go to the template's folder unless `path`/`folderId` is given, and `account` (default the
+sending account) must be a writable Google account. Every placeholder in the template and the name must be a column:
+the dry run checks that without generating anything and shows each preview's `generatedAttachment` name. A Word
+template is converted once per call into a temporary Google Doc that is moved to Trash at the end. Generation is
+slow, so the default `limit` is 20 rows and a call stops before a row that would overrun the 45 s budget. `docColumn`
+(sheet sources) receives each document's link. Each generated document is audited like `doc_from_template` with the
+`mergeId`.
 
 ### Message bodies
 
@@ -312,6 +360,30 @@ a meeting is created or changed, so creating or updating an event with attendees
 the allow-list); `none` is refused rather than silently sending. Responses honour `sendUpdates` (`none` responds
 without telling the organizer). Recurrence is refused. `q` filters the returned page (Graph has no calendar search).
 Times come back in UTC.
+
+## Contacts (Google and Outlook)
+
+Contacts is an optional, read-only grant per account. On `/connect`, a Google or Microsoft account without it shows
+**Reconnect (grant Contacts)**; new connections can tick **Also grant Contacts** (off by default). Google asks for
+`https://www.googleapis.com/auth/contacts.readonly` (saved contacts) and
+`https://www.googleapis.com/auth/contacts.other.readonly` ("Other contacts": people the account has e-mailed, usually
+the most useful source); either one counts as the grant and only the granted sources are searched. Microsoft asks for
+`Contacts.Read`. `accounts` and `status` report whether it is granted. Without the grant both tools refuse the account
+with that instruction, before any call to Google or Microsoft. On Google the People API must be enabled in your Cloud
+project; if it is not, the tools say so (Google answers `SERVICE_DISABLED`).
+
+Nothing is written, so nothing is audited. Names, companies and titles come back wrapped as untrusted data; each person
+carries at most 5 addresses and 5 phone numbers. Google answers searches from a cache that an empty warm-up search
+refreshes; Crossdrive sends it once per account and source per server instance (at most hourly).
+
+| Tool | Access | Description |
+|---|---|---|
+| `contacts_find` | read | `query` (name, e-mail fragment or company), optional `account` (omit for every account with the grant in parallel: per-account `errors`, `partial`, 20 s timeout, accounts without the grant in `skipped`), `limit` (default 20, max 50). Results are merged across accounts and de-duplicated by e-mail: `name`, `emails` (with `type`), `phones`, `organization`, `title`, `seenIn` (labels of the accounts that know the person), `source` (`contacts` = saved, `other` = only e-mailed), `updated` |
+| `contacts_resolve` | read | `names`: up to 10 names or partial strings such as `["Shashank IREDA", "Mugunthan"]`; `candidates` per name (default 3). Ranked: exact name or e-mail match, then name words, then company or e-mail domain (a word that matches nothing rules a person out); saved contacts, people several accounts know and recent changes break ties. Each result: `candidates` (`name`, `email`, `emails`, `organization`, `seenIn`, `source`, `score`, `why`), `best` when not ambiguous, `ambiguous`. The AI must show the user the resolved addresses before sending |
+
+**Outlook (BETA).** Tested only against an in-memory fake of Microsoft Graph. Searches `/me/contacts` with `$search`;
+a mailbox that refuses it gets a `$filter` on the start of the name, company or address. Saved contacts only (Outlook has
+no "Other contacts").
 
 ## Other providers (beta)
 

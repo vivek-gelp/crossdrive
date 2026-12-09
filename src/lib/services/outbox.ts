@@ -558,8 +558,8 @@ export async function outboxOverview(opts: { account?: string; recent?: number }
       ...(r.state !== "pending" && r.state !== "scheduled" && item?.error ? { error: item.error.slice(0, SUMMARY_MAX) } : {}),
     });
   }
-  for (const e of await readAudit(opts.recent ?? 30)) {
-    if (!e.approvalId || (opts.account && e.account !== opts.account) || NOT_DECISIONS.has(e.tool)) continue;
+  for (const e of await readAudit(opts.recent ?? 30, undefined, undefined, "exclude")) {
+    if (e.failed || !e.approvalId || (opts.account && e.account !== opts.account) || NOT_DECISIONS.has(e.tool)) continue;
     const state: OutboxState = DECIDED[e.tool] ?? "approved";
     out.push({
       approvalId: e.approvalId,

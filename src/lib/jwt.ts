@@ -11,7 +11,7 @@ export interface JwtEnv {
   issuer: string;
 }
 
-export type TokenUse = "client" | "code" | "access" | "refresh" | "state" | "admin" | "consent";
+export type TokenUse = "client" | "code" | "access" | "refresh" | "state" | "admin" | "consent" | "upload";
 
 export const TTL = {
   client: 10 * 365 * 24 * 3600,
@@ -21,6 +21,7 @@ export const TTL = {
   state: 10 * 60,
   admin: 60 * 60,
   consent: 10 * 60,
+  upload: 30 * 60,
 } as const satisfies Record<TokenUse, number>;
 
 interface IssueOpts {
@@ -48,8 +49,8 @@ async function issue(env: JwtEnv, use: TokenUse, claims: Record<string, unknown>
     .sign(keyOf(env));
 }
 
-async function verify<T extends JWTPayload>(env: JwtEnv, use: TokenUse, token: string): Promise<T & { iat: number; exp: number }> {
-  const { payload } = await jwtVerify(token, keyOf(env), { issuer: env.issuer, algorithms: ["HS256"] });
+async function verify<T extends JWTPayload>(env: JwtEnv, use: TokenUse, token: string, clockTolerance = 0): Promise<T & { iat: number; exp: number }> {
+  const { payload } = await jwtVerify(token, keyOf(env), { issuer: env.issuer, algorithms: ["HS256"], clockTolerance });
   if (payload.use !== use) throw new Error(`token is not a ${use} token`);
   if (typeof payload.iat !== "number" || typeof payload.exp !== "number") throw new Error("token missing iat/exp");
   return payload as T & { iat: number; exp: number };
@@ -169,6 +170,30 @@ export function issueConsent(env: JwtEnv, c: PendingConsent & ConsentBinding, op
 
 export function verifyConsent(env: JwtEnv, token: string) {
   return verify<ConsentClaims>(env, "consent", token);
+}
+
+// ---- browser upload link (upload_begin; /upload/<token>) -----------------
+
+/**
+ * A link the AI hands to the user so their own browser uploads a file. It names where the file goes, never carries a
+ * credential: the page also needs the owner's admin session, and `uploadId` keys the single-use marker and the state.
+ */
+export interface UploadLinkClaims {
+  label: string;
+  folderId: string;
+  uploadId: string;
+  name?: string;
+  maxBytes?: number;
+  allowNonStandardName?: boolean;
+}
+
+export function issueUploadToken(env: JwtEnv, c: UploadLinkClaims, opts?: IssueOpts) {
+  return issue(env, "upload", { ...c }, opts);
+}
+
+/** `graceSeconds` accepts an expired link that long past its expiry (only for an upload already under way). */
+export function verifyUploadToken(env: JwtEnv, token: string, opts: { graceSeconds?: number } = {}) {
+  return verify<JWTPayload & UploadLinkClaims>(env, "upload", token, opts.graceSeconds ?? 0);
 }
 
 // ---- PKCE ------------------------------------------------------------------

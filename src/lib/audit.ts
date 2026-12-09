@@ -87,7 +87,25 @@ export interface AuditEntry {
   scheduleId?: string;
   /** mail_merge: the id of the merge call, on its summary entry and on each message entry it wrote. */
   mergeId?: string;
+  /**
+   * A tool call that failed (failure-log.ts). Nothing was changed by it, so undo refuses it. Stored as
+   * `audit/<day>/<id>.failed.json`. Carries the redacted, truncated error and only allow-listed argument metadata
+   * (ids, paths, counts, the mail subject); never bodies, html, cell values, text or file content.
+   */
+  failed?: true;
+  /** failed: "validation" (the arguments were rejected) or "error" (the call ran and failed). */
+  errorKind?: "validation" | "error";
+  error?: string;
+  /** failed: the tool only reads (a failed read is logged too). */
+  readOnly?: boolean;
+  /** failed: allow-listed argument metadata. */
+  args?: Record<string, unknown>;
+  /** failed: entries dropped by the per-minute cap (on this server instance) since the previous failed entry was written. */
+  droppedFailures?: number;
 }
+
+/** Which entries a read returns: failed calls included (default), left out, or alone. */
+export type FailedFilter = "include" | "exclude" | "only";
 
 const ID_RE = /^(\d{4})(\d{2})(\d{2})T\d{9}Z-[0-9a-f]{8}$/;
 const LEGACY_ID_RE = /^legacy-(\d{4}-\d{2}-\d{2})-[0-9a-f]{16}$/;
@@ -119,13 +137,22 @@ export function auditIdDay(id: string): string | undefined {
   return LEGACY_ID_RE.exec(id)?.[1];
 }
 
+/** File suffix of failed-call entries, so a filtered read picks them by name without opening every entry. */
+const FAILED_SUFFIX = ".failed.json";
+
+function pathMatches(p: string, failed: FailedFilter): boolean {
+  if (!p.endsWith(".json")) return false;
+  if (failed === "include") return true;
+  return p.endsWith(FAILED_SUFFIX) === (failed === "only");
+}
+
 /** An entry as stored and returned: always with an id. */
 export type StoredAuditEntry = AuditEntry & { id: string };
 
 export async function appendAudit(entry: Omit<AuditEntry, "ts" | "id">): Promise<StoredAuditEntry> {
   const now = new Date();
   const full: StoredAuditEntry = { id: newAuditId(now), ts: now.toISOString(), ...entry };
-  await getStore().write(`${dayDir(now.toISOString().slice(0, 10))}${full.id}.json`, JSON.stringify(full));
+  await getStore().write(`${dayDir(now.toISOString().slice(0, 10))}${full.id}${entry.failed ? FAILED_SUFFIX : ".json"}`, JSON.stringify(full));
   return full;
 }
 
@@ -178,12 +205,13 @@ interface DayInfo {
  * Every entry of one day (new per-entry blobs plus the legacy jsonl), newest first. `known` (from auditDays) skips
  * the listing or the legacy read when that part does not exist.
  */
-export async function readAuditDay(day: string, limit = Infinity, known?: Pick<DayInfo, "dir" | "legacy">): Promise<StoredAuditEntry[]> {
+export async function readAuditDay(day: string, limit = Infinity, known?: Pick<DayInfo, "dir" | "legacy">, failed: FailedFilter = "include"): Promise<StoredAuditEntry[]> {
   const store = getStore();
   // Ids start with a compact timestamp, so the path order is chronological; read the newest first.
-  const paths = known?.dir === false ? [] : (await store.listPaths(dayDir(day))).filter((p) => p.endsWith(".json")).reverse();
+  const paths = known?.dir === false ? [] : (await store.listPaths(dayDir(day))).filter((p) => pathMatches(p, failed)).reverse();
   const fresh = await readMany(paths.slice(0, limit === Infinity ? undefined : limit));
-  const legacyText = known?.legacy === false ? null : await store.read(`audit/${day}.jsonl`);
+  // Legacy lines predate the failure log: never failed.
+  const legacyText = known?.legacy === false || failed === "only" ? null : await store.read(`audit/${day}.jsonl`);
   const legacy = parseLegacy(day, legacyText ?? "").reverse();
   // Both lists are newest first already; the stable sort only interleaves them by timestamp.
   return [...fresh, ...legacy].sort((a, b) => b.ts.localeCompare(a.ts));
@@ -219,13 +247,16 @@ async function auditDays(now: Date): Promise<DayInfo[]> {
   return [...days.values()].filter((d) => d.day >= oldest).sort((a, b) => b.day.localeCompare(a.day));
 }
 
-/** Most recent entries, newest first. With `date` (YYYY-MM-DD) reads one day, else the last AUDIT_LOOKBACK_DAYS days. */
-export async function readAudit(limit = 50, date?: string, now = new Date()): Promise<StoredAuditEntry[]> {
-  if (date) return (await readAuditDay(date, limit)).slice(0, limit);
+/**
+ * Most recent entries, newest first. With `date` (YYYY-MM-DD) reads one day, else the last AUDIT_LOOKBACK_DAYS days.
+ * `failed` keeps failed-call entries (default), leaves them out, or returns only them.
+ */
+export async function readAudit(limit = 50, date?: string, now = new Date(), failed: FailedFilter = "include"): Promise<StoredAuditEntry[]> {
+  if (date) return (await readAuditDay(date, limit, undefined, failed)).slice(0, limit);
   const out: StoredAuditEntry[] = [];
   for (const d of await auditDays(now)) {
     if (out.length >= limit) break;
-    out.push(...(await readAuditDay(d.day, limit - out.length, d)));
+    out.push(...(await readAuditDay(d.day, limit - out.length, d, failed)));
   }
   return out.slice(0, limit);
 }
@@ -235,14 +266,14 @@ export async function getAuditEntry(id: string): Promise<StoredAuditEntry | unde
   const day = auditIdDay(id);
   if (!day) return undefined;
   if (id.startsWith("legacy-")) return (await readAuditDay(day)).find((e) => e.id === id);
-  const text = await getStore().read(`${dayDir(day)}${id}.json`);
+  const text = (await getStore().read(`${dayDir(day)}${id}.json`)) ?? (await getStore().read(`${dayDir(day)}${id}${FAILED_SUFFIX}`));
   return text ? (JSON.parse(text) as StoredAuditEntry) : undefined;
 }
 
-/** Entries of one batch call, newest first (searches the last AUDIT_LOOKBACK_DAYS days). */
+/** Entries of one batch call, newest first (searches the last AUDIT_LOOKBACK_DAYS days). Failed-call entries are left out. */
 export async function findBatchEntries(batchId: string, now = new Date()): Promise<StoredAuditEntry[]> {
   for (const d of await auditDays(now)) {
-    const hits = (await readAuditDay(d.day, Infinity, d)).filter((e) => e.batchId === batchId);
+    const hits = (await readAuditDay(d.day, Infinity, d, "exclude")).filter((e) => e.batchId === batchId && !e.failed);
     if (hits.length) return hits;
   }
   return [];

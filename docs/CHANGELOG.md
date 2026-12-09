@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.10.0 (2026-12-09)
+
+- **Upload from your computer in a chat app.** `upload_begin` now always returns `browserUploadUrl`, `uploadId` and
+  `expiresAt`: a Crossdrive page (`/upload/<token>`, 30 minutes, one file) where the owner's own browser uploads the
+  file, for clients whose sandbox cannot reach Google (the Claude chat apps, where the upload silently never happened
+  and mails went out without the attachment). `name`, `mimeType` and `size` are now optional (needed only for the old
+  `uploadUrl`, which is unchanged); `browser: true` skips `uploadUrl`; without a folder the link uses the inbox;
+  `maxBytes` lowers the 200 MB cap. `upload_finish` accepts `uploadId` and answers "Not uploaded yet" until the file
+  is there. The page needs the owner's admin session and the CSRF token, applies the naming rule to the final name,
+  refuses read-only and non-Google accounts, shows progress, takes drag and drop and resumes after network errors.
+  Bytes go from the browser straight to Google (the Drive session is opened with this deployment's `Origin`), with a
+  4 MiB-per-request relay through Crossdrive as a fallback. The finish step confirms the file in the destination
+  folder and writes the `upload_finish` audit entry (admin as actor, no contents).
+- **`/upload`.** An "Upload a file" tile on `/connect` opens an owner-only upload page: pick a Google account with
+  write access and a folder (default the inbox); it shows the file id and a copyable "attach driveFileId X from
+  account Y" line.
+- Server instructions and the `upload_begin` description tell the AI to hand out the link when it cannot send the
+  bytes itself.
+Convert, OCR and documents from templates.
+
+- **`convert`** (write, `dryRun`): `to: "google"` imports Word, Excel, PowerPoint, OpenDocument, CSV/TSV, RTF and
+  text files as Google Docs, Sheets or Slides (Drive `files.copy` conversion, server-side); `pdf`, `docx`, `xlsx`,
+  `pptx`, `txt` and `csv` export Google files into a new Drive file, streamed into a resumable upload. Office files
+  asked for in another format go through a temporary Google file that is moved to Trash. Default folder: the
+  source's; the source is never changed. Drive's export cap (about 10 MB) is reported as a clear error.
+- **`ocr`** (write, `dryRun`): text of scanned PDFs and images through Drive's OCR (`files.copy` into a temporary
+  Google Doc with `ocrLanguage`), paged like `read` and wrapped as untrusted; the Doc is moved to Trash unless
+  `keepDoc`. `read`'s note for a PDF without a text layer now points to it.
+- **`doc_from_template`** (write, `dryRun`): fills `{{key}}` / `{{key|fallback}}` placeholders (the `mail_merge`
+  syntax) in a copy of a Google Doc or Word template, headers and footers included (`replaceAllText`); `output`
+  `both` (Doc plus PDF, default), `doc` or `pdf`; `unfilled` placeholders reported, `strict` refuses. Audit: keys,
+  never values. Sheets templates are not supported.
+- **`mail_merge` `attachTemplate`**: one generated document per row, attached to that row's message (PDF by
+  default); the dry run checks placeholders against the columns and previews the attachment names; default `limit`
+  20 and a per-row time check when generating; optional `docColumn` receives each document's link.
+- Tool count 82 → 85. No new scopes (`drive` covers all of it; `doc_from_template` needs the Google Docs API already
+  required by the `doc_*` tools). No owner steps.
+- **Contacts (optional, read-only grant).** New read tools `contacts_find` (name, e-mail fragment or company; one
+  account or every account with the grant in parallel, 20 s timeout, per-account `errors`, `partial`, `skipped`;
+  merged and de-duplicated by e-mail with `seenIn` and `source`) and `contacts_resolve` (names such as "Shashank IREDA"
+  to ranked address candidates with an `ambiguous` flag; the AI must show the addresses before sending). Google: People
+  API saved contacts and "Other contacts", with the warm-up search sent once per account and source per instance;
+  Outlook (beta): `/me/contacts`. Results wrapped as untrusted and capped; nothing written, nothing audited.
+- **New optional scopes.** Google `contacts.readonly` and `contacts.other.readonly`, Microsoft `Contacts.Read`, asked
+  for only with **Also grant Contacts** or **Reconnect (grant Contacts)** on `/connect` (`contacts=1` on the start
+  routes; a reconnect keeps the grant). Owner steps: enable the People API, add the two scopes to the consent screen,
+  add `Contacts.Read` in Azure. `accounts` reports `contacts`, `status` reports `contactsGranted`.
+- Tool count 82 → 84.
+- **Failure log.** Every failed tool call (rejected arguments, refusals, provider errors; reads and writes) now appends
+  a `failed: true` audit entry with the tool, account, actor, `errorKind` (`validation` or `error`), the error
+  (secrets and URL query strings redacted, at most 500 characters) and allow-listed argument metadata (ids, paths,
+  counts, the mail subject), never bodies, html, cell values, text or base64 content. Capped at 10 per tool and 60 in
+  all per minute per server instance (`droppedFailures` counts the rest); a failed log write never hides the
+  original error. `audit` gains `failedOnly`; `undo` refuses failed entries.
+- **`mail_followups`** (read): sent threads still awaiting a reply, across all Gmail and Outlook accounts in parallel
+  or one `account`: the last message is from the account or an accepted alias, `olderThanDays` (default 3) to
+  `withinDays` (default 30) old; `query`, `excludeAutomated`; per-account errors and `partial`.
+
 ## 1.9.0 (2026-12-04)
 
 Scheduled mail and mail merge.
