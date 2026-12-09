@@ -104,7 +104,7 @@ describe("mail tools", () => {
     });
     it("gives a read-only token only the reading mail tools, all read-only", () => {
       const ro = collect(registerReadTools);
-      const readers = ["mail_aliases", "mail_attachment", "mail_drafts", "mail_followups", "mail_labels", "mail_read", "mail_scheduled", "mail_search"];
+      const readers = ["mail_aliases", "mail_attachment", "mail_autoreply", "mail_drafts", "mail_filters", "mail_followups", "mail_labels", "mail_read", "mail_scheduled", "mail_search"];
       expect(Object.keys(ro.tools).filter((n) => n.startsWith("mail_")).sort()).toEqual(readers);
       for (const t of readers) expect(ro.defs[t]!.annotations).toMatchObject({ readOnlyHint: true });
     });

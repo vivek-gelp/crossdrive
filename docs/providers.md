@@ -29,13 +29,13 @@ Supabase labels, and `cloud_find` across all accounts lists them under `skipped`
    expire, so note the date and rotate it before then.
 5. **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions**: `Files.ReadWrite.All`,
    `User.Read`, `offline_access`, for Outlook mail `Mail.ReadWrite` and `Mail.Send`, for the calendar tools
-   `Calendars.ReadWrite`, and for the contacts tools `Contacts.Read`. Some work/school tenants do not let users consent to `Files.ReadWrite.All`. In that
+   `Calendars.ReadWrite`, for the contacts tools `Contacts.Read`, and for the mail settings tools `MailboxSettings.ReadWrite`. Some work/school tenants do not let users consent to `Files.ReadWrite.All`. In that
    case a tenant admin must click **Grant admin consent**.
 6. Copy the **Application (client) ID** into `MS_CLIENT_ID`.
 
 The connect flow asks for `offline_access Files.ReadWrite.All User.Read Mail.ReadWrite Mail.Send` (without the two mail
 scopes when started with `mail=0`, plus `Calendars.ReadWrite` when started with `calendar=1` or when the label already
-has it, and `Contacts.Read` likewise with `contacts=1`) with PKCE (S256) and `prompt=select_account`.
+has it, `Contacts.Read` likewise with `contacts=1`, and `MailboxSettings.ReadWrite` with `mailsettings=1`) with PKCE (S256) and `prompt=select_account`.
 Microsoft rotates refresh tokens. The server saves a new one whenever Microsoft returns it.
 
 ## Outlook mail (BETA)
@@ -85,6 +85,21 @@ in-memory fake of Graph). To enable it:
 
 Only the mailbox's saved contacts are searched (Outlook has no "Other contacts"). Details in
 [tools.md](tools.md#contacts-google-and-outlook).
+
+## Outlook mail settings (BETA)
+
+With `MailboxSettings.ReadWrite` granted, `mail_autoreply` and `mail_autoreply_set` read and set the mailbox's automatic
+replies (off, always on, or scheduled; internal and external message; external audience), and `mail_label_create`
+creates Outlook categories (tested only against an in-memory fake of Graph). Gmail filters have no Outlook counterpart
+here: Crossdrive does not manage Outlook inbox rules. To enable it:
+
+1. In the Azure app, **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions** →
+   `MailboxSettings.ReadWrite`. Work/school tenants that block user consent need **Grant admin consent**.
+2. On `/connect`, use **Reconnect (grant Mail settings)** on each Microsoft account (it starts
+   `/connect/microsoft/start?label=<label>&reconnect=1&mailsettings=1`), or tick **Also grant Mail settings** when
+   connecting a new one. Later reconnects keep asking for it.
+
+Details in [tools.md](tools.md#mail-settings-filters-auto-replies-categories).
 
 ## Register a Dropbox app
 

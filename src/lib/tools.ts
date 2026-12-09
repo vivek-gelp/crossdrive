@@ -29,12 +29,13 @@ import { exportMimeFor, MAX_READ_BYTES, NoTextError, paginate, pickReader, readC
 import { assertGoogleAccount, PROVIDER_NAMES } from "./providers/guards";
 import { registerProviderReadTools, registerProviderWriteTools } from "./providers/register";
 import { registerSupabaseReadTools, registerSupabaseWriteTools } from "./providers/supabase-tools";
-import { accessTokenFor, accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, gmailGranted, isCoreProvider, loadAccounts, mailGranted, type Account } from "./store";
+import { accessTokenFor, accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, gmailGranted, isCoreProvider, loadAccounts, mailGranted, mailSettingsGranted, type Account } from "./store";
 import { label, wrap } from "./toolkit";
 import { registerCalendarReadTools, registerCalendarWriteTools } from "./tools-calendar";
 import { registerDocgenWriteTools } from "./tools-docgen";
 import { registerContactsTools } from "./tools-contacts";
 import { registerMailReadTools, registerMailWriteTools } from "./tools-mail";
+import { registerMailSettingsReadTools, registerMailSettingsWriteTools } from "./tools-mail-settings";
 import { registerOfficeReadTools, registerOfficeWriteTools } from "./tools-office";
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
 import { BROWSER_MAX_BYTES, createUploadLink, finishByUploadId } from "./browser-upload";
@@ -169,7 +170,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               provider,
               gmail: false,
               outlook: mailGranted(a),
-              ...(provider === "microsoft" ? { calendar: calendarGranted(a), contacts: contactsGranted(a) } : {}),
+              ...(provider === "microsoft" ? { calendar: calendarGranted(a), contacts: contactsGranted(a), mailSettings: mailSettingsGranted(a) } : {}),
               mode: accountMode(a),
               mail: accountMail(a),
               note:
@@ -188,13 +189,14 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               gmail: gmailGranted(a),
               calendar: calendarGranted(a),
               contacts: contactsGranted(a),
+              mailSettings: mailSettingsGranted(a),
               mode: accountMode(a),
               mail: accountMail(a),
               storageUsed: Number(about.storageQuota?.usage ?? 0),
               storageQuota: about.storageQuota?.limit ? Number(about.storageQuota.limit) : null,
             };
           } catch (e) {
-            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), calendar: calendarGranted(a), contacts: contactsGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
+            return { label: a.label, ...(a.group ? { group: a.group } : {}), email: a.email, provider, gmail: gmailGranted(a), calendar: calendarGranted(a), contacts: contactsGranted(a), mailSettings: mailSettingsGranted(a), mode: accountMode(a), mail: accountMail(a), error: e instanceof Error ? e.message : String(e) };
           }
         }),
       );
@@ -527,7 +529,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Account status",
       description:
-        "Health of each connected account (or one): connection, token, mode, mail setting, calendarGranted, contactsGranted, group (company) and warnings that need attention on /connect. " +
+        "Health of each connected account (or one): connection, token, mode, mail setting, calendarGranted, contactsGranted, mailSettingsGranted, group (company) and warnings that need attention on /connect. " +
         "temporaryGrants lists any temporary read grant Crossdrive created for a cross-account copy that still exists on Drive (it should be none). Read-only.",
       inputSchema: z.object({ account: optLabel }),
       annotations: { readOnlyHint: true },
@@ -566,6 +568,7 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
   );
 
   registerMailReadTools(server, { allowSave: opts.full });
+  registerMailSettingsReadTools(server);
   registerOfficeReadTools(server);
   registerCalendarReadTools(server);
   registerContactsTools(server);
@@ -991,6 +994,7 @@ export function registerWriteTools(rawServer: McpServer) {
   );
 
   registerMailWriteTools(server);
+  registerMailSettingsWriteTools(server);
   registerOfficeWriteTools(server);
   registerDocgenWriteTools(server);
   registerCalendarWriteTools(server);

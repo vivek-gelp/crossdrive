@@ -2,7 +2,8 @@
  * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_followups
  * (mail-followups.ts), mail_read, mail_labels, mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
  * mail_send, mail_reply, mail_forward (all three take sendAt: mail-schedule.ts), mail_unschedule, mail_merge
- * (mail-merge.ts), mail_label, mail_label_create. Every tool takes `account` (the sender is never inferred;
+ * (mail-merge.ts), mail_label, mail_label_create (Outlook categories via mail-settings.ts). Mail settings tools are in
+ * tools-mail-settings.ts. Every tool takes `account` (the sender is never inferred;
  * `from` may only pick one of its verified send-as addresses); every write is audit-logged with recipients and
  * subject. Nothing here deletes mail: trash is the TRASH label, and a discarded draft goes to Trash.
  */
@@ -15,7 +16,6 @@ import {
   attachmentText,
   changeLabels,
   compose,
-  createLabel,
   discardDraft,
   downloadAttachment,
   forwardBlock,
@@ -34,6 +34,7 @@ import {
   type MailCtx,
   type SaveTarget,
 } from "./mail";
+import { createMailLabel, OUTLOOK_CATEGORY_COLORS } from "./mail-settings";
 import { findFollowups, FOLLOWUP_MAX_OLDER_THAN, FOLLOWUP_MAX_WITHIN, MAX_THREADS_PER_ACCOUNT } from "./mail-followups";
 import { cancelMailSchedule, checkSendAt, mailScheduleOverview, scheduleDraft } from "./mail-schedule";
 import { MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS, MERGE_TEMPLATE_DEFAULT_LIMIT, mergeDailyCap, runMerge, type MergeArgs } from "./mail-merge";
@@ -762,16 +763,18 @@ export function registerMailWriteTools(server: McpServer) {
     {
       title: "Create label",
       description:
-        "Create a Gmail label (then apply it with mail_label). Idempotent: an existing label with that name (any case) is returned with created=false. Outlook accounts are refused: creating categories needs a permission Crossdrive does not request. " +
+        "Create a Gmail label, or an Outlook category (then apply it with mail_label). Idempotent: an existing label or category with that name (any case) is returned with created=false. " +
+        'Outlook categories need the optional Mail settings grant ("Reconnect (grant Mail settings)" on /connect); color picks an Outlook preset (preset0 to preset24, or none). ' +
         "dryRun=true reports whether it would be created. Audit-logged when a label is created.",
       inputSchema: z.object({
         account: label,
-        name: z.string().trim().min(1).max(225).describe("Label name; use / for nesting, e.g. Clients/Acme"),
+        name: z.string().trim().min(1).max(225).describe("Label name; use / for nesting on Gmail, e.g. Clients/Acme"),
+        color: z.enum(OUTLOOK_CATEGORY_COLORS).optional().describe("Outlook only: category colour preset"),
         dryRun: dryRunArg,
       }),
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    wrap(async (a, ctx) => createLabel(await mailCtxFor(a.account, "modify"), a.name, a.dryRun === true, actorOf(ctx.http?.authInfo))),
+    wrap(async (a, ctx) => createMailLabel(await mailCtxFor(a.account, "modify"), a.name, a.color, a.dryRun === true, actorOf(ctx.http?.authInfo))),
   );
 
   server.registerTool(

@@ -52,6 +52,11 @@ export function setMailFetch(f: FetchLike | undefined) {
   mailFetch = f;
 }
 
+/** The fetch the mail clients of `provider` use (the test seam when set). */
+export function mailFetchFor(provider: "google" | "microsoft"): FetchLike {
+  return mailFetch ?? (provider === "microsoft" ? currentProviderFetch() : fetch);
+}
+
 /** The calls the mail tools make; GmailClient and OutlookClient both implement them with Gmail's shapes. */
 export type MailClient = Pick<
   GmailClient,

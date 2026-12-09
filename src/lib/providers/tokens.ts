@@ -8,7 +8,7 @@
  * persist it (best effort; the previous token stays valid until it expires).
  */
 import { baseUrl } from "../config";
-import { accessTokenFor as googleAccessToken, accountProvider, MS_CALENDAR_SCOPE_NAMES, MS_CONTACTS_SCOPE_NAMES, MS_MAIL_SCOPE_NAMES, upsertAccount, type Account } from "../store";
+import { accessTokenFor as googleAccessToken, accountProvider, MS_CALENDAR_SCOPE_NAMES, MS_CONTACTS_SCOPE_NAMES, MS_MAIL_SCOPE_NAMES, MS_MAIL_SETTINGS_SCOPE_NAMES, upsertAccount, type Account } from "../store";
 import { currentProviderFetch, dropboxClient, microsoftClient } from "./env";
 import { ProviderError } from "./types";
 
@@ -22,11 +22,14 @@ export const MS_CALENDAR_SCOPES = MS_CALENDAR_SCOPE_NAMES;
 /** Added to the consent for Outlook contacts (read only) when the owner grants Contacts (`contacts=1`). */
 export const MS_CONTACTS_SCOPES = MS_CONTACTS_SCOPE_NAMES;
 
-export function msConsentScopes(mail: boolean, calendar = false, contacts = false): string[] {
-  return [...MS_SCOPES, ...(mail ? MS_MAIL_SCOPES : []), ...(calendar ? MS_CALENDAR_SCOPES : []), ...(contacts ? MS_CONTACTS_SCOPES : [])];
+/** Added to the consent for mailbox settings (automatic replies, categories) when the owner grants Mail settings (`mailsettings=1`). */
+export const MS_MAIL_SETTINGS_SCOPES = MS_MAIL_SETTINGS_SCOPE_NAMES;
+
+export function msConsentScopes(mail: boolean, calendar = false, contacts = false, mailSettings = false): string[] {
+  return [...MS_SCOPES, ...(mail ? MS_MAIL_SCOPES : []), ...(calendar ? MS_CALENDAR_SCOPES : []), ...(contacts ? MS_CONTACTS_SCOPES : []), ...(mailSettings ? MS_MAIL_SETTINGS_SCOPES : [])];
 }
 
-const MS_KNOWN = [...MS_SCOPES, ...MS_MAIL_SCOPES, ...MS_CALENDAR_SCOPES, ...MS_CONTACTS_SCOPES] as string[];
+const MS_KNOWN = [...MS_SCOPES, ...MS_MAIL_SCOPES, ...MS_CALENDAR_SCOPES, ...MS_CONTACTS_SCOPES, ...MS_MAIL_SETTINGS_SCOPES] as string[];
 
 /**
  * Scope names Microsoft reports as granted (it answers with full URIs such as https://graph.microsoft.com/Mail.Send),
@@ -78,14 +81,14 @@ function requireDropbox() {
   return c;
 }
 
-export function microsoftConsentUrl(state: string, codeChallenge: string, loginHint?: string, mail = true, calendar = false, contacts = false): string {
+export function microsoftConsentUrl(state: string, codeChallenge: string, loginHint?: string, mail = true, calendar = false, contacts = false, mailSettings = false): string {
   const { clientId } = requireMs();
   const q = new URLSearchParams({
     client_id: clientId,
     response_type: "code",
     redirect_uri: microsoftRedirectUri(),
     response_mode: "query",
-    scope: msConsentScopes(mail, calendar, contacts).join(" "),
+    scope: msConsentScopes(mail, calendar, contacts, mailSettings).join(" "),
     state,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
@@ -138,7 +141,7 @@ async function tokenRequest(url: string, body: Record<string, string>, what: str
   return t;
 }
 
-export function exchangeMicrosoftCode(code: string, codeVerifier: string, mail = true, calendar = false, contacts = false): Promise<ProviderTokens> {
+export function exchangeMicrosoftCode(code: string, codeVerifier: string, mail = true, calendar = false, contacts = false, mailSettings = false): Promise<ProviderTokens> {
   const { clientId, clientSecret } = requireMs();
   return tokenRequest(
     `${msAuthority()}/token`,
@@ -149,7 +152,7 @@ export function exchangeMicrosoftCode(code: string, codeVerifier: string, mail =
       code,
       redirect_uri: microsoftRedirectUri(),
       code_verifier: codeVerifier,
-      scope: msConsentScopes(mail, calendar, contacts).join(" "),
+      scope: msConsentScopes(mail, calendar, contacts, mailSettings).join(" "),
     },
     "Microsoft token exchange",
   );

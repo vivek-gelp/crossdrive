@@ -9,7 +9,7 @@ import { companySentence } from "./groups";
 import { inboxFolder } from "./ctx";
 import { namingRuleEnabled, NAMING_RULE } from "./naming";
 import { serviceInstructions } from "./services/registrar";
-import { accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, isCoreProvider, mailGranted, type Account } from "./store";
+import { accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, isCoreProvider, mailGranted, mailSettingsGranted, type Account } from "./store";
 
 /** Structural on purpose: labels are free-form strings. */
 type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg" | "group">;
@@ -33,6 +33,7 @@ function describeAccount(a: AccountInfo): string {
   else parts.push(`${provider === "microsoft" ? "Outlook " : ""}mail: ${mail === "draft" ? "drafts only" : "can send"}`);
   if (calendarGranted(a)) parts.push("calendar");
   if (contactsGranted(a)) parts.push("contacts");
+  if (mailSettingsGranted(a) && mailGranted(a) && mail !== "off") parts.push("mail settings");
   return `${a.label} (${parts.join(", ")})`;
 }
 
@@ -101,10 +102,17 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
   if (mailAccounts.length) {
     s.push(
       "Mail: mail_search/mail_read/mail_labels/mail_drafts/mail_aliases read, mail_followups lists sent threads still awaiting a reply, mail_draft creates a draft (mail_draft_update replaces it, mail_draft_discard moves it to Trash), mail_send sends (a draft or a new message), mail_reply answers the newest message of a thread and mail_forward forwards a message (asDraft=true keeps either as a draft), " +
-        "mail_label archives/trashes/marks read, mail_label_create adds a Gmail label, mail_attachment reads or saves an incoming attachment. The sender's name and signature are added (signature=false leaves the signature out); from picks a verified send-as alias. " +
+        "mail_label archives/trashes/marks read, mail_label_create adds a Gmail label (an Outlook category with Mail settings), mail_attachment reads or saves an incoming attachment. The sender's name and signature are added (signature=false leaves the signature out); from picks a verified send-as alias. " +
         "sendAt on mail_send/mail_reply/mail_forward schedules the mail as a real draft sent at that time (mail_scheduled lists, mail_unschedule removes a schedule and keeps the draft); mail_merge writes one message per sheet row from {{column}} templates (dryRun by default; follow resume.startRow until done; attachTemplate attaches a document generated per row from a template). " +
         "Always pass the account that should send; prefer drafts and let the user send unless told to send.",
     );
+    const settings = mailAccounts.filter((a) => mailSettingsGranted(a));
+    if (settings.length) {
+      s.push(
+        `Mail settings (${settings.map((a) => a.label).join(", ")}): mail_filters lists Gmail filters, mail_filter_create adds one (label, archive, mark read, star or trash; never forwarding) and mail_filter_remove removes one; ` +
+          "mail_autoreply reads and mail_autoreply_set sets the out-of-office reply (enabled=false turns it off; needs mail mode send); on Outlook mail_label_create creates a category. Filters are Gmail only. Use dryRun=true first.",
+      );
+    }
     const draftOnly = mailAccounts.filter((a) => accountMail(a) === "draft").map((a) => a.label);
     if (draftOnly.length) s.push(`Sending is disabled for ${draftOnly.join(", ")}: create drafts there.`);
     const allow = allowedRecipients();

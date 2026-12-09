@@ -179,6 +179,15 @@ describe("connect flows", () => {
     expect(upserts.at(-1)!.scopes).toContain("Contacts.Read");
   });
 
+  it("Microsoft with mail settings: MailboxSettings.ReadWrite in the consent, the state and the stored scopes", async () => {
+    const url = new URL(await connectStartUrl("microsoft", "work", "admin@example.com", undefined, true, false, false, true));
+    expect(url.searchParams.get("scope")).toBe("offline_access Files.ReadWrite.All User.Read Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite");
+    const state = url.searchParams.get("state")!;
+    expect((await verifyProviderState(state, "microsoft")).mailSettings).toBe(true);
+    expect(await connectCallback("microsoft", new URLSearchParams({ state, code: "code-work" }), "admin@example.com")).toBe("work");
+    expect(upserts.at(-1)!.scopes).toContain("MailboxSettings.ReadWrite");
+  });
+
   it("Dropbox: offline access, PKCE; refuses another admin's state and a label held by another provider", async () => {
     const url = new URL(await connectStartUrl("dropbox", "client-a", "admin@example.com"));
     expect(url.searchParams.get("token_access_type")).toBe("offline");

@@ -4,6 +4,7 @@ import {
   accountHealth,
   calendarOffer,
   contactsOffer,
+  mailSettingsOffer,
   reconnectDays,
   dashboardSummary,
   groupAccounts,
@@ -183,7 +184,7 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
   );
 }
 
-function reconnectHref(a: AccountStatus, grant?: "calendar" | "contacts"): string {
+function reconnectHref(a: AccountStatus, grant?: "calendar" | "contacts" | "mailsettings"): string {
   const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : serviceDef(a.provider).startPath;
   return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1${grant ? `&${grant}=1` : ""}`;
 }
@@ -308,6 +309,7 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
         {mail && <li className={`tag tag-${mail.tone}`}>{mail.word}</li>}
         {a.calendarGranted && <li className="tag tag-ok">Calendar</li>}
         {a.contactsGranted && <li className="tag tag-ok">Contacts</li>}
+        {a.mailSettingsGranted && <li className="tag tag-ok">Mail settings</li>}
       </ul>
       {health.detail && (
         <p className="acct-problem">
@@ -395,6 +397,11 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
             {contactsOffer(a) && (
               <a className="btn" href={reconnectHref(a, "contacts")}>
                 Reconnect (grant Contacts)
+              </a>
+            )}
+            {mailSettingsOffer(a) && (
+              <a className="btn" href={reconnectHref(a, "mailsettings")}>
+                Reconnect (grant Mail settings)
               </a>
             )}
           </>
@@ -514,6 +521,11 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
           <input id={`${fid}-contacts`} type="checkbox" name="contacts" value="1" /> Also grant Contacts (read only: find and resolve names to addresses)
         </label>
       )}
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-mailsettings`}>
+          <input id={`${fid}-mailsettings`} type="checkbox" name="mailsettings" value="1" /> Also grant Mail settings (filters on Gmail, auto-replies, Outlook categories; never forwarding)
+        </label>
+      )}
       <div className="connect-submit">
         <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
           {reconnectLabel ? `Replace token for ${reconnectLabel}` : `Connect ${s.name}`}
@@ -570,6 +582,11 @@ function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; pri
       {(s.id === "google" || s.id === "microsoft") && (
         <label className="row" htmlFor={`${fid}-contacts`}>
           <input id={`${fid}-contacts`} type="checkbox" name="contacts" value="1" /> Also grant Contacts (read only: find and resolve names to addresses)
+        </label>
+      )}
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-mailsettings`}>
+          <input id={`${fid}-mailsettings`} type="checkbox" name="mailsettings" value="1" /> Also grant Mail settings (filters on Gmail, auto-replies, Outlook categories; never forwarding)
         </label>
       )}
       <div className="connect-submit">

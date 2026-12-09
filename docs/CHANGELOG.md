@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- **Mail settings (optional grant).** A new per-account grant on `/connect`: **Also grant Mail settings** when
+  connecting, **Reconnect (grant Mail settings)** on a card (`mailsettings=1` on `/connect/start` and
+  `/connect/microsoft/start`; kept on later reconnects). Google asks for `gmail.settings.basic`, Microsoft for
+  `MailboxSettings.ReadWrite`; never `gmail.settings.sharing`, so nothing can set up forwarding. `accounts` reports
+  `mailSettings`, `status` `mailSettingsGranted`, and the card shows a "Mail settings" tag. Without the grant the tools
+  below refuse with that instruction before any provider call.
+- **Gmail filters.** `mail_filters` (read), `mail_filter_create` and `mail_filter_remove` (write, `dryRun`, audited
+  with the filter id, criteria and label ids). Criteria: `from`, `to`, `subject`, `query`, `hasAttachment`; actions:
+  `addLabels` (existing user labels only), `archive`, `markRead`, `star`, `trash`. No forwarding. Creating is
+  idempotent; removing returns the filter so it can be recreated and touches no message. Gmail only: Outlook accounts
+  get a clear refusal (inbox rules are not managed). Needs a writable account with mail not `off`.
+- **Out-of-office replies.** `mail_autoreply` (read) and `mail_autoreply_set` (write, mail mode `send`, `dryRun`) on
+  Gmail (vacation responder: subject, text or sanitised HTML, start/end, contacts or domain only) and Outlook
+  (automatic replies: always on or scheduled, internal and external message, external audience). `enabled: false`
+  turns it off and keeps the message. Audited with on/off, dates, audience and subject, never the reply text.
+- **Outlook categories.** `mail_label_create` now creates an Outlook category (optional `color` preset) on Microsoft
+  accounts with the Mail settings grant; without it the refusal points to **Reconnect (grant Mail settings)**.
+- 93 tools (was 88). Owner steps: add `https://www.googleapis.com/auth/gmail.settings.basic` to the Google consent
+  screen's scopes (a restricted Gmail scope, like `gmail.modify`); add the delegated Graph permission
+  `MailboxSettings.ReadWrite` to the Azure app (admin consent where the tenant requires it); then reconnect each account
+  with **Reconnect (grant Mail settings)**. No new environment variable or redirect URI.
+
 ## 1.10.0 (2026-12-09)
 
 - **Upload from your computer in a chat app.** `upload_begin` now always returns `browserUploadUrl`, `uploadId` and

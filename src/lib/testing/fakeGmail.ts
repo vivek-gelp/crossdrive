@@ -8,6 +8,7 @@
  * No vitest imports here so the module can be loaded from `vi.mock` factories.
  */
 import type { GmailLabel, GmailMessage, GmailPart, GmailThread, SendAs } from "../gmail";
+import type { GmailFilter, GmailVacation } from "../mail-settings";
 
 export interface FakeMessageSpec {
   id: string;
@@ -36,6 +37,10 @@ export interface FakeMailboxSpec {
   labels?: GmailLabel[];
   /** users.settings.sendAs; default: the address alone as primary, without name or signature. "error" makes the call fail with 403. */
   sendAs?: SendAs[] | "error";
+  /** users.settings.filters (default none). */
+  filters?: GmailFilter[];
+  /** users.settings.vacation (default off, empty). */
+  vacation?: GmailVacation;
 }
 
 export interface FakeGmailOpts {
@@ -68,6 +73,10 @@ export interface FakeGmail {
   labels: Record<string, GmailLabel[]>;
   /** Draft id -> id of its current message. */
   draftMessages: Record<string, string>;
+  /** Live filter lists (users.settings.filters) per account label. */
+  filters: Record<string, GmailFilter[]>;
+  /** Live vacation responder settings per account label. */
+  vacation: Record<string, GmailVacation>;
 }
 
 export const DEFAULT_LABELS: GmailLabel[] = [
@@ -207,6 +216,9 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
   const labels: Record<string, GmailLabel[]> = Object.fromEntries(specs.map((s) => [s.label, [...(s.labels ?? DEFAULT_LABELS)]]));
   const sendAsOf = new Map(specs.map((s) => [s.label, s.sendAs ?? [{ sendAsEmail: s.email, displayName: "", isPrimary: true, isDefault: true, signature: "" }]]));
   const draftMessages: Record<string, string> = {};
+  const filters: Record<string, GmailFilter[]> = Object.fromEntries(specs.map((s) => [s.label, (s.filters ?? []).map((f) => structuredClone(f))]));
+  const vacation: Record<string, GmailVacation> = Object.fromEntries(specs.map((s) => [s.label, { enableAutoReply: false, ...(s.vacation ?? {}) }]));
+  let filterSeq = 0;
   const emails = new Map(specs.map((s) => [s.label, s.email]));
   const sent: RawSummary[] = [];
   const drafts: Record<string, RawSummary> = {};
@@ -237,6 +249,31 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
       const made: GmailLabel = { id: `Label_${list.length + 1}`, name: b.name, type: "user" };
       list.push(made);
       return json(made);
+    }
+    if (p === "/settings/filters" && method === "GET") return json(filters[label]!.length ? { filter: filters[label] } : {});
+    if (p === "/settings/filters" && method === "POST") {
+      const b = body as Omit<GmailFilter, "id">;
+      if (b.action?.forward) return json({ error: { message: "Forwarding needs gmail.settings.sharing" } }, 403);
+      if (!b.criteria || Object.keys(b.criteria).length === 0) return json({ error: { message: "Filter must have criteria" } }, 400);
+      const made: GmailFilter = { id: `ANe1Bmj${++filterSeq}`, criteria: b.criteria, action: b.action };
+      filters[label]!.push(made);
+      return json(made);
+    }
+    const filterM = /^\/settings\/filters\/([^/]+)$/.exec(p);
+    if (filterM) {
+      const id = decodeURIComponent(filterM[1]!);
+      const i = filters[label]!.findIndex((f) => f.id === id);
+      if (i < 0) return json({ error: { message: "Filter not found" } }, 404);
+      if (method === "DELETE") {
+        filters[label]!.splice(i, 1);
+        return new Response(null, { status: 204 });
+      }
+      return json(filters[label]![i]);
+    }
+    if (p === "/settings/vacation" && method === "GET") return json(vacation[label]);
+    if (p === "/settings/vacation" && method === "PUT") {
+      vacation[label] = body as GmailVacation;
+      return json(vacation[label]);
     }
     if (p === "/settings/sendAs" && method === "GET") {
       const sa = sendAsOf.get(label);
@@ -381,5 +418,5 @@ export function fakeGmail(specs: FakeMailboxSpec[], opts: FakeGmailOpts = {}): F
     return json({ error: { message: `unexpected ${method} ${p}` } }, 500);
   };
 
-  return { fetchImpl: fetchImpl as typeof fetch, sent, drafts, log, boxes, labels, draftMessages };
+  return { fetchImpl: fetchImpl as typeof fetch, sent, drafts, log, boxes, labels, draftMessages, filters, vacation };
 }

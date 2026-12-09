@@ -1,9 +1,9 @@
 # Tool reference
 
-Crossdrive registers 88 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 93 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
-`unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
+`unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_filter_create`, `mail_filter_remove`, `mail_autoreply_set`, `mail_draft_update`,
 `mail_draft_discard`, `mail_forward`, `mail_unschedule`, `mail_merge` (default true), `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
 `calendar_event_respond`, `convert`, `ocr`, `doc_from_template` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
@@ -14,7 +14,7 @@ The Drive and sharing tools work on Google accounts only; given a OneDrive or Dr
 that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
 accounts; see [Outlook accounts](#outlook-accounts-beta). The calendar tools work on Google and Microsoft (BETA)
 accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). The contacts tools (read only) work on
-Google and Microsoft (BETA) accounts that were granted Contacts; see [Contacts](#contacts-google-and-outlook). Supabase labels (BETA) work with the `supabase_*` tools only;
+Google and Microsoft (BETA) accounts that were granted Contacts; see [Contacts](#contacts-google-and-outlook). The mail settings tools (filters, auto-replies, Outlook categories) need the Mail settings grant; see [Mail settings](#mail-settings-filters-auto-replies-categories). Supabase labels (BETA) work with the `supabase_*` tools only;
 every other tool refuses them, and the `supabase_*` tools refuse every other label; see
 [Supabase organisations](#supabase-organisations-beta).
 
@@ -52,8 +52,8 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), `contacts` (Contacts granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
-| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, `contactsGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
+| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), `contacts` (Contacts granted), `mailSettings` (Mail settings granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, `contactsGranted`, `mailSettingsGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
 ## Finding and browsing
@@ -173,7 +173,9 @@ decides which of them work.
 | `mail_unschedule` | write | Remove a mail's schedule; nothing is sent and the draft stays in Drafts. Also dismisses a missed, failed, unknown or gone entry. Mail mode `draft` or `send`. `dryRun` |
 | `mail_merge` | write | One message per row of a Google Sheet or inline rows, from `{{column}}` templates; `deliver` `draft` (default), `send` or `schedule`. `dryRun` defaults to true (below) |
 | `mail_label` | write | Add or remove labels, archive, trash (the `TRASH` label), mark read or unread. No permanent delete |
-| `mail_label_create` | write | Create a Gmail label; returns the existing one when the name is taken (idempotent). Refused on Outlook. `dryRun` |
+| `mail_label_create` | write | Create a Gmail label, or an Outlook category (needs the Mail settings grant; optional `color` preset `preset0` to `preset24` or `none`); returns the existing one when the name is taken (idempotent). `dryRun` |
+| `mail_filters`, `mail_filter_create`, `mail_filter_remove` | read, write | Gmail filters; Mail settings grant ([below](#mail-settings-filters-auto-replies-categories)) |
+| `mail_autoreply`, `mail_autoreply_set` | read, write | Out-of-office reply on Gmail and Outlook; Mail settings grant ([below](#mail-settings-filters-auto-replies-categories)) |
 
 ### Scheduled mail (`sendAt`)
 
@@ -321,10 +323,32 @@ Microsoft Graph, not yet against live mailboxes. Differences:
   just that address.
 - **Drafts**: `mail_draft_update` files the new content as a new draft and moves the old one to Deleted Items (the
   `draftId` changes); `mail_draft_discard` moves the draft to Deleted Items.
-- **Labels**: `mail_label_create` is refused; creating categories needs `MailboxSettings.ReadWrite`, which Crossdrive
-  does not request. Create the category in Outlook, then use it with `mail_label`.
+- **Labels**: `mail_label_create` creates an Outlook category when the account has the Mail settings grant
+  (`MailboxSettings.ReadWrite`); without it the tool is refused with a pointer to **Reconnect (grant Mail settings)**,
+  or create the category in Outlook and use it with `mail_label`.
 - **Web links** open Outlook on the web (outlook.live.com for consumer accounts, outlook.office.com otherwise), not the
   single message.
+
+### Mail settings: filters, auto-replies, categories
+
+Mail settings is an optional grant per account. On `/connect`, a Google or Microsoft account without it shows
+**Reconnect (grant Mail settings)**; new connections can tick **Also grant Mail settings** (off by default). Google asks
+for `https://www.googleapis.com/auth/gmail.settings.basic`; Microsoft for `MailboxSettings.ReadWrite`. Crossdrive never
+asks for `gmail.settings.sharing`, so it cannot create forwarding filters or forwarding addresses. `accounts` and
+`status` report the grant (`mailSettings`, `mailSettingsGranted`). Without it every tool below refuses the account with
+that instruction, before any call to Google or Microsoft. The account's mail mode applies as for the other mail tools.
+
+| Tool | Access | Description |
+|---|---|---|
+| `mail_filters` | read | Gmail filters: `filterId`, `criteria` (`from`, `to`, `subject`, `query`, `negatedQuery`, `hasAttachment`, size) and `actions` (`addLabels` by name, `archive`, `markRead`, `star`, `trash`; `forwardsTo` for a forwarding filter made in Gmail). Gmail only |
+| `mail_filter_create` | write | Criteria (at least one): `from`, `to`, `subject`, `query` (Gmail search syntax), `hasAttachment`. Actions (at least one): `addLabels` (existing user labels; create them with `mail_label_create`; system labels refused), `archive` (remove `INBOX`), `markRead`, `star`, `trash`. No forwarding argument exists. An identical filter is returned with `created: false`. Gmail only; a read-only account or mail `off` refuses it. `dryRun`. Audited with the filter id, the criteria and the label ids |
+| `mail_filter_remove` | write | Remove one filter by `filterId`. Only the rule goes, no message is touched; the result carries the criteria and actions to recreate it with `mail_filter_create`. Gmail only. `dryRun` shows the filter. Audited with the filter id and criteria |
+| `mail_autoreply` | read | The out-of-office reply: `enabled`, `subject` (Gmail), reply text, `start`, `end`, `restrictToContacts`/`restrictToDomain` (Gmail) or `status` and `externalAudience` (`none`, `contactsOnly`, `all`) plus the external reply (Outlook). Wrapped as untrusted data |
+| `mail_autoreply_set` | write | `enabled` (false turns it off and keeps the message), `subject` (Gmail only), `body` and/or `html` (sanitised; without either the current message is kept), `start`/`end` (RFC 3339 with offset; Outlook needs both for a scheduled reply, neither means until turned off), `restrictToContacts`, `restrictToDomain`; Outlook also `externalBody`/`externalHtml` for senders outside the organisation (default: the same message). Mail mode `send` (the reply goes out automatically). `dryRun`. Audited with enabled, dates, audience and the subject, never the reply text |
+
+Filters are Gmail only: Outlook inbox rules are not managed by Crossdrive, and the filter tools refuse Microsoft
+accounts with that message. On Outlook, `mail_autoreply_set` maps `restrictToContacts` to `externalAudience:
+contactsOnly` and `restrictToDomain` to `none` (no reply outside the organisation); times are stored in UTC.
 
 ## Calendar (Google and Outlook)
 
