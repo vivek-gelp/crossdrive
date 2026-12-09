@@ -1,9 +1,11 @@
 /**
  * Fake of the Microsoft Graph mail surface used by outlook.ts: well-known
  * folders, message list/search/filter, get, attachments, MIME drafts,
- * send (the sent copy gets a new id in Sent Items), PATCH, move and master
- * categories. Bearer `ms-tok-<label>` selects the mailbox.
+ * send (the sent copy gets a new id in Sent Items), PATCH, move, master
+ * categories (list, create) and automatic replies (mailboxSettings). Bearer `ms-tok-<label>` selects the mailbox.
  */
+
+import type { OutlookAutoReplies } from "../mail-settings";
 
 export interface FakeOutlookMessage {
   id: string;
@@ -35,6 +37,10 @@ export interface FakeOutlook {
   sent: { label: string; message: FakeOutlookMessage }[];
   log: { method: string; url: string; body?: string }[];
   categories: string[];
+  /** Colour per category created through the API. */
+  categoryColors: Record<string, string>;
+  /** mailboxSettings.automaticRepliesSetting per label. */
+  autoReplies: Record<string, OutlookAutoReplies>;
 }
 
 const WELL_KNOWN = ["inbox", "sentitems", "drafts", "junkemail", "deleteditems", "archive"];
@@ -113,6 +119,8 @@ export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, cat
   const boxes = new Map(Object.entries(mailboxes).map(([label, ms]) => [label, new Map(ms.map((m) => [m.id, { ...m }]))]));
   const sent: FakeOutlook["sent"] = [];
   const log: FakeOutlook["log"] = [];
+  const categoryColors: Record<string, string> = {};
+  const autoReplies: Record<string, OutlookAutoReplies> = Object.fromEntries(Object.keys(mailboxes).map((l) => [l, { status: "disabled", externalAudience: "all", internalReplyMessage: "", externalReplyMessage: "" }]));
 
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -159,7 +167,24 @@ export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, cat
       const f = /internetMessageId eq '(.*)'$/.exec(filter);
       return json({ value: sentInFolder.filter((x) => x.internetMessageId === f?.[1]?.replace(/''/g, "'")).map((x) => view(x, select)) });
     }
-    if (path === "/outlook/masterCategories") return json({ value: categories.map((displayName) => ({ displayName })) });
+    if (path === "/outlook/masterCategories" && method === "POST") {
+      const p = JSON.parse(body ?? "{}") as { displayName?: string; color?: string };
+      if (!p.displayName) return err(400, "ErrorInvalidRequest");
+      if (categories.some((c) => c.toLowerCase() === p.displayName!.toLowerCase())) return err(409, "ErrorItemAlreadyExists");
+      categories.push(p.displayName);
+      if (p.color) categoryColors[p.displayName] = p.color;
+      return json({ id: `cat-${categories.length}`, displayName: p.displayName, color: p.color ?? "none" }, 201);
+    }
+    if (path === "/outlook/masterCategories") return json({ value: categories.map((displayName) => ({ id: `cat-${displayName}`, displayName, color: categoryColors[displayName] ?? "none" })) });
+    if (path === "/mailboxSettings/automaticRepliesSetting" && method === "GET") return json(autoReplies[label]);
+    if (path === "/mailboxSettings" && method === "PATCH") {
+      const p = JSON.parse(body ?? "{}") as { automaticRepliesSetting?: OutlookAutoReplies };
+      if (!p.automaticRepliesSetting) return err(400, "ErrorInvalidRequest");
+      const next = { ...autoReplies[label], ...p.automaticRepliesSetting };
+      if (next.status === "scheduled" && (!next.scheduledStartDateTime || !next.scheduledEndDateTime)) return err(400, "ErrorInvalidScheduledTime");
+      autoReplies[label] = next;
+      return new Response(null, { status: 204 });
+    }
 
     if (path === "/messages" && method === "GET") {
       let list = [...box.values()];
@@ -247,5 +272,5 @@ export function fakeOutlook(mailboxes: Record<string, FakeOutlookMessage[]>, cat
     return err(400, `unhandled ${method} ${path}`);
   }) as typeof fetch;
 
-  return { fetchImpl, mailboxes: boxes, sent, log, categories };
+  return { fetchImpl, mailboxes: boxes, sent, log, categories, categoryColors, autoReplies };
 }

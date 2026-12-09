@@ -3,7 +3,7 @@ import { isValidLabel, jwtEnv } from "@/lib/config";
 import { googleConsentUrl } from "@/lib/google";
 import { adminEmail, googleConfigError, htmlError } from "@/lib/http";
 import { issueState } from "@/lib/jwt";
-import { accountProvider, calendarGranted, contactsGranted, loadAccounts } from "@/lib/store";
+import { accountProvider, calendarGranted, contactsGranted, loadAccounts, mailSettingsGranted } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,8 +14,8 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
  * Begin the Google Drive + Gmail consent flow for one labelled account (admin only). Nothing is stored here; the
  * callback stores the account only when the signed state comes back. `email` (optional) becomes Google's
  * `login_hint`; a reconnect always hints the stored e-mail. `calendar=1` also asks for Google Calendar (events only);
- * `contacts=1` asks for the read-only contacts scopes. A reconnect of a label that already has either asks again, so the
- * grant is kept.
+ * `contacts=1` asks for the read-only contacts scopes; `mailsettings=1` asks for gmail.settings.basic (filters,
+ * vacation responder). A reconnect of a label that already has one of them asks again, so the grant is kept.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -42,7 +42,8 @@ export async function GET(req: Request) {
     const loginHint = existing?.email ?? (email || undefined);
     const calendar = url.searchParams.get("calendar") === "1" || (!!existing && calendarGranted(existing));
     const contacts = url.searchParams.get("contacts") === "1" || (!!existing && contactsGranted(existing));
-    return NextResponse.redirect(googleConsentUrl(state, { loginHint, calendar, contacts }), { status: 302, headers: { "Cache-Control": "no-store" } });
+    const mailSettings = url.searchParams.get("mailsettings") === "1" || (!!existing && mailSettingsGranted(existing));
+    return NextResponse.redirect(googleConsentUrl(state, { loginHint, calendar, contacts, mailSettings }), { status: 302, headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return htmlError(500, e instanceof Error ? e.message : "Unexpected error");
   }

@@ -27,6 +27,8 @@ export interface ProviderState {
   calendar?: boolean;
   /** Microsoft: whether the consent asked for Contacts.Read (absent means no). */
   contacts?: boolean;
+  /** Microsoft: whether the consent asked for MailboxSettings.ReadWrite (absent means no). */
+  mailSettings?: boolean;
   /** Supabase: the organisation slug the admin asked to bind the label to (absent: the only organisation the token covers). */
   org?: string;
   /** Service kit OAuth (OAuthAuth.connectTarget): the owner's choice, e.g. which page a label posts as. */
@@ -62,9 +64,9 @@ export async function issueProviderState(s: Omit<ProviderState, "nonce">): Promi
 export async function verifyProviderState(token: string, provider: ProviderState["provider"]): Promise<ProviderState & { verifier: string }> {
   const { payload } = await jwtVerify(token, key(), { issuer: jwtEnv().issuer, algorithms: ["HS256"] });
   if (payload.use !== USE || payload.provider !== provider) throw new Error("state is not for this flow");
-  const { label, admin, nonce, mail, calendar, contacts, org, target } = payload as unknown as ProviderState;
+  const { label, admin, nonce, mail, calendar, contacts, mailSettings, org, target } = payload as unknown as ProviderState;
   if (typeof label !== "string" || typeof admin !== "string" || typeof nonce !== "string") throw new Error("malformed state");
   if (org !== undefined && typeof org !== "string") throw new Error("malformed state");
   if (target !== undefined && typeof target !== "string") throw new Error("malformed state");
-  return { provider, label, admin, nonce, mail: mail !== false, ...(calendar === true ? { calendar: true } : {}), ...(contacts === true ? { contacts: true } : {}), ...(org ? { org } : {}), ...(target ? { target } : {}), verifier: pkceVerifier(nonce) };
+  return { provider, label, admin, nonce, mail: mail !== false, ...(calendar === true ? { calendar: true } : {}), ...(contacts === true ? { contacts: true } : {}), ...(mailSettings === true ? { mailSettings: true } : {}), ...(org ? { org } : {}), ...(target ? { target } : {}), verifier: pkceVerifier(nonce) };
 }

@@ -5,7 +5,7 @@
  */
 import { connectedAccountRecord } from "../accounts";
 import { appendAudit } from "../audit";
-import { accountProvider, calendarGranted, contactsGranted, loadAccounts, upsertAccount, type Account, type AccountProvider } from "../store";
+import { accountProvider, calendarGranted, contactsGranted, loadAccounts, mailSettingsGranted, upsertAccount, type Account, type AccountProvider } from "../store";
 import { currentProviderFetch, isValidLabel } from "./env";
 import { PROVIDER_NAMES } from "./index";
 import { issueProviderState, verifyProviderState } from "./state";
@@ -25,13 +25,14 @@ export async function assertLabelFree(label: string, provider: AccountProvider):
 /**
  * URL to send the admin to (the provider's consent screen). Microsoft asks for Outlook mail too unless `mail` is false,
  * for Calendars.ReadWrite when `calendar` is true or the label already has it (a reconnect keeps the grant), and for
- * Contacts.Read the same way with `contacts`.
+ * Contacts.Read the same way with `contacts`, and for MailboxSettings.ReadWrite with `mailSettings`.
  */
-export async function connectStartUrl(provider: ConnectProvider, label: string, admin: string, loginHint?: string, mail = true, calendar = false, contacts = false): Promise<string> {
+export async function connectStartUrl(provider: ConnectProvider, label: string, admin: string, loginHint?: string, mail = true, calendar = false, contacts = false, mailSettings = false): Promise<string> {
   if (!isValidLabel(label)) throw new Error("label must match ^[a-z][a-z0-9-]{0,23}$ (lower-case letters, digits, dashes; starts with a letter)");
   const existing = await assertLabelFree(label, provider);
   const cal = provider === "microsoft" && (calendar || (!!existing && calendarGranted(existing)));
   const con = provider === "microsoft" && (contacts || (!!existing && contactsGranted(existing)));
+  const set = provider === "microsoft" && (mailSettings || (!!existing && mailSettingsGranted(existing)));
   const { state, challenge } = await issueProviderState({
     provider,
     label,
@@ -39,8 +40,9 @@ export async function connectStartUrl(provider: ConnectProvider, label: string, 
     ...(provider === "microsoft" && !mail ? { mail: false } : {}),
     ...(cal ? { calendar: true } : {}),
     ...(con ? { contacts: true } : {}),
+    ...(set ? { mailSettings: true } : {}),
   });
-  if (provider === "microsoft") return microsoftConsentUrl(state, challenge, loginHint || existing?.email, mail, cal, con);
+  if (provider === "microsoft") return microsoftConsentUrl(state, challenge, loginHint || existing?.email, mail, cal, con, set);
   return dropboxConsentUrl(state, challenge);
 }
 
@@ -80,12 +82,13 @@ export async function connectCallback(provider: ConnectProvider, params: URLSear
   const mail = st.mail !== false;
   const calendar = st.calendar === true;
   const contacts = st.contacts === true;
-  const tokens = provider === "microsoft" ? await exchangeMicrosoftCode(code, st.verifier, mail, calendar, contacts) : await exchangeDropboxCode(code, st.verifier);
+  const mailSettings = st.mailSettings === true;
+  const tokens = provider === "microsoft" ? await exchangeMicrosoftCode(code, st.verifier, mail, calendar, contacts, mailSettings) : await exchangeDropboxCode(code, st.verifier);
   if (!tokens.refresh_token) {
     throw new Error(provider === "microsoft" ? "Microsoft returned no refresh token (offline_access missing?)" : "Dropbox returned no refresh token (token_access_type=offline missing?)");
   }
   const email = provider === "microsoft" ? await microsoftEmail(tokens.access_token) : await dropboxEmail(tokens.access_token);
-  const scopes = provider === "microsoft" ? msGrantedScopes(tokens.scope, msConsentScopes(mail, calendar, contacts)) : (tokens.scope ?? "").split(/\s+/).filter(Boolean);
+  const scopes = provider === "microsoft" ? msGrantedScopes(tokens.scope, msConsentScopes(mail, calendar, contacts, mailSettings)) : (tokens.scope ?? "").split(/\s+/).filter(Boolean);
   // Same defaults as the Google connect: new accounts get mode "write" and, with Outlook mail granted, mail "draft"; a reconnect keeps both.
   await upsertAccount(
     connectedAccountRecord({ label: st.label as Account["label"], email, refresh_token: tokens.refresh_token, scopes: scopes.length ? scopes : [provider], provider }, existing),

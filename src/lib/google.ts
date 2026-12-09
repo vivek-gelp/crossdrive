@@ -19,6 +19,8 @@ export const GMAIL_SCOPES = [
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 /** Google contacts, read only: saved contacts and "Other contacts"; optional, asked for when the owner grants Contacts. */
 export const CONTACTS_SCOPES = ["https://www.googleapis.com/auth/contacts.readonly", "https://www.googleapis.com/auth/contacts.other.readonly"] as const;
+/** Gmail basic settings: filters and the vacation responder (not forwarding, which needs gmail.settings.sharing); optional, asked for when the owner grants Mail settings. */
+export const MAIL_SETTINGS_SCOPE = "https://www.googleapis.com/auth/gmail.settings.basic";
 const SCOPE_PREFIX = "https://www.googleapis.com/auth/";
 
 /**
@@ -68,15 +70,15 @@ export function googleLoginUrl(state: string): string {
  * Account consent URL: Drive + Gmail scopes, offline refresh token, forced
  * consent, incremental auth (previously granted scopes are kept). `loginHint`
  * pre-selects the Google account when re-running consent for a known label; `calendar` adds calendar.events;
- * `contacts` adds the two read-only contacts scopes.
+ * `contacts` adds the two read-only contacts scopes; `mailSettings` adds gmail.settings.basic.
  */
-export function googleConsentUrl(state: string, opts: { loginHint?: string; calendar?: boolean; contacts?: boolean } = {}): string {
+export function googleConsentUrl(state: string, opts: { loginHint?: string; calendar?: boolean; contacts?: boolean; mailSettings?: boolean } = {}): string {
   const { clientId } = requireClient();
   const q = new URLSearchParams({
     client_id: clientId,
     redirect_uri: driveRedirectUri(),
     response_type: "code",
-    scope: `openid email ${DRIVE_SCOPE} ${GMAIL_SCOPES.join(" ")}${opts.calendar ? ` ${CALENDAR_SCOPE}` : ""}${opts.contacts ? ` ${CONTACTS_SCOPES.join(" ")}` : ""}`,
+    scope: `openid email ${DRIVE_SCOPE} ${GMAIL_SCOPES.join(" ")}${opts.calendar ? ` ${CALENDAR_SCOPE}` : ""}${opts.contacts ? ` ${CONTACTS_SCOPES.join(" ")}` : ""}${opts.mailSettings ? ` ${MAIL_SETTINGS_SCOPE}` : ""}`,
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",

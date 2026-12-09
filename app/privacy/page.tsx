@@ -75,6 +75,12 @@ export default function Privacy() {
           changed or stored.
         </li>
         <li>
+          <strong>Mail settings (Gmail and, in beta, Outlook; only if you grant it for an account):</strong> Gmail
+          filters and the out-of-office reply (its text, dates and audience), and on Outlook the categories, to list,
+          create and remove filters, set or turn off the out-of-office reply and create categories when asked. Filters
+          never forward mail; the audit log never keeps the reply text.
+        </li>
+        <li>
           <strong>Supabase organisations (beta):</strong> the organisation&apos;s projects, their database schemas,
           logs, advisors and the results of read-only queries; changes only at the level the operator sets.
         </li>

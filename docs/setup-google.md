@@ -71,6 +71,12 @@ Open **APIs & Services**, then **OAuth consent screen** (in newer consoles this 
    e-mailed). Both are **sensitive** scopes, not restricted ones (sensitive-scope verification for an External app in
    Production, no security assessment). Crossdrive asks for them only when you tick **Also grant Contacts** or use
    **Reconnect (grant Contacts)** on `/connect`; it never asks for the read-write `contacts` scope.
+
+   For the optional mail settings tools (Gmail filters, the vacation responder), also add
+   `https://www.googleapis.com/auth/gmail.settings.basic`. Like `gmail.modify` it is a **restricted** Gmail scope, so it
+   falls under the same verification as the Gmail scopes above; it needs no other API than the Gmail API. Crossdrive asks
+   for it only when you tick **Also grant Mail settings** or use **Reconnect (grant Mail settings)** on `/connect`; it
+   never asks for `gmail.settings.sharing`, which forwarding would need.
 5. **Test users (External only).** Add the email address of every Google account you will connect. You can skip this
    after publishing to Production, but it does no harm.
 
@@ -179,6 +185,12 @@ minutes and retry. "not granted": add the `calendar.events` scope to the consent
 retry. "not granted": add the two contacts scopes to the consent screen (step 3) and use **Reconnect (grant Contacts)**
 on the account's card, leaving the contacts boxes ticked on Google's consent screen. If only one of the two is ticked,
 only that source (saved contacts or "Other contacts") is searched.
+
+### Mail settings tools say Mail settings is not granted
+
+Add the `gmail.settings.basic` scope to the consent screen (step 3) and use **Reconnect (grant Mail settings)** on the
+account's card, leaving its box ticked on Google's consent screen. Filters are Gmail only; Outlook accounts get the
+auto-reply tools and categories (see [providers.md](providers.md)).
 
 ### More reading
 

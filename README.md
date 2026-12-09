@@ -26,6 +26,18 @@ YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at 
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
+### New in 1.11.0
+
+- **Gmail filters.** `mail_filters`, `mail_filter_create` and `mail_filter_remove`: match on sender, recipient,
+  subject, a search query or attachments, then label, archive, mark read, star or trash. Forwarding can't be set up.
+- **Out-of-office replies** on Gmail and Outlook: `mail_autoreply` shows the current reply, `mail_autoreply_set`
+  turns it on (always or between two dates) or off.
+- **Outlook labels.** `mail_label_create` now creates Outlook categories.
+- These need the new optional **Mail settings** grant: tick **Also grant Mail settings** or use
+  **Reconnect (grant Mail settings)** on `/connect`.
+- Housekeeping: old upload-page records are pruned, and a mail-merge or template value that contains `{{...}}` is no
+  longer filled a second time.
+
 ### New in 1.10.0
 
 - **Attach files from your computer, even in a chat app.** `upload_begin` returns a link to a Crossdrive upload page
@@ -117,7 +129,7 @@ compares the other ways, including ones that need no new software.
 
 | | |
 |---|---|
-| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`; only when you grant Contacts, `contacts.readonly` and `contacts.other.readonly` (read only). No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
+| **Scopes requested** | Drive (`drive`) and Gmail (`gmail.modify`, `gmail.compose`, `gmail.send`), per account, from your own Google Cloud project, and only when you grant Calendar for an account, `calendar.events`; only when you grant Contacts, `contacts.readonly` and `contacts.other.readonly` (read only); only when you grant Mail settings, `gmail.settings.basic` (filters and the vacation responder; never `gmail.settings.sharing`, so no forwarding). No Drive or Gmail scope that permits permanent deletion is requested; `calendar.events` would allow deleting events, but no tool does. |
 | **Where tokens live** | Refresh tokens are encrypted with AES-256-GCM and stored in your own store: a free Supabase project (recommended) or a private Vercel Blob store. The key is an environment variable only you hold. |
 | **What is logged** | Every completed write: tool, account, affected item, actor. Mail entries also record the recipients, the subject and attachment file names. Every failed tool call: the error (secrets and URL query strings removed) and argument ids and counts. Never file contents, mail bodies or tokens. The log is append-only and readable through the `audit` tool. |
 | **Defaults** | No permanent delete (trash only). Mail is draft-only for new accounts, and new accounts start read + write: switch a work account to read-only on its card right after connecting it. A "disconnect everything" button revokes every token. |
@@ -262,6 +274,11 @@ Sheet row. Drafts can be listed, edited and discarded to Trash. Outlook mailboxe
 several Gmail and Outlook accounts sit side by side under their labels. Sending is off by default and can be limited to
 an allowlist of recipients.
 
+**Mail settings (optional grant).** With Mail settings granted for an account: Gmail filters (`mail_filters`,
+`mail_filter_create`, `mail_filter_remove`) that label, archive, mark read, star or trash incoming mail, never forward
+it; the out-of-office reply on Gmail and Outlook (`mail_autoreply`, `mail_autoreply_set`, with dates and who gets it);
+and Outlook categories through `mail_label_create`. Every change has a dry run and an audit entry without the reply text.
+
 **Calendar (optional grant).** On Google accounts granted Calendar, and in beta on Outlook: list events across every
 account in parallel, find a free slot across all of them with `calendar_freebusy`, create and update events (with a
 Meet or Teams link) and accept or decline invitations. Nobody is e-mailed unless the request asks for it, and there is
@@ -360,7 +377,7 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 
 ## Tools
 
-88 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
+93 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
 which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
 tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
@@ -405,7 +422,9 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `mail_scheduled`, `mail_unschedule` | read, write | List scheduled mails; remove a schedule (the draft stays) |
 | `mail_merge` | write | Personalised mail per Google Sheet row (`{{column}}` templates): drafts, send or schedule; dry run by default, daily cap, resumable, optional status column; `attachTemplate` attaches a document generated per row |
 | `mail_label` | write | Label, archive, trash, mark read; no permanent delete |
-| `mail_label_create` | write | Create a Gmail label (idempotent) |
+| `mail_label_create` | write | Create a Gmail label, or an Outlook category with the Mail settings grant (idempotent) |
+| `mail_filters`, `mail_filter_create`, `mail_filter_remove` | read, write | List, create and remove Gmail filters (label, archive, mark read, star, trash; never forwarding); needs the account's Mail settings grant |
+| `mail_autoreply`, `mail_autoreply_set` | read, write | Read and set the out-of-office reply on Gmail and Outlook; setting needs mail mode `send` and the Mail settings grant |
 | `calendar_list`, `calendar_events`, `calendar_freebusy` | read | Calendars, events across accounts, busy blocks and free slots (needs the account's Calendar grant) |
 | `calendar_event_create`, `calendar_event_update`, `calendar_event_respond` | write | Create or change events, respond to invitations; `dryRun`; no delete or cancel |
 | `contacts_find`, `contacts_resolve` | read | Search contacts and "Other contacts" across accounts (de-duplicated by e-mail); resolve names to ranked addresses (needs the account's Contacts grant) |

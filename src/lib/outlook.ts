@@ -419,7 +419,7 @@ export class OutlookClient {
 
   async createLabel(name: string): Promise<GmailLabel> {
     throw new Error(
-      `Outlook categories cannot be created here (that needs the MailboxSettings.ReadWrite permission, which Crossdrive does not request). Create "${name}" in Outlook (Categorize > Manage categories), then use it with mail_label.`,
+      `Outlook categories are created through the Mail settings grant (MailboxSettings.ReadWrite; see mail_label_create), not the mail client. Create "${name}" in Outlook (Categorize > Manage categories), then use it with mail_label.`,
     );
   }
 

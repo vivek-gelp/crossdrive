@@ -4,7 +4,7 @@ import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readAudit as readAuditAll } from "./audit";
 import { readAudit } from "./testing/audit";
-import { BROWSER_MAX_BYTES, LINK_TTL_SECONDS, readUploadState, RELAY_CHUNK_BYTES, UPLOAD_MARKER_PREFIX } from "./browser-upload";
+import { BROWSER_MAX_BYTES, createUploadLink, LINK_TTL_SECONDS, PRUNE_AFTER_SECONDS, pruneUploads, readUploadState, RELAY_CHUNK_BYTES, UPLOAD_MARKER_PREFIX, UPLOAD_STATE_PREFIX } from "./browser-upload";
 import { jwtEnv } from "./config";
 import { csrfToken } from "./csrf";
 import { FOLDER_MIME } from "./drive";
@@ -308,5 +308,37 @@ describe("upload pages", () => {
     expect(html).not.toContain('value="box"');
     jar.clear();
     expect(await render(OwnerPage())).toContain("/connect/login?next=%2Fupload");
+  });
+});
+
+describe("upload state pruning", () => {
+  const link = (now: Date) => createUploadLink({ label: "work", folderId: "co", requestedBy: "test" }, now);
+
+  it("removes state rows and single-use markers past the prune age; keeps recent and unreadable rows", async () => {
+    const now = new Date("2026-12-09T12:00:00Z");
+    const old = await link(new Date(now.getTime() - (PRUNE_AFTER_SECONDS + 60) * 1000));
+    const fresh = await link(new Date(now.getTime() - (PRUNE_AFTER_SECONDS - 3600) * 1000));
+    const store = getStore();
+    await store.write(`${UPLOAD_MARKER_PREFIX}${old.uploadId}`, JSON.stringify({ by: "o", at: new Date(now.getTime() - (PRUNE_AFTER_SECONDS + 30) * 1000).toISOString() }));
+    await store.write(`${UPLOAD_MARKER_PREFIX}${fresh.uploadId}`, JSON.stringify({ by: "o", at: now.toISOString() }));
+    await store.write(`${UPLOAD_STATE_PREFIX}garbled-row-0000000`, "not encrypted");
+    expect(PRUNE_AFTER_SECONDS).toBeGreaterThan(24 * 3600 + LINK_TTL_SECONDS);
+
+    expect(await pruneUploads(now)).toEqual({ checked: 5, removed: 2 });
+    expect(await readUploadState(old.uploadId)).toBeUndefined();
+    expect(await store.read(`${UPLOAD_MARKER_PREFIX}${old.uploadId}`)).toBeNull();
+    expect(await readUploadState(fresh.uploadId)).toMatchObject({ state: "pending" });
+    expect(await store.read(`${UPLOAD_MARKER_PREFIX}${fresh.uploadId}`)).not.toBeNull();
+    expect(await store.read(`${UPLOAD_STATE_PREFIX}garbled-row-0000000`)).toBe("not encrypted");
+  });
+
+  it("prunes a bounded number of rows per call; each new link prunes opportunistically", async () => {
+    const then = new Date(Date.now() - (PRUNE_AFTER_SECONDS + 60) * 1000);
+    for (let i = 0; i < 3; i++) await link(then);
+    expect(await getStore().listPaths(UPLOAD_STATE_PREFIX)).toHaveLength(3);
+    expect(await pruneUploads(new Date(), 1)).toEqual({ checked: 1, removed: 1 });
+    expect(await getStore().listPaths(UPLOAD_STATE_PREFIX)).toHaveLength(2);
+    const fresh = await begin();
+    expect(await getStore().listPaths(UPLOAD_STATE_PREFIX)).toEqual([`${UPLOAD_STATE_PREFIX}${fresh.uploadId}`]);
   });
 });

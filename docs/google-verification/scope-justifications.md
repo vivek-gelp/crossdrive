@@ -89,10 +89,27 @@ creating, changing and deleting contacts, which the product does not do; no tool
 Data handling: results pass through to the user's assistant (merged across the user's own accounts and capped in
 size); nothing is stored and, as nothing is changed, nothing is written to the audit log.
 
+## https://www.googleapis.com/auth/gmail.settings.basic (optional)
+
+Requested only when the owner grants Mail settings for an account on the connect page ("Also grant Mail settings" or
+"Reconnect (grant Mail settings)"); accounts without it never ask. It lets the assistant list, create and remove Gmail
+filters that label, archive, mark read, star or move incoming mail to Trash, and read and set the vacation responder
+(out-of-office reply), when the user asks for it. Google lists it as a restricted scope (confirm against the current
+scope table), like `gmail.modify`.
+
+Why narrower is insufficient: no other scope reaches filters or the vacation responder. Why not broader:
+`gmail.settings.sharing` would allow forwarding addresses, forwarding filters, delegates and send-as changes; it is not
+requested, so no filter can forward mail. Removing a filter changes no message.
+
+Data handling: filter criteria and settings pass through to the user's assistant; the audit log keeps the filter id,
+its criteria and label ids, and for the vacation responder whether it is on, its dates, audience and subject, never the
+reply text.
+
 ## Scopes not requested
 
-`https://mail.google.com/` (would allow permanent deletion), Drive `drive.readonly` as a substitute for `drive`, the
-full `calendar` scope, the read-write `contacts` scope, and any other product scope.
+`https://mail.google.com/` (would allow permanent deletion), `gmail.settings.sharing` (forwarding), Drive
+`drive.readonly` as a substitute for `drive`, the full `calendar` scope, the read-write `contacts` scope, and any other
+product scope.
 
 ## Design fallback if review pushes back
 

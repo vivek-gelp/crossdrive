@@ -130,6 +130,19 @@ export function contactsGranted(a: Pick<Account, "scopes" | "provider">): boolea
   return false;
 }
 
+/** Gmail basic settings (filters, vacation responder), as a short name; optional, asked for when the owner grants Mail settings. */
+export const MAIL_SETTINGS_SCOPE_NAME = "gmail.settings.basic";
+/** Microsoft Graph scope for mailbox settings (automatic replies, Outlook categories). */
+export const MS_MAIL_SETTINGS_SCOPE_NAMES = ["MailboxSettings.ReadWrite"] as const;
+
+/** Whether the mail settings tools (filters, auto-replies, Outlook categories) can work on this account. */
+export function mailSettingsGranted(a: Pick<Account, "scopes" | "provider">): boolean {
+  const p = accountProvider(a);
+  if (p === "google") return accountScopes(a).includes(MAIL_SETTINGS_SCOPE_NAME);
+  if (p === "microsoft") return MS_MAIL_SETTINGS_SCOPE_NAMES.every((s) => (a.scopes ?? []).includes(s));
+  return false;
+}
+
 const ACCOUNTS_PATH = "accounts.enc";
 
 // ---- raw text store ---------------------------------------------------------

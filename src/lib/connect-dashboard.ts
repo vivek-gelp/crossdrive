@@ -257,6 +257,11 @@ export function contactsOffer(a: Pick<AccountStatus, "provider" | "contactsGrant
   return (a.provider === "google" || a.provider === "microsoft") && a.contactsGranted !== true;
 }
 
+/** Whether the card offers "Reconnect (grant Mail settings)": a Google or Microsoft account without the mail settings grant. */
+export function mailSettingsOffer(a: Pick<AccountStatus, "provider" | "mailSettingsGranted">): boolean {
+  return (a.provider === "google" || a.provider === "microsoft") && a.mailSettingsGranted !== true;
+}
+
 /** Things on one account that the owner should act on. */
 export function accountAttention(a: AccountStatus): string[] {
   const out: string[] = [];
