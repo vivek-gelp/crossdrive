@@ -18,6 +18,25 @@
   account Y" line.
 - Server instructions and the `upload_begin` description tell the AI to hand out the link when it cannot send the
   bytes itself.
+Convert, OCR and documents from templates.
+
+- **`convert`** (write, `dryRun`): `to: "google"` imports Word, Excel, PowerPoint, OpenDocument, CSV/TSV, RTF and
+  text files as Google Docs, Sheets or Slides (Drive `files.copy` conversion, server-side); `pdf`, `docx`, `xlsx`,
+  `pptx`, `txt` and `csv` export Google files into a new Drive file, streamed into a resumable upload. Office files
+  asked for in another format go through a temporary Google file that is moved to Trash. Default folder: the
+  source's; the source is never changed. Drive's export cap (about 10 MB) is reported as a clear error.
+- **`ocr`** (write, `dryRun`): text of scanned PDFs and images through Drive's OCR (`files.copy` into a temporary
+  Google Doc with `ocrLanguage`), paged like `read` and wrapped as untrusted; the Doc is moved to Trash unless
+  `keepDoc`. `read`'s note for a PDF without a text layer now points to it.
+- **`doc_from_template`** (write, `dryRun`): fills `{{key}}` / `{{key|fallback}}` placeholders (the `mail_merge`
+  syntax) in a copy of a Google Doc or Word template, headers and footers included (`replaceAllText`); `output`
+  `both` (Doc plus PDF, default), `doc` or `pdf`; `unfilled` placeholders reported, `strict` refuses. Audit: keys,
+  never values. Sheets templates are not supported.
+- **`mail_merge` `attachTemplate`**: one generated document per row, attached to that row's message (PDF by
+  default); the dry run checks placeholders against the columns and previews the attachment names; default `limit`
+  20 and a per-row time check when generating; optional `docColumn` receives each document's link.
+- Tool count 82 → 85. No new scopes (`drive` covers all of it; `doc_from_template` needs the Google Docs API already
+  required by the `doc_*` tools). No owner steps.
 
 ## 1.9.0 (2026-12-04)
 

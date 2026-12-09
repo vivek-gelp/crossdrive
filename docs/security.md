@@ -329,7 +329,7 @@ only against in-memory fakes of their APIs; do not rely on it for the only copy 
 - Fetching URLs found inside documents or mail.
 - Unattended or arbitrary-recipient mail send as a default.
 - Multi-tenant hosting on one Google client. Each deployment has one owner.
-- OCR, and therefore reading scanned images.
+- OCR of our own. The `ocr` tool uses Google Drive's OCR on a temporary Google Doc (moved to Trash afterwards).
 - A shared, verified Google client. See the README and [google-verification](google-verification/README.md).
 - Reliance on tool annotations for safety.
 

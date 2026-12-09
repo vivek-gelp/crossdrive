@@ -50,7 +50,7 @@ export class NoTextError extends Error {
   }
 }
 
-export const NO_TEXT_LAYER = "No extractable text: this PDF has no text layer (scanned pages or images only). OCR is not available; open webViewLink to view it.";
+export const NO_TEXT_LAYER = "No extractable text: this PDF has no text layer (scanned pages or images only). Use the ocr tool to read it with Google Drive's OCR, or open webViewLink to view it.";
 
 export interface ReadOpts {
   sheet?: string;

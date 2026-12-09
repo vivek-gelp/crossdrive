@@ -1,11 +1,11 @@
 # Tool reference
 
-Crossdrive registers 82 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
+Crossdrive registers 85 tools on one MCP endpoint (`/api/mcp`). Read-only tokens (`CROSSDRIVE_READONLY_TOKENS`, or a
 client downgraded to read-only on the consent screen) see the read tools only; accounts set to read-only refuse every
 write tool in code. `dryRun` is accepted by `mkdir`, `put`, `move`, `rename`, `trash`, `untrash`, `copy`, `share`,
 `unshare`, `batch` (default true), `undo`, `mail_label`, `mail_label_create`, `mail_draft_update`,
 `mail_draft_discard`, `mail_forward`, `mail_unschedule`, `mail_merge` (default true), `transfer` (default true), `calendar_event_create`, `calendar_event_update`,
-`calendar_event_respond` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
+`calendar_event_respond`, `convert`, `ocr`, `doc_from_template` and the `sheet_*` and `doc_*` write tools. The other write tools have no dry
 run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_draft` (it only creates a draft),
 `mail_send`, `mail_reply` and the beta `cloud_mkdir`, `cloud_move`, `cloud_rename` and `cloud_trash`. Every beta
 `supabase_*` write and manage tool accepts `dryRun` (default false).
@@ -125,6 +125,20 @@ to enable. No new scope is requested. Every write checks the account mode and th
 | `doc_replace_text` | write | Replace every occurrence of each `find` with `replace` (`matchCase` default false). The dry run counts occurrences per `find` |
 | `doc_create` | write | New Google Doc `title` in `path`/`folderId` (default: the inbox folder), optional initial `text` in the same markdown subset |
 
+## Convert, OCR and templates
+
+New files made from existing ones on Google accounts. The source (or template) is never changed or trashed;
+temporary Google files these tools create are moved to Trash afterwards (restorable for 30 days, never deleted for
+good), and both the creation and the trash are audited. Every tool checks the account mode first, takes `dryRun`, and
+is audited with file ids and names, never contents or template values. No new scope: the `drive` scope covers all of
+it (`doc_from_template` also needs the Google Docs API enabled, like the `doc_*` tools).
+
+| Tool | Access | Description |
+|---|---|---|
+| `convert` | write | `to: "google"` imports a Word, Excel, PowerPoint, OpenDocument, CSV/TSV, RTF or text file as a Google Doc, Sheet or Slides (Drive converts server-side). `to: "pdf"`, `"docx"`, `"xlsx"`, `"pptx"`, `"txt"` or `"csv"` exports a Google Doc (pdf, docx, txt), Sheet (pdf, xlsx, csv: first tab) or Slides (pdf, pptx, txt) into a new file, streamed into a resumable upload. An Office file asked for in another format (e.g. `.docx` to pdf) goes through a temporary Google file. Default folder: the source's folder (else the inbox); default name: the source name with the new extension. Drive caps exports at about 10 MB of output: larger ones return an error and create nothing |
+| `ocr` | write | Text of a scanned PDF or an image (PNG, JPEG, GIF, BMP) with Drive's OCR: a temporary Google Doc is made (`files.copy`, optional `language` hint such as `en` or `hi`), its text returned under the untrusted-content notice and paged with `offset`/`maxChars` like `read`, and the Doc moved to Trash, unless `keepDoc: true` (then it stays next to the source, or in the My Drive root, and its id is returned). Each call runs OCR again: for long texts use `keepDoc` and `read`. `read` points here when a PDF has no text layer |
+| `doc_from_template` | write | Copy a template (a Google Doc, or a Word `.docx` first converted into a temporary Google Doc) and fill `{{key}}` / `{{key\|fallback}}` placeholders (keys case-insensitive, as in `mail_merge`) from `values`, in the body, tables, headers and footers (Docs `replaceAllText`). `name` may use placeholders. `output`: `both` (default: the filled Doc plus a PDF next to it), `doc`, or `pdf` (the filled Doc goes to Trash). Default folder: the template's folder. Placeholders without a value or fallback stay as written and are listed in `unfilled`; `strict: true` refuses instead, before anything is created. The dry run lists each placeholder with its occurrences and whether a value, a fallback or nothing fills it, plus `unused` keys. Sheets templates are not supported. Audit: template id, new file ids and the placeholder keys, never the values |
+
 ## Sharing
 
 | Tool | Access | Description |
@@ -200,6 +214,18 @@ error and returns `resume`. `trackColumn` (sheet sources, a column that exists, 
 gets `drafted`, `sent`, `scheduled <time>` or `error: ...` per row in one RAW write; rows already marked `drafted`,
 `sent` or `scheduled` are skipped on a re-run. The audit log gets one `mail_merge` entry per call (counts, mode, sheet
 id) and one entry per message with its recipients and the subject template, never bodies or other row values.
+
+**A document per row (`attachTemplate`).** `attachTemplate: {templateFileId, account?, name?, output?, path? or
+folderId?}` runs `doc_from_template` for every row with that row's columns as values and attaches the result to the
+row's message, after any common `attachments`. `output: "pdf"` (default) saves a PDF (the filled Doc goes to Trash);
+`"doc"` keeps the filled Google Doc and attaches it as PDF. `name` is a template too (default: template name -
+`{{email}}`); the documents go to the template's folder unless `path`/`folderId` is given, and `account` (default the
+sending account) must be a writable Google account. Every placeholder in the template and the name must be a column:
+the dry run checks that without generating anything and shows each preview's `generatedAttachment` name. A Word
+template is converted once per call into a temporary Google Doc that is moved to Trash at the end. Generation is
+slow, so the default `limit` is 20 rows and a call stops before a row that would overrun the 45 s budget. `docColumn`
+(sheet sources) receives each document's link. Each generated document is audited like `doc_from_template` with the
+`mergeId`.
 
 ### Message bodies
 

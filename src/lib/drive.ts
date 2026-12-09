@@ -298,9 +298,13 @@ export class DriveClient {
     return this.createFile({ name, mimeType: SHORTCUT_MIME, parents: [parentId], shortcutDetails: { targetId } });
   }
 
-  /** `files.copy`: Drive copies server-side, Google-native types keep their type. */
-  async copy(id: string, meta: { name?: string; parents: string[] }): Promise<DriveFile> {
+  /**
+   * `files.copy`: Drive copies server-side, Google-native types keep their type. A Google `mimeType` converts an
+   * Office/ODF/CSV file (import) or, with `ocrLanguage`, a PDF or image (OCR) into a new native file.
+   */
+  async copy(id: string, meta: { name?: string; parents: string[]; mimeType?: string }, opts: { ocrLanguage?: string } = {}): Promise<DriveFile> {
     const q = new URLSearchParams({ fields: FILE_FIELDS, supportsAllDrives: "true" });
+    if (opts.ocrLanguage) q.set("ocrLanguage", opts.ocrLanguage);
     return this.postJson(`/drive/v3/files/${encodeURIComponent(id)}/copy?${q}`, meta);
   }
 
@@ -412,6 +416,14 @@ export class DriveClient {
     if (!res.body) throw new DriveError("Drive API returned no content", res.status);
     const len = Number(res.headers.get("content-length"));
     return { body: res.body, contentType: res.headers.get("content-type") ?? "application/octet-stream", ...(Number.isFinite(len) && len > 0 ? { length: len } : {}) };
+  }
+
+  /** Stream a Google-native file exported to `exportMime` (files.export; Drive caps the output at about 10 MB). */
+  async exportStream(id: string, exportMime: string): Promise<{ body: ReadableStream<Uint8Array>; length?: number }> {
+    const res = await this.request(`/drive/v3/files/${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(exportMime)}`);
+    if (!res.body) throw new DriveError("Drive API returned no content", res.status);
+    const len = Number(res.headers.get("content-length"));
+    return { body: res.body, ...(Number.isFinite(len) && len > 0 ? { length: len } : {}) };
   }
 
   /** Download raw bytes, or export a Google-native file to `exportMime`. */
