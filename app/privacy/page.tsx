@@ -60,6 +60,15 @@ export default function Privacy() {
           same file operations; on Microsoft accounts, Outlook mail with the same rules as Gmail.
         </li>
         <li>
+          <strong>Google Sheets and Docs:</strong> cell values and document text of Google Sheets and Docs, to read them
+          and, when asked, add rows, update cells, append or replace text, create files from templates and convert files.
+        </li>
+        <li>
+          <strong>Calendar (Google and, in beta, Outlook; only if you grant it for an account):</strong> calendars,
+          events, attendees and free/busy times, to list events, find free slots, create and update events and respond to
+          invitations. Events are never deleted.
+        </li>
+        <li>
           <strong>Contacts (Google and, in beta, Outlook; only if you grant it for an account):</strong> names, e-mail
           addresses, phone numbers, companies and job titles of saved contacts and, on Google, &quot;Other contacts&quot;
           (people the account has e-mailed), read only, to find people and suggest addresses for mail. Nothing is
