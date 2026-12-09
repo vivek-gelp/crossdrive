@@ -26,6 +26,21 @@ YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at 
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
+### New in 1.10.0
+
+- **Attach files from your computer, even in a chat app.** `upload_begin` returns a link to a Crossdrive upload page
+  (`/upload/<token>`, 30 minutes, one file, owner sign-in required): your browser sends the file to Drive, then the AI
+  attaches it. `/connect` also has an "Upload a file" tile.
+- **Proposals from templates.** `doc_from_template` fills `{{placeholders}}` in a Doc or Word template and saves the
+  Doc and a PDF; `mail_merge` with `attachTemplate` attaches each prospect's own PDF to their message.
+- **Convert and OCR.** `convert` turns Office files into Google files and Google files into PDF, Word, Excel or
+  PowerPoint; `ocr` reads scanned PDFs and photos with Drive's own OCR.
+- **Contacts (optional grant).** `contacts_find` and `contacts_resolve` find people across every account, including
+  people you have e-mailed, so you can say "mail Shashank at IREDA". Read only.
+- **Follow-ups.** `mail_followups` lists threads you sent that have had no reply for N days, across all accounts.
+- **Failed calls are logged.** Refused or failed tool calls now leave an audit entry with the reason and safe ids only
+  (never bodies, values or file contents); `audit` with `failedOnly` shows them.
+
 ### New in 1.9.0
 
 - **Rich mail.** Markdown tables and headings in a plain-text body, or your own HTML (sanitised). Inline images

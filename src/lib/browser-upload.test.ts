@@ -2,7 +2,8 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readAudit } from "./audit";
+import { readAudit as readAuditAll } from "./audit";
+import { readAudit } from "./testing/audit";
 import { BROWSER_MAX_BYTES, LINK_TTL_SECONDS, readUploadState, RELAY_CHUNK_BYTES, UPLOAD_MARKER_PREFIX } from "./browser-upload";
 import { jwtEnv } from "./config";
 import { csrfToken } from "./csrf";
@@ -206,7 +207,7 @@ describe("upload page routes", () => {
     expect(f.json).toMatchObject({ account: "work", name: GOOD, size: data.length, path: `work:/01_Company/${GOOD}`, hint: expect.stringMatching(/^attach driveFileId up\d+ from account work$/) });
     const entry = (await readAudit(1))[0]!;
     expect(entry).toMatchObject({ tool: "upload_finish", account: "work", actor: "owner@example.com", name: GOOD, size: data.length, to: "co", fileId: f.json.fileId });
-    const audit = JSON.stringify(await readAudit(10));
+    const audit = JSON.stringify(await readAuditAll(50));
     expect(audit).not.toContain("PDF-BYTES-SECRET");
     expect(audit).not.toContain("upload_id=");
 

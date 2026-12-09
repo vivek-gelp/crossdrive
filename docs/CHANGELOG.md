@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 (2026-12-09)
 
 - **Upload from your computer in a chat app.** `upload_begin` now always returns `browserUploadUrl`, `uploadId` and
   `expiresAt`: a Crossdrive page (`/upload/<token>`, 30 minutes, one file) where the owner's own browser uploads the
