@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { pruneUploads } from "@/lib/browser-upload";
 import { dispatchDueMail } from "@/lib/mail-schedule";
 import { cleanupStagedMedia } from "@/lib/services/media";
 import { dispatchDue } from "@/lib/services/outbox";
@@ -43,8 +44,9 @@ async function tick(req: Request) {
       failed: r.failed.length + m.failed.length + m.unknown.length,
       missed: r.missed.length + m.missed.length,
     });
-    // Staged media past its TTL (best effort; a Storage hiccup must not fail the tick).
+    // Staged media past its TTL and old browser-upload rows (best effort; a hiccup must not fail the tick).
     const media = await cleanupStagedMedia(now).catch(() => ({ removed: 0, failed: true }));
+    const uploads = await pruneUploads(now).catch(() => ({ removed: 0 }));
     return NextResponse.json(
       {
         enabled: true,
@@ -64,6 +66,7 @@ async function tick(req: Request) {
           remaining: m.remaining,
         },
         mediaRemoved: media.removed,
+        uploadsRemoved: uploads.removed,
       },
       { headers },
     );

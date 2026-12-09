@@ -11,6 +11,7 @@
  * (with the Drive session URL, which is pre-authorised and therefore never logged, audited or shown to anyone but the
  * signed-in owner's page), then done (fileId, name, size, mimeType, auditId). Single use: the marker
  * `upload-used/<uploadId>` is created with createIfAbsent when the session is opened, so one link uploads one file.
+ * Both are pruned after PRUNE_AFTER_SECONDS (`pruneUploads`: a few per new link, more per /api/cron/dispatch tick).
  *
  * Bytes: the session is opened with `Origin: <this deployment>`, so Google's upload server accepts CORS PUTs from the
  * page and the browser sends the file straight to Google in 8 MiB chunks (no Vercel body limit, no function time). If
@@ -104,6 +105,46 @@ async function releaseLink(uploadId: string): Promise<void> {
   if (store.remove) await store.remove(`${UPLOAD_MARKER_PREFIX}${uploadId}`);
 }
 
+/** Rows older than this are pruned: the link's life, the grace for an upload under way, and a day for upload_finish. */
+export const PRUNE_AFTER_SECONDS = LINK_TTL_SECONDS + STARTED_GRACE_SECONDS + 24 * 3600;
+/** Rows of each kind inspected per opportunistic prune (each new link). */
+export const PRUNE_PER_LINK = 5;
+
+function ageStamp(prefix: string, text: string): string | undefined {
+  try {
+    if (prefix === UPLOAD_MARKER_PREFIX) return (JSON.parse(text) as { at?: string }).at;
+    return decryptJson<UploadState>(text, encKey()).createdAt;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Remove upload state rows and single-use markers older than PRUNE_AFTER_SECONDS. Reads at most `limit` rows of each
+ * kind, starting at a random place in each listing so repeated small calls reach every row. Unreadable rows are kept.
+ */
+export async function pruneUploads(now = new Date(), limit = 200): Promise<{ checked: number; removed: number }> {
+  const store = getStore();
+  if (!store.remove) return { checked: 0, removed: 0 };
+  const cutoff = now.getTime() - PRUNE_AFTER_SECONDS * 1000;
+  let checked = 0;
+  let removed = 0;
+  for (const prefix of [UPLOAD_STATE_PREFIX, UPLOAD_MARKER_PREFIX]) {
+    const paths = await store.listPaths(prefix);
+    const start = Math.floor(Math.random() * paths.length);
+    for (let i = 0; i < Math.min(paths.length, limit); i++) {
+      const path = paths[(start + i) % paths.length]!;
+      checked++;
+      const text = await store.read(path);
+      const at = text === null ? undefined : Date.parse(ageStamp(prefix, text) ?? "");
+      if (at === undefined || !(at < cutoff)) continue;
+      await store.remove(path);
+      removed++;
+    }
+  }
+  return { checked, removed };
+}
+
 /** Google label, connected with write access: the same refusals as every Drive write tool. Reads the mode fresh. */
 export async function assertUploadAccount(label: string): Promise<void> {
   if (!isValidLabel(label)) throw new UploadLinkError(`"${label}" is not a valid account label.`, "refused");
@@ -150,6 +191,7 @@ export async function createUploadLink(
     expiresAt,
     requestedBy: a.requestedBy,
   });
+  await pruneUploads(now, PRUNE_PER_LINK).catch(() => undefined);
   return { uploadId, token, browserUploadUrl: `${baseUrl()}/upload/${token}`, expiresAt, maxBytes };
 }
 
