@@ -32,6 +32,9 @@ chat app, decides what the AI may do with them.
   (`cid:`) and attachments made on the fly, not only from Drive.
 - **Proper sender identity.** Display name and signature per account (from Gmail or set on `/connect`), and send-as
   aliases with `from` (`mail_aliases` lists them).
+- **Attach a file from your computer.** In a chat app Claude gives you an upload link (`upload_begin`); you open it,
+  sign in, pick or drop the file, and it goes from your browser straight to Drive, ready to attach. `/upload` (linked
+  on `/connect`) does the same without a chat.
 - **Drafts and threads.** List, edit and discard drafts (discard moves to Trash), forward with the original
   attachments (`mail_forward`), create Gmail labels.
 - **Scheduled mail and mail merge.** `sendAt` on send, reply and forward: a real draft is created now and sent on
@@ -242,7 +245,8 @@ Meet or Teams link) and accept or decline invitations. Nobody is e-mailed unless
 no delete or cancel tool.
 
 **Large files.** `upload_begin` returns a pre-authorised Drive upload URL so the bytes go from your computer straight to
-Google. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
+Google, and a browser upload link for chat apps whose sandbox cannot reach Google: you open it, pick a file, and it
+goes from your browser to Drive, ready to attach to an e-mail. The same upload page is linked from `/connect`. `scripts/bulk-upload.mjs` mirrors a local folder into a drive with skip-if-exists and resume.
 
 **Control from any browser.** The connect page lets you flip an account between read-only and write, change its mail
 mode, reconnect it, disconnect it (which revokes the token at Google) or disconnect everything.
@@ -342,7 +346,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `audit` | read | Recent write-log entries |
 | `mkdir` | write | Create a folder (idempotent) |
 | `put` | write | Upload small content, or stream a web file into Drive |
-| `upload_begin`, `upload_finish` | write | Pre-authorised large upload from the client's machine |
+| `upload_begin`, `upload_finish` | write | Pre-authorised large upload from the client's machine, or a browser upload link (`/upload/<token>`, owner sign-in, one file, 30 minutes) whose file `upload_finish {uploadId}` returns |
 | `move`, `rename` | write | Move or rename within an account |
 | `trash`, `untrash` | write | Trash is the only delete |
 | `undo` | write | Reverse a move, rename, trash or untrash from the audit log |
@@ -387,7 +391,7 @@ are never relied on.
   Workspace); consumer Gmail accounts refuse one, so there the protection is the immediate removal plus the leftover
   listing in `status` ([details](docs/security.md#cross-account-copies-google-to-google)).
 - **Unknown arguments are rejected.** A misnamed argument is an error that names it and suggests the right one, never
-  silently ignored, and `mkdir`, `move`, `copy` and `upload_begin` need an explicit destination. (In 1.0.0 `mkdir` with
+  silently ignored, and `mkdir`, `move`, `copy` and `upload_begin` (for its `uploadUrl`) need an explicit destination. (In 1.0.0 `mkdir` with
   `path` instead of `parentPath` created the folder at the My Drive root.)
 - **Mail modes** per account: `off`, `draft` or `send`. New accounts start at `draft`. Send can be restricted with
   `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS`. The sender is never inferred.

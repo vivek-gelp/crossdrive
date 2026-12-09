@@ -328,9 +328,14 @@ export class DriveClient {
    * `Content-Range` headers and no Authorization header; Google keeps the
    * session for about a week. The `fields` of the final response are fixed here.
    */
-  async beginResumableUpload(meta: { name: string; parents: string[]; mimeType?: string }, contentType: string, size?: number): Promise<string> {
+  /**
+   * Open a resumable session; returns its URL (pre-authorised: never log it). `origin` is sent as the Origin header so
+   * Google's upload server answers CORS requests from that origin on the session (the browser upload page PUTs there).
+   */
+  async beginResumableUpload(meta: { name: string; parents: string[]; mimeType?: string }, contentType: string, size?: number, opts: { origin?: string } = {}): Promise<string> {
     const headers: Record<string, string> = { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": contentType };
     if (size !== undefined) headers["X-Upload-Content-Length"] = String(size);
+    if (opts.origin) headers.Origin = opts.origin;
     const res = await this.request(`/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=${FILE_FIELDS}`, {
       method: "POST",
       headers,

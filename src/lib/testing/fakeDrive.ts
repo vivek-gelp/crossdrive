@@ -43,6 +43,8 @@ export interface FakeUploadSession {
   contentType: string;
   /** From X-Upload-Content-Length, when given. */
   declaredSize?: number;
+  /** The Origin header of the request that opened the session (browser uploads need it for CORS). */
+  origin?: string;
   received: Uint8Array[];
   receivedBytes: number;
   /** Content-Range headers of every PUT, in order. */
@@ -258,6 +260,7 @@ export function fakeDrive(specs: FakeAccountSpec[], files: Record<string, FakeFi
           meta,
           contentType: reqHeaders.get("X-Upload-Content-Type") ?? "application/octet-stream",
           declaredSize: declared ? Number(declared) : undefined,
+          origin: reqHeaders.get("Origin") ?? undefined,
           received: [],
           receivedBytes: 0,
           ranges: [],

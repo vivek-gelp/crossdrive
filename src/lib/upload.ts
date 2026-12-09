@@ -60,7 +60,7 @@ async function* chunked(source: AsyncIterable<Uint8Array>, chunkBytes: number, m
 }
 
 /** A Drive resumable-upload PUT: 308 means "more please", 200/201 carries the file. */
-async function putChunk(fetchImpl: FetchLike, uploadUrl: string, chunk: Uint8Array<ArrayBuffer>, start: number, total: number | undefined): Promise<DriveFile | undefined> {
+export async function putChunk(fetchImpl: FetchLike, uploadUrl: string, chunk: Uint8Array<ArrayBuffer>, start: number, total: number | undefined): Promise<DriveFile | undefined> {
   const end = start + chunk.length - 1;
   const range = chunk.length === 0 ? `bytes */${total ?? 0}` : `bytes ${start}-${end}/${total ?? "*"}`;
   const res = await fetchImpl(uploadUrl, {
@@ -80,6 +80,21 @@ async function putChunk(fetchImpl: FetchLike, uploadUrl: string, chunk: Uint8Arr
     throw new Error(`Drive upload ${res.status}${detail ? `: ${detail}` : ""} (chunk ${range})`);
   }
   return (await res.json()) as DriveFile;
+}
+
+/**
+ * Ask a session how much it holds (an empty PUT with `Content-Range: bytes *\/<size>`): `received` bytes so far, and
+ * the file once Google has finished it. Used to resume after an interruption and to confirm a browser upload.
+ */
+export async function querySession(fetchImpl: FetchLike, uploadUrl: string, size: number): Promise<{ received: number; file?: DriveFile }> {
+  const res = await fetchImpl(uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes */${size}`, "Content-Length": "0" }, redirect: "manual" });
+  if (res.status === 308) {
+    const m = /bytes=0-(\d+)/.exec(res.headers.get("range") ?? "");
+    return { received: m ? Number(m[1]) + 1 : 0 };
+  }
+  if (res.ok) return { received: size, file: (await res.json()) as DriveFile };
+  if (res.status === 404 || res.status === 410) throw new Error("The upload session has expired or was cancelled by Google.");
+  throw new Error(`Drive upload status ${res.status}`);
 }
 
 /**

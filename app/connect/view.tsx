@@ -778,6 +778,12 @@ function Overview({ p }: { p: AdminViewProps }) {
             </p>
           </a>
         )}
+        <Link className="tile tile-link" href="/upload">
+          <p className="tile-label">Upload a file</p>
+          <p className="tile-note">
+            From this computer into a Drive, to attach to an e-mail from your chat. <span className="tile-cta">Open the upload page →</span>
+          </p>
+        </Link>
         <div className="tile tile-count">
           <p className="tile-label">Connected accounts</p>
           <p className="tile-value">{sum.total}</p>

@@ -24,8 +24,9 @@ names differ between tools (`mkdir` takes `parentPath`, `put` and `list` take `p
 so read the error rather than retrying blindly. (Before 1.0.1 an unknown argument was silently ignored.)
 
 **Destinations are explicit.** `mkdir` needs `parentPath` or `parentId`, `move` needs `toPath` or `toFolderId`, `copy`
-needs `toPath` or `toFolderId`, and `upload_begin` needs `path` or `folderId`; for the My Drive root pass `label:/`.
-Only `put` (and saving a mail attachment with `saveTo`) has a default: the configured inbox folder.
+needs `toPath` or `toFolderId`, and `upload_begin` needs `path` or `folderId` for its `uploadUrl`; for the My Drive
+root pass `label:/`. Only `put`, the browser upload link of `upload_begin` (and saving a mail attachment with `saveTo`)
+have a default: the configured inbox folder.
 
 ## Addressing
 
@@ -75,14 +76,33 @@ return the `auditId` of their audit entry (the id `undo` takes).
 |---|---|---|
 | `mkdir` | write | Create a folder inside `parentPath` or `parentId` (required); idempotent |
 | `put` | write | Upload small text or base64 content, or stream an https `sourceUrl` into Drive server-side (200 MB cap). Without `mimeType` the type comes from the file extension (`sourceUrl`: the server's Content-Type). Defaults to the inbox folder, which is created at the root of My Drive when missing |
-| `upload_begin` | write | Validates the name and access and returns a pre-authorised Drive resumable-upload URL for the folder in `path` or `folderId` (required); the client sends the bytes straight to Google |
-| `upload_finish` | write | Fetches the finished file's metadata and writes the audit entry |
+| `upload_begin` | write | Validates the name and access. Always returns `browserUploadUrl`, `uploadId` and `expiresAt`: a 30-minute, single-use Crossdrive page where the owner's browser uploads one file (`name` and `size` optional; default folder: the inbox; see [Uploading from a computer](#uploading-from-a-computer)). With `name`, `mimeType` and `size` (and without `browser: true`) also a pre-authorised Drive resumable-upload URL `uploadUrl` for the folder in `path` or `folderId` (required for it); the client sends the bytes straight to Google. `maxBytes` lowers the browser cap (200 MB) |
+| `upload_finish` | write | With `fileId`: fetches the finished file's metadata and writes the audit entry. With `uploadId`: returns the file the user uploaded on the browser page, or "Not uploaded yet" while the link is unused |
 | `move` | write | Move a file or folder within one account to `toPath` or `toFolderId` (required) |
 | `rename` | write | Rename a file or folder |
 | `trash`, `untrash` | write | Move to or restore from trash. Trash is the only delete |
 | `undo` | write | Reverse a move, rename, trash or untrash recorded in the audit log (by entry `id` or `batchId`); refuses copies, uploads, sharing and mail |
 | `copy` | write | Copy a file or a whole folder tree, within or across accounts. Folder copies are breadth-first and sliced; pass the returned `resume` cursor back until `done` is true. Existing items with the same name and size are skipped. Across Google accounts with a writable source: a temporary `reader` grant on one file at a time, removed right after the copy and audited (`method: "share"`). An expiry is set on the grant only where Google allows one (Google Workspace); consumer Gmail accounts refuse it, so there the protection is the immediate removal plus the leftover listing in `status`. With a read-only source, or a file only writers may copy: streamed through the server, with nothing written to the source (`method: "stream"`; Docs/Sheets/Slides are converted by export/import, Forms and other types without an import are listed in `notCopied`). The dry run reports the method per file. `trashOriginal` makes a cross-account move (refused for a read-only source). See [security.md](security.md#cross-account-copies-google-to-google) |
 | `batch` | write | Up to 100 `move`, `rename`, `trash`, `copy` and `mkdir` operations. `dryRun` (default) previews with mutation counts; executing runs sequentially with per-item status and one `batchId` |
+
+### Uploading from a computer
+
+AI clients that can run code with network access PUT the bytes to `uploadUrl` themselves. In the Claude chat apps the
+model's sandbox cannot reach Google, so use the browser link instead:
+
+1. `upload_begin {account, path?}` (add `name` to fix the file name, `browser: true` to skip `uploadUrl`) returns
+   `browserUploadUrl` (`<base>/upload/<token>`), `uploadId` and `expiresAt` (30 minutes).
+2. The AI gives the user the link. The user opens it, signs in as the owner if needed (the same Google sign-in as
+   `/connect`; holding the link alone allows nothing), picks or drops one file and watches the progress bar. The file
+   goes from the browser straight to Google in 8 MiB chunks, resuming after network errors; a browser that cannot
+   reach Google sends 4 MiB chunks through Crossdrive instead. The page ends with "Uploaded — go back to your chat".
+3. `upload_finish {account, uploadId}` returns the file (`id` is the `driveFileId` for mail attachments); before the
+   upload it answers "Not uploaded yet — ask the user to open the link".
+
+The naming rule applies to the final name (the picked file's name unless `name` was given), read-only accounts and
+non-Google labels are refused at both steps, and each link uploads one file. The owner can also start an upload
+without a chat from `/upload` (linked on `/connect`): pick a Google account with write access and a folder (default
+the inbox); the page shows the file id and a copyable "attach driveFileId X from account Y" line.
 
 ## Sheets and Docs
 

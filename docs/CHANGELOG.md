@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Upload from your computer in a chat app.** `upload_begin` now always returns `browserUploadUrl`, `uploadId` and
+  `expiresAt`: a Crossdrive page (`/upload/<token>`, 30 minutes, one file) where the owner's own browser uploads the
+  file, for clients whose sandbox cannot reach Google (the Claude chat apps, where the upload silently never happened
+  and mails went out without the attachment). `name`, `mimeType` and `size` are now optional (needed only for the old
+  `uploadUrl`, which is unchanged); `browser: true` skips `uploadUrl`; without a folder the link uses the inbox;
+  `maxBytes` lowers the 200 MB cap. `upload_finish` accepts `uploadId` and answers "Not uploaded yet" until the file
+  is there. The page needs the owner's admin session and the CSRF token, applies the naming rule to the final name,
+  refuses read-only and non-Google accounts, shows progress, takes drag and drop and resumes after network errors.
+  Bytes go from the browser straight to Google (the Drive session is opened with this deployment's `Origin`), with a
+  4 MiB-per-request relay through Crossdrive as a fallback. The finish step confirms the file in the destination
+  folder and writes the `upload_finish` audit entry (admin as actor, no contents).
+- **`/upload`.** An "Upload a file" tile on `/connect` opens an owner-only upload page: pick a Google account with
+  write access and a folder (default the inbox); it shows the file id and a copyable "attach driveFileId X from
+  account Y" line.
+- Server instructions and the `upload_begin` description tell the AI to hand out the link when it cannot send the
+  bytes itself.
+
 ## 1.9.0 (2026-12-04)
 
 Scheduled mail and mail merge.

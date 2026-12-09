@@ -104,7 +104,7 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
     if (allow.length) s.push(`Mail can only be sent to: ${allow.join(", ")}.`);
   }
   s.push(
-    "copy also copies folders in slices (follow the resume cursor until done=true). Large files: upload_begin gives a pre-authorised Drive upload URL for the client's own bytes; put sourceUrl streams a public https file server-side.",
+    "copy also copies folders in slices (follow the resume cursor until done=true). Large files: upload_begin gives a pre-authorised Drive upload URL for the client's own bytes and always a browserUploadUrl; put sourceUrl streams a public https file server-side. If you cannot send the bytes yourself (e.g. in a chat app), give the user browserUploadUrl, ask them to open it and pick the file, then call upload_finish {account, uploadId} (or with fileId) to get the fileId; to attach a file from the user's computer to an e-mail, do that first and attach the fileId.",
   );
   s.push(
     "Google Sheets and Docs content (not Excel or Word files): sheet_read reads values; sheet_append, sheet_update, sheet_create and sheet_add_tab write cells and tabs; doc_append, doc_replace_text and doc_create write document text.",
