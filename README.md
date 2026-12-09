@@ -206,10 +206,11 @@ is out of date. "Not known" means we could not find it documented and have not t
 | Delete | Not assessed here | Not assessed here | Not assessed here | Trash only; no permanent delete tool exists |
 | Dynamic client registration | Not applicable | Not supported | Not assessed here | Yes, stateless OAuth 2.1 with PKCE |
 | Setup effort | None | Programme enrolment and an OAuth client flagged for AI agents (enforced from 11 November 2026) | Your own Google project plus a local or hosted install | Your own Google project plus a Vercel deploy |
-| Breadth of Google products | Drive and Gmail | Drive and Gmail | **Better**: 120+ tools across twelve Google products | Drive and Gmail (plus Sheets and Docs content) only, by design |
+| Breadth of Google products | Drive and Gmail | Drive and Gmail | **Better**: 120+ tools across twelve Google products | Drive, Gmail, Sheets and Docs content and Calendar, by design |
 | Hosting | Anthropic | Google | Local or self-hosted | Self-hosted (Vercel) |
 
-If you need Docs editing, Sheets formulas or Calendar, use google_workspace_mcp, and consider running both. If you
+If you need Google products beyond Drive, Gmail, Sheets, Docs and Calendar (Slides, Forms, Chat, Tasks and more), or
+full Docs and Sheets formatting, use google_workspace_mcp, and consider running both. If you
 want Claude to read and draft in one Google account, the built-in connectors are the least work, and if the reported
 multi-account rollout reaches you, the same may soon be true for a few accounts. Crossdrive is for people who want per-account rules
 enforced on a server they run, operations between accounts, or a connection that is not tied to one AI app.
@@ -231,8 +232,12 @@ with Drive's server-side copy when the source account is writable, and by stream
 read-only, so a read-only account is never modified. `batch` applies up to 100 moves, renames, trashes and copies with a dry-run preview and a
 single batch id. `undo` reverses a move, rename, trash or untrash using the audit log.
 
-**Gmail and Outlook.** Search, read (bodies as plain text, never raw HTML), label, archive, trash, draft, reply, and save
-attachments straight into Drive. Outlook mailboxes of connected Microsoft accounts (BETA) take the same tools, so
+**Gmail and Outlook.** Search, read (bodies as plain text, never raw HTML), label, archive, trash, draft, reply,
+forward, and save attachments straight into Drive. Write rich mail: markdown tables and headings in a plain-text body
+become proper HTML tables, or pass your own HTML (sanitised: tables, inline styles and `<style>` kept; scripts, forms
+and event handlers removed), with inline `cid:` images. Every message carries the account's sender name and signature,
+can go out from a verified send-as alias, can be scheduled with `sendAt`, and `mail_merge` sends one personal message per
+Sheet row. Drafts can be listed, edited and discarded to Trash. Outlook mailboxes of connected Microsoft accounts (BETA) take the same tools, so
 several Gmail and Outlook accounts sit side by side under their labels. Sending is off by default and can be limited to
 an allowlist of recipients.
 
@@ -508,7 +513,8 @@ free operations it would use up. What is counted, how to tag links and the limit
   same browser to connect it.
 - **`shared` flag.** `shared` on a result means "owned by someone else and visible through sharing", not "this file has
   collaborators".
-- Drive and Gmail only on Google. No Docs editing, Sheets formulas, Calendar or Chat; use another server for those.
+- On Google: Drive, Gmail, Sheets and Docs content (values and text, not formatting or formulas you did not write) and
+  Calendar events. No Slides, Forms, Chat or Tasks, and no calendar delete; use another server for those.
 - One owner per deployment. It is not a multi-tenant hosted service.
 - Folder copy runs in slices (the client follows a resume cursor) because serverless requests are time-limited.
 - `put` with inline content is for small files because Vercel limits request bodies to about 4.5 MB; use
