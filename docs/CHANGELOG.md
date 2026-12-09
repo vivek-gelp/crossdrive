@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Browser uploads: state rows `upload/<id>` and single-use markers `upload-used/<id>` older than the link's life plus
+  the 24-hour grace and one more day are pruned: a few rows each time a new link is made, and up to 200 per
+  `/api/cron/dispatch` tick (`uploadsRemoved` in its answer).
+- `doc_from_template` and `mail_merge`'s `attachTemplate`: a value that contains `{{other}}` now stays literal; every
+  placeholder becomes a unique marker first, then each marker its value, in one batch.
+- The placeholder helpers moved to `src/lib/placeholders.ts`, ending the `mail-merge.ts` / `docgen.ts` import cycle.
+- docs/tools.md: the services tool count now reads 237 tools plus `outbox` (238), with LinkedIn, Bluesky, Mastodon
+  and Threads in the list.
+
 ## 1.10.0 (2026-12-09)
 
 - **Upload from your computer in a chat app.** `upload_begin` now always returns `browserUploadUrl`, `uploadId` and
