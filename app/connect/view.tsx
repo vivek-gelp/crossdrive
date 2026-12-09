@@ -3,6 +3,7 @@ import {
   accessWord,
   accountHealth,
   calendarOffer,
+  contactsOffer,
   reconnectDays,
   dashboardSummary,
   groupAccounts,
@@ -182,9 +183,9 @@ function Disconnect({ csrf, a, what }: { csrf: string; a: AccountStatus; what: s
   );
 }
 
-function reconnectHref(a: AccountStatus, calendar = false): string {
+function reconnectHref(a: AccountStatus, grant?: "calendar" | "contacts"): string {
   const path = a.provider === "google" ? "/connect/start" : isCoreId(a.provider) ? `/connect/${a.provider}/start` : serviceDef(a.provider).startPath;
-  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1${calendar ? "&calendar=1" : ""}`;
+  return `${path}?label=${encodeURIComponent(a.label)}&reconnect=1${grant ? `&${grant}=1` : ""}`;
 }
 
 function AdminFacts({ d }: { d: AdminDetails }) {
@@ -306,6 +307,7 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
         <li className={`tag tag-${access.tone}`}>{access.word}</li>
         {mail && <li className={`tag tag-${mail.tone}`}>{mail.word}</li>}
         {a.calendarGranted && <li className="tag tag-ok">Calendar</li>}
+        {a.contactsGranted && <li className="tag tag-ok">Contacts</li>}
       </ul>
       {health.detail && (
         <p className="acct-problem">
@@ -386,8 +388,13 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
               {needsMailGrant ? "Grant mail access" : "Reconnect"}
             </a>
             {calendarOffer(a) && (
-              <a className="btn" href={reconnectHref(a, true)}>
+              <a className="btn" href={reconnectHref(a, "calendar")}>
                 Reconnect (grant Calendar)
+              </a>
+            )}
+            {contactsOffer(a) && (
+              <a className="btn" href={reconnectHref(a, "contacts")}>
+                Reconnect (grant Contacts)
               </a>
             )}
           </>
@@ -502,6 +509,11 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
           <input id={`${fid}-calendar`} type="checkbox" name="calendar" value="1" /> Also grant Calendar (events: read, create, update, respond)
         </label>
       )}
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-contacts`}>
+          <input id={`${fid}-contacts`} type="checkbox" name="contacts" value="1" /> Also grant Contacts (read only: find and resolve names to addresses)
+        </label>
+      )}
       <div className="connect-submit">
         <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
           {reconnectLabel ? `Replace token for ${reconnectLabel}` : `Connect ${s.name}`}
@@ -553,6 +565,11 @@ function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; pri
       {(s.id === "google" || s.id === "microsoft") && (
         <label className="row" htmlFor={`${fid}-calendar`}>
           <input id={`${fid}-calendar`} type="checkbox" name="calendar" value="1" /> Also grant Calendar (events: read, create, update, respond)
+        </label>
+      )}
+      {(s.id === "google" || s.id === "microsoft") && (
+        <label className="row" htmlFor={`${fid}-contacts`}>
+          <input id={`${fid}-contacts`} type="checkbox" name="contacts" value="1" /> Also grant Contacts (read only: find and resolve names to addresses)
         </label>
       )}
       <div className="connect-submit">

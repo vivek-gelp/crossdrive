@@ -28,6 +28,8 @@ once you know the URL ([setup-vercel.md](setup-vercel.md)).
 5. Optional, for the calendar tools: search for **Google Calendar API**, open it and click **Enable**. Without it the
    calendar tools answer that the Calendar API is not enabled (Google's `SERVICE_DISABLED`); it can take a few minutes
    to take effect.
+6. Optional, for the contacts tools: search for **People API**, open it and click **Enable**. Without it the contacts
+   tools answer that the People API is not enabled (Google's `SERVICE_DISABLED`).
 
 [screenshot: both APIs shown as enabled]
 
@@ -63,6 +65,12 @@ Open **APIs & Services**, then **OAuth consent screen** (in newer consoles this 
    Production that uses it needs Google's sensitive-scope verification (no security assessment), and until then users
    see the "unverified app" warning, as with the Gmail scopes. Crossdrive asks for it only when you tick **Also grant
    Calendar** or use **Reconnect (grant Calendar)** on `/connect`.
+
+   For the optional, read-only contacts tools, also add `https://www.googleapis.com/auth/contacts.readonly` (saved
+   contacts) and `https://www.googleapis.com/auth/contacts.other.readonly` ("Other contacts": people the account has
+   e-mailed). Both are **sensitive** scopes, not restricted ones (sensitive-scope verification for an External app in
+   Production, no security assessment). Crossdrive asks for them only when you tick **Also grant Contacts** or use
+   **Reconnect (grant Contacts)** on `/connect`; it never asks for the read-write `contacts` scope.
 5. **Test users (External only).** Add the email address of every Google account you will connect. You can skip this
    after publishing to Production, but it does no harm.
 
@@ -164,6 +172,13 @@ Gmail permissions you want to use must be granted.
 "not enabled": enable the **Google Calendar API** in the same Cloud project as the OAuth client (step 2), wait a few
 minutes and retry. "not granted": add the `calendar.events` scope to the consent screen (step 3) and use **Reconnect
 (grant Calendar)** on the account's card, leaving the Calendar box ticked on Google's consent screen.
+
+### Contacts tools say the People API is not enabled, or Contacts is not granted
+
+"not enabled": enable the **People API** in the same Cloud project as the OAuth client (step 2), wait a few minutes and
+retry. "not granted": add the two contacts scopes to the consent screen (step 3) and use **Reconnect (grant Contacts)**
+on the account's card, leaving the contacts boxes ticked on Google's consent screen. If only one of the two is ticked,
+only that source (saved contacts or "Other contacts") is searched.
 
 ### More reading
 

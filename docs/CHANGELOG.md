@@ -37,6 +37,17 @@ Convert, OCR and documents from templates.
   20 and a per-row time check when generating; optional `docColumn` receives each document's link.
 - Tool count 82 → 85. No new scopes (`drive` covers all of it; `doc_from_template` needs the Google Docs API already
   required by the `doc_*` tools). No owner steps.
+- **Contacts (optional, read-only grant).** New read tools `contacts_find` (name, e-mail fragment or company; one
+  account or every account with the grant in parallel, 20 s timeout, per-account `errors`, `partial`, `skipped`;
+  merged and de-duplicated by e-mail with `seenIn` and `source`) and `contacts_resolve` (names such as "Shashank IREDA"
+  to ranked address candidates with an `ambiguous` flag; the AI must show the addresses before sending). Google: People
+  API saved contacts and "Other contacts", with the warm-up search sent once per account and source per instance;
+  Outlook (beta): `/me/contacts`. Results wrapped as untrusted and capped; nothing written, nothing audited.
+- **New optional scopes.** Google `contacts.readonly` and `contacts.other.readonly`, Microsoft `Contacts.Read`, asked
+  for only with **Also grant Contacts** or **Reconnect (grant Contacts)** on `/connect` (`contacts=1` on the start
+  routes; a reconnect keeps the grant). Owner steps: enable the People API, add the two scopes to the consent screen,
+  add `Contacts.Read` in Azure. `accounts` reports `contacts`, `status` reports `contactsGranted`.
+- Tool count 82 → 84.
 
 ## 1.9.0 (2026-12-04)
 

@@ -9,7 +9,7 @@ import { companySentence } from "./groups";
 import { inboxFolder } from "./ctx";
 import { namingRuleEnabled, NAMING_RULE } from "./naming";
 import { serviceInstructions } from "./services/registrar";
-import { accountMail, accountMode, accountProvider, calendarGranted, isCoreProvider, mailGranted, type Account } from "./store";
+import { accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, isCoreProvider, mailGranted, type Account } from "./store";
 
 /** Structural on purpose: labels are free-form strings. */
 type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg" | "group">;
@@ -32,6 +32,7 @@ function describeAccount(a: AccountInfo): string {
   if (mail === "off" || !mailGranted(a)) parts.push("no mail");
   else parts.push(`${provider === "microsoft" ? "Outlook " : ""}mail: ${mail === "draft" ? "drafts only" : "can send"}`);
   if (calendarGranted(a)) parts.push("calendar");
+  if (contactsGranted(a)) parts.push("contacts");
   return `${a.label} (${parts.join(", ")})`;
 }
 
@@ -77,6 +78,12 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
         (opts.full
           ? " calendar_event_create, calendar_event_update and calendar_event_respond write (always pass account; dryRun=true to preview; sendUpdates defaults to none, so nobody is e-mailed unless you ask). There is no delete or cancel tool."
           : ""),
+    );
+  }
+  const con = accounts.filter((a) => contactsGranted(a));
+  if (con.length) {
+    s.push(
+      `Contacts (${con.map((a) => a.label).join(", ")}): contacts_find searches saved and "Other contacts" across accounts (de-duplicated by e-mail); contacts_resolve turns names into ranked addresses with an ambiguous flag. Read only. Before sending, show the user the resolved addresses and let them confirm.`,
     );
   }
   if (!opts.full) {
