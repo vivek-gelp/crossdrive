@@ -461,8 +461,9 @@ read-level tools.
 ## Services: work, money, social and messaging tools (beta)
 
 Services beyond files and mail (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, read-only Stripe, Xero
-and QuickBooks; Telegram bots, Telegram personal accounts (opt-in), WhatsApp Business, Facebook Pages, Instagram and
-YouTube, Postiz: 202 tools in all, 67 of them writes, 29 of those publishing, plus `outbox`) are connected on `/connect`
+and QuickBooks; Telegram bots, Telegram personal accounts (opt-in), WhatsApp Business, Facebook Pages, Instagram,
+YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz: 237 tools in all, 81 of them writes, 43 of those publishing,
+plus `outbox`, 238 registered) are connected on `/connect`
 under labels and get their own `<service>_*` tools, offered only while an account of that service is connected. Every
 one follows the same rules, enforced by the server: `account` is required and must be a label of that service; labels
 are `read` (default), `approve` ("Ask me first": write calls are checked and queued for the owner's approval on

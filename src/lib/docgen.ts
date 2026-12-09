@@ -6,6 +6,7 @@
  * value or fallback stay in the document and are reported as unfilled (an error with strict). The template is never
  * changed. Audit entries name the template, the new files and the placeholder KEYS, never the values.
  */
+import { randomBytes } from "node:crypto";
 import { assertAccountWritable } from "./access";
 import { appendAudit } from "./audit";
 import { baseName, exportBytes, exportToFolder, importTargetFor, outputFolder, PDF_MIME, trashTemp, type TempOutcome } from "./convert";
@@ -13,8 +14,8 @@ import { checkName, currentDriveFetch, ownerLabel, toResult, type Ctx } from "./
 import { DOC_MIME, DocsClient, documentParagraphs, DOCX_MIMES } from "./docs";
 import type { DriveFile } from "./drive";
 import { loadAttachments, type AttachmentSummary } from "./mail";
-import { placeholderTokens, renderTemplate, type Row } from "./mail-merge";
 import type { MimeAttachment } from "./mime";
+import { placeholderTokens, renderTemplate, type Row } from "./placeholders";
 import { readContent } from "./readers";
 import { SHEET_MIME, XLSX_MIMES } from "./sheets";
 import { openOffice } from "./tools-office";
@@ -61,6 +62,17 @@ export function fillPlan(tokens: TokenCount[], values: Row): { items: (FillItem 
     return { placeholder: t.key, token: t.token, occurrences: t.occurrences, filledFrom: "unfilled" as const };
   });
   return { items, unfilled: [...new Set(items.filter((i) => i.filledFrom === "unfilled").map((i) => i.token))] };
+}
+
+/**
+ * replaceAllText requests in two phases within one (atomic) batchUpdate: every token first becomes a unique sentinel,
+ * then each sentinel becomes its value, so a value containing `{{other}}` is never replaced again.
+ */
+export function fillRequests(items: (FillItem & { replace?: string })[], nonce = randomBytes(6).toString("hex")) {
+  const filled = items.filter((i) => i.replace !== undefined);
+  const sentinel = (n: number) => `\u27e6cd-${nonce}-${n}\u27e7`;
+  const replace = (text: string, replaceText: string) => ({ replaceAllText: { containsText: { text, matchCase: true }, replaceText } });
+  return [...filled.map((i, n) => replace(i.token, sentinel(n))), ...filled.map((i, n) => replace(sentinel(n), i.replace!))];
 }
 
 const publicItem = ({ replace, ...rest }: FillItem & { replace?: string }): FillItem => (void replace, rest);
@@ -175,7 +187,7 @@ export async function generate(t: OpenedTemplate, w: Working, o: GenerateOpts): 
   const parent = o.output === "pdf" ? c.rootId : o.folderId;
   const doc = await c.drive.copy(w.docId, { name: o.name, parents: [parent] });
   const ids = o.mergeId ? { mergeId: o.mergeId } : {};
-  const requests = plan.items.filter((i) => i.replace !== undefined).map((i) => ({ replaceAllText: { containsText: { text: i.token, matchCase: true }, replaceText: i.replace! } }));
+  const requests = fillRequests(plan.items);
   let pdf: DriveFile | undefined;
   let pdfBytes: Uint8Array | undefined;
   let step = "fill";

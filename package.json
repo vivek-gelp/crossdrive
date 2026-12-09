@@ -1,6 +1,6 @@
 {
   "name": "crossdrive",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice. Self-hosted MCP server, open source. Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.",
   "license": "MIT",
   "engines": {

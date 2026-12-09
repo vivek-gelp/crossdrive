@@ -26,6 +26,18 @@ YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at 
 in front of it. The beta services have not been tested against live accounts yet. One connector, many accounts, many services. The lasting reason to use it is that the server, not the
 chat app, decides what the AI may do with them.
 
+### New in 1.11.0
+
+- **Gmail filters.** `mail_filters`, `mail_filter_create` and `mail_filter_remove`: match on sender, recipient,
+  subject, a search query or attachments, then label, archive, mark read, star or trash. Forwarding can't be set up.
+- **Out-of-office replies** on Gmail and Outlook: `mail_autoreply` shows the current reply, `mail_autoreply_set`
+  turns it on (always or between two dates) or off.
+- **Outlook labels.** `mail_label_create` now creates Outlook categories.
+- These need the new optional **Mail settings** grant: tick **Also grant Mail settings** or use
+  **Reconnect (grant Mail settings)** on `/connect`.
+- Housekeeping: old upload-page records are pruned, and a mail-merge or template value that contains `{{...}}` is no
+  longer filled a second time.
+
 ### New in 1.10.0
 
 - **Attach files from your computer, even in a chat app.** `upload_begin` returns a link to a Crossdrive upload page

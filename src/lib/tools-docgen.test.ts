@@ -314,6 +314,13 @@ describe("doc_from_template", () => {
     expect(audit).not.toContain(SECRET);
   });
 
+  it("a value containing another placeholder stays literal (values are never re-scanned)", async () => {
+    const r = await call("doc_from_template", { account: "work", templateFileId: "tmpl", values: { client: "{{amount}} {{unknown}}", amount: "5" }, output: "doc" });
+    expect(r.isError, r.text).toBe(false);
+    const doc = r.json!.doc as { id: string };
+    expect(office.docs[doc.id]!.text).toBe("Proposal for {{amount}} {{unknown}}\nAmount: 5\nContact: our team\nThanks, {{amount}} {{unknown}}\nRef {{unknown}}\n");
+  });
+
   it("output pdf keeps only the PDF: the filled Doc is moved to Trash", async () => {
     const r = await call("doc_from_template", { account: "work", templateFileId: "tmpl", values: { ...VALUES, unknown: "1" }, output: "pdf" });
     expect(r.isError, r.text).toBe(false);
