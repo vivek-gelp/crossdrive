@@ -3,6 +3,7 @@ import { isValidLabel, jwtEnv } from "@/lib/config";
 import { googleConsentUrl } from "@/lib/google";
 import { adminEmail, googleConfigError, htmlError } from "@/lib/http";
 import { issueState } from "@/lib/jwt";
+import { chainConsentOpts, chainLabels, extrasFrom } from "@/lib/reconnect-all";
 import { accountProvider, calendarGranted, contactsGranted, loadAccounts, mailSettingsGranted } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -16,6 +17,9 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
  * `login_hint`; a reconnect always hints the stored e-mail. `calendar=1` also asks for Google Calendar (events only);
  * `contacts=1` asks for the read-only contacts scopes; `mailsettings=1` asks for gmail.settings.basic (filters,
  * vacation responder). A reconnect of a label that already has one of them asks again, so the grant is kept.
+ *
+ * `all=1` reconnects every connected Google account in one go: it starts with the first label and the callback sends
+ * the browser on to each next one (see reconnect-all.ts). `calendar`, `contacts` and `mailsettings` then apply to all.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -28,6 +32,7 @@ export async function GET(req: Request) {
     const next = `/connect/start?${url.searchParams.toString()}`;
     return NextResponse.redirect(new URL(`/connect/login?next=${encodeURIComponent(next)}`, url.origin), 302);
   }
+  if (url.searchParams.get("all") === "1") return reconnectAll(url, back);
   if (!isValidLabel(label)) {
     return back("Label must start with a letter and use only a-z, 0-9 and hyphens (max 24 characters).");
   }
@@ -44,6 +49,22 @@ export async function GET(req: Request) {
     const contacts = url.searchParams.get("contacts") === "1" || (!!existing && contactsGranted(existing));
     const mailSettings = url.searchParams.get("mailsettings") === "1" || (!!existing && mailSettingsGranted(existing));
     return NextResponse.redirect(googleConsentUrl(state, { loginHint, calendar, contacts, mailSettings }), { status: 302, headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    return htmlError(500, e instanceof Error ? e.message : "Unexpected error");
+  }
+}
+
+async function reconnectAll(url: URL, back: (msg: string) => NextResponse) {
+  const misconfigured = googleConfigError();
+  if (misconfigured) return misconfigured;
+  try {
+    const accounts = await loadAccounts(true);
+    const [first, ...rest] = chainLabels(accounts);
+    if (!first) return back("No Google accounts are connected, so there is nothing to reconnect.");
+    const extras = extrasFrom(url.searchParams);
+    const state = await issueState(jwtEnv(), { purpose: "drive", label: first, chain: { ...extras, rest, done: [] } });
+    const existing = accounts.find((a) => a.label === first);
+    return NextResponse.redirect(googleConsentUrl(state, chainConsentOpts(existing, extras)), { status: 302, headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return htmlError(500, e instanceof Error ? e.message : "Unexpected error");
   }

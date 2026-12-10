@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
+import type { ReconnectChain } from "./reconnect-all";
 
 /**
  * All OAuth artefacts are stateless HS256 JWTs signed with CROSSDRIVE_JWT_SECRET.
@@ -123,7 +124,7 @@ export type StateClaims = JWTPayload &
   (
     | { purpose: "oauth"; client_id: string; redirect_uri: string; code_challenge: string; state?: string; scope?: string }
     | { purpose: "admin"; next?: string }
-    | { purpose: "drive"; label: string }
+    | { purpose: "drive"; label: string; chain?: ReconnectChain }
   );
 
 export function issueState(env: JwtEnv, c: Omit<StateClaims, keyof JWTPayload>, opts?: IssueOpts) {
