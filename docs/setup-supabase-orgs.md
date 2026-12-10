@@ -17,9 +17,40 @@ storage backend (`CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY`). 
 - Tool names and result shapes may still change.
 - Things the docs do not state and Crossdrive therefore handles defensively: whether refresh tokens rotate (Crossdrive
   assumes they may and saves every new one), and how many organisations one authorisation covers (Crossdrive binds
-  each label to one organisation and checks every project against it).
+  each label to one organisation and checks every project against it). Observed on a live deployment: a new OAuth
+  authorisation by the same Supabase user ends the previous one, which is why access tokens exist.
 
-## 1. Create a Supabase OAuth app
+## Two ways to sign in: access token or OAuth
+
+| | Personal access token | OAuth app |
+|---|---|---|
+| Several organisations | Yes: one token reaches every organisation of your Supabase user; paste it once | **One at a time.** Supabase keeps one authorisation per user and OAuth app, so connecting a second organisation ends the first label's sign-in ("No such refresh token found") |
+| Server setup | None | `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID` / `_SECRET` and a callback URL |
+| Supabase-side scopes | None: the token can do whatever your user can | Chosen on the OAuth app |
+| Expiry | The one you pick when creating it | Refreshed automatically |
+| Disconnect | Delete the token in Supabase yourself (there is no revoke call) | Revoked by Crossdrive |
+
+Either way each label is bound to exactly one organisation, every project is checked against it before any call, and
+the label's level (below) limits what the AI client may do. Use an access token when you have more than one
+organisation under the same Supabase user.
+
+### Connect with a personal access token
+
+1. In the Supabase dashboard open the account menu, **Account preferences → Access tokens → Generate new token**.
+   Name it `Crossdrive` and pick an expiry. Copy the `sbp_…` value (it is shown once).
+2. On `/connect`, open **Supabase → Connect…**, type a label and the organisation's slug (the part after `/org/` in the
+   dashboard URL), paste the token and click **Connect with access token**. Without a slug the label binds to the only
+   organisation the token reaches; when it reaches several, the error lists them as `Name = slug`.
+3. For the next organisation pick **Use the token of → <first label>** instead of pasting it again.
+4. A label connected with OAuth switches with **Use an access token…** on its card: the label, organisation and level
+   stay, and the old OAuth authorisation is revoked. This is the fix for labels showing "No such refresh token found".
+
+The token is stored encrypted with the other account records, never shown again, and never written to the audit
+log. Disconnecting a label reports `revoked: "shared"` while another label still uses the same token, and `false` for
+the last one: then delete the token in Supabase. The form posts to `/connect/supabase/token` (admin session and CSRF
+token required).
+
+## 1. Create a Supabase OAuth app (only for the OAuth way)
 
 1. In the Supabase dashboard open the organisation that should own the app, then **Organization settings → OAuth
    Apps → Add application**.
@@ -47,7 +78,9 @@ Not verified: whether an OAuth app created in one organisation can be authorised
 publishing it. If the authorise screen does not offer an organisation, check the app's publishing settings in the
 Supabase dashboard.
 
-## 2. Connect each organisation
+## 2. Connect each organisation with OAuth
+
+OAuth holds one organisation per Supabase user at a time (see above); for several, use an access token.
 
 1. Sign in at `/connect`. With the client id set, the page shows **Add a Supabase organisation**.
 2. Type a label (`^[a-z][a-z0-9-]{0,23}$`) and, optionally, the organisation's slug (the part after `/org/` in the

@@ -20,6 +20,16 @@
   scheduled sends; the level still applies on top. The MCP instructions and `/connect` list each label's options.
   The conformance test runs every option-gated tool with its option on and checks it is refused with it off.
 
+- **Supabase: connect several organisations with a personal access token.** Supabase keeps one OAuth authorisation per
+  user and app, so each new OAuth label ended the previous label's sign-in ("No such refresh token found") and only
+  the last-connected organisation worked. A label can now be connected with a personal access token (`sbp_…`) instead:
+  one token reaches every organisation of its user, is pasted once ("Use the token of" for the others), and each
+  label is still bound to one organisation and checked on every call. An OAuth label switches with **Use an access
+  token…** on its card, keeping its label, organisation and level (the old authorisation is revoked). New route
+  `POST /connect/supabase/token` (admin session and CSRF). `status` reports `supabaseAuth` (`oauth` or
+  `access-token`). The Supabase card works without the OAuth client id and secret. Disconnect reports `shared` while
+  another label uses the same token; Supabase has no revoke call for access tokens. No redirect URI or scope changes.
+
 - **Reconnect all Google accounts.** One button on `/connect` (shown with two or more Google accounts) reconnects
   every Google account in a row instead of one card at a time. Calendar, Contacts and Mail settings are ticked once
   and asked for on every account; grants an account already has are kept. Google still shows one consent screen per

@@ -53,6 +53,10 @@ export interface FakeSupabaseApi {
   issueCode(challenge: string, orgSlugs: string[], redirectUri: string): string;
   /** A refresh token for these organisations (for accounts seeded straight into the store). */
   issueRefresh(orgSlugs: string[]): string;
+  /** A personal access token (sbp_...) reaching these organisations; it never expires. */
+  issuePersonalToken(orgSlugs: string[]): string;
+  /** Delete a personal access token, as the owner would in the dashboard. */
+  deletePersonalToken(token: string): void;
   failNext(status: number, message?: string): void;
   profileEmail: string;
 }
@@ -109,6 +113,15 @@ export function fakeSupabaseApi(opts: { clientId: string; clientSecret: string; 
       const rt = `sbrt-${rand()}`;
       refreshTokens.set(rt, orgSlugs);
       return rt;
+    },
+    issuePersonalToken(orgSlugs) {
+      // Built at runtime so no literal looks like a real token (push protection).
+      const pat = ["sbp", randomBytes(20).toString("hex")].join("_");
+      accessTokens.set(pat, orgSlugs);
+      return pat;
+    },
+    deletePersonalToken(token) {
+      accessTokens.delete(token);
     },
     failNext(status, message = "injected failure") {
       fail = { status, message };

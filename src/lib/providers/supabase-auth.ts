@@ -11,6 +11,11 @@
  * before the access token is used (rotation.ts: compare-and-set on the stored record, conflicts resolved there) and kept in memory
  * until saved; a refresh that fails with the stored token is retried once with the in-memory one, and a token that
  * another instance rotated is picked up because every refresh starts from a fresh store read.
+ *
+ * Personal access tokens: Supabase keeps one authorisation per user and OAuth app, so authorising the app for a second
+ * organisation ends the refresh token issued for the first ("No such refresh token found"). A label can therefore also
+ * be connected with a personal access token (sbp_..., `secrets.accessToken`), which reaches every organisation of its
+ * user and does not end when another label connects. The label stays bound to one organisation either way.
  */
 import { baseUrl, envName } from "../config";
 import { getAccount, type Account } from "../store";
@@ -24,6 +29,14 @@ export const SUPABASE_TOKEN_URL = `${SUPABASE_API}/v1/oauth/token`;
 export const SUPABASE_REVOKE_URL = `${SUPABASE_API}/v1/oauth/revoke`;
 
 export const ORG_SLUG_RE = /^[\w-]{1,64}$/;
+/** Shape of a Supabase personal access token (sbp_ followed by letters and digits). */
+export const SUPABASE_PAT_RE = /^sbp_[A-Za-z0-9_]{16,200}$/;
+
+/** The label's personal access token, when it was connected with one instead of OAuth. */
+export function supabasePat(account: Pick<Account, "secrets">): string | undefined {
+  const t = account.secrets?.accessToken;
+  return t && SUPABASE_PAT_RE.test(t) ? t : undefined;
+}
 
 export function supabaseRedirectUri(): string {
   return `${baseUrl()}/connect/supabase/callback`;
@@ -179,8 +192,10 @@ export function refreshSupabaseToken(account: Pick<Account, "label">): Promise<{
   return p;
 }
 
-/** A valid Management API access token for a Supabase label; refreshes within a minute of expiry. */
-export async function supabaseAccessToken(account: Pick<Account, "label">): Promise<string> {
+/** A valid Management API access token for a Supabase label: its personal access token, or an OAuth access token refreshed within a minute of expiry. */
+export async function supabaseAccessToken(account: Pick<Account, "label" | "secrets">): Promise<string> {
+  const pat = supabasePat(account);
+  if (pat) return pat;
   const hit = cache.get(account.label);
   if (hit && hit.exp - 60_000 > Date.now()) return hit.token;
   return (await refreshSupabaseToken(account)).token;
@@ -188,6 +203,18 @@ export async function supabaseAccessToken(account: Pick<Account, "label">): Prom
 
 /** Live token check for the `status` tool and /connect (registered in status.ts). */
 export async function checkSupabaseToken(account: Account): Promise<{ expiresInSec?: number }> {
+  const pat = supabasePat(account);
+  if (pat) {
+    // No refresh to prove: ask for the bound organisation instead (proves the token works and still reaches it).
+    const slug = account.supabaseOrg?.slug;
+    if (!slug) throw new Error("No organisation recorded; reconnect the label.");
+    const res = await currentProviderFetch()(`${SUPABASE_API}/v1/organizations/${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${pat}`, Accept: "application/json" } });
+    if (!res.ok) {
+      const detail = await errorDetail(res);
+      throw new ProviderError(`Supabase access token check failed (${res.status}${detail ? `: ${detail}` : ""})`, res.status, detail || undefined);
+    }
+    return {};
+  }
   return { expiresInSec: (await refreshSupabaseToken(account)).expiresInSec };
 }
 
