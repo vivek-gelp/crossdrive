@@ -535,7 +535,7 @@ Copy `.env.example`. The legacy `VAULT_` prefix is still accepted for every `CRO
 | `CROSSDRIVE_OPERATOR`, `CROSSDRIVE_CONTACT` | Name and contact shown on the privacy and terms pages |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT` | OneDrive (BETA, not yet tested against live accounts); `MS_TENANT` is optional, default `common` |
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | Dropbox (BETA, not yet tested against live accounts) |
-| `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID`, `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET` | Supabase organisations as accounts (BETA, not yet tested against a live account; [setup](docs/setup-supabase-orgs.md)). Callback URL `<base>/connect/supabase/callback`. Not the store |
+| `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_ID`, `CROSSDRIVE_SUPABASE_OAUTH_CLIENT_SECRET` | Supabase organisations as accounts through OAuth (BETA; [setup](docs/setup-supabase-orgs.md)). Callback URL `<base>/connect/supabase/callback`. Optional: a personal access token needs neither and connects several organisations. Not the store |
 | `CROSSDRIVE_SUPABASE_URL`, `CROSSDRIVE_SUPABASE_SERVICE_KEY` | Supabase project URL and secret key (`sb_secret_...`, never the publishable key): the recommended free store for regular use ([setup](docs/setup-supabase.md)). Used when both are set |
 | `CRON_SECRET` | Optional, Vercel's standard cron secret: when set, `/api/stats/compact` accepts only Vercel's cron calls |
 | `BLOB_READ_WRITE_TOKEN` | Set by a Vercel Blob store: the easy start; used when Supabase is not configured. Hobby plans allow 2,000 advanced and 10,000 simple Blob operations a month ([limits](docs/setup-supabase.md#vercel-blob-limits-on-the-free-hobby-plan)) |

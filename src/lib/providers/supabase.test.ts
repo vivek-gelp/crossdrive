@@ -11,7 +11,7 @@ import { memoryStore } from "../testing/fakeDrive";
 import { registerAllTools, registerReadTools } from "../tools";
 import { setProviderFetch } from "./env";
 import { clearSupabaseTokens, refreshSupabaseToken } from "./supabase-auth";
-import { supabaseConnectCallback, supabaseConnectStartUrl } from "./supabase-connect";
+import { supabaseConnectCallback, supabaseConnectStartUrl, supabaseConnectWithToken } from "./supabase-connect";
 import { assertReadOnlySql, publishableKeys, sqlFingerprint } from "./supabase-ops";
 import { fakeSupabaseApi, type FakeSupabaseApi } from "./testing/fakeSupabaseApi";
 
@@ -165,6 +165,99 @@ describe("connect flow", () => {
     const r = await disconnectAccount("db-read", ADMIN);
     expect(r.revoked).toBe(true);
     expect(fake.revoked).toEqual([rt]);
+  });
+});
+
+// ---- personal access tokens -----------------------------------------------------------------
+
+const patForm = (f: Record<string, string>) => new URLSearchParams(f);
+
+describe("personal access token", () => {
+  beforeEach(() => {
+    fake.orgs.set("gamma", { slug: "gamma", name: "Gamma", plan: "free" });
+  });
+
+  it("connects every organisation with one token, pasted once, and each label keeps working", async () => {
+    const pat = fake.issuePersonalToken(["acme", "beta", "gamma"]);
+    expect(await supabaseConnectWithToken(patForm({ label: "sb-acme", org: "acme", token: pat }), ADMIN)).toBe("sb-acme");
+    await supabaseConnectWithToken(patForm({ label: "sb-beta", org: "beta", sameAs: "sb-acme" }), ADMIN);
+    await supabaseConnectWithToken(patForm({ label: "sb-gamma", org: "gamma", sameAs: "sb-acme" }), ADMIN);
+    for (const [label, org] of [["sb-acme", "acme"], ["sb-beta", "beta"], ["sb-gamma", "gamma"]] as const) {
+      const a = await getAccount(label, { fresh: true });
+      expect(a).toMatchObject({ provider: "supabase", mode: "read", mail: "off", refresh_token: "", supabaseOrg: { slug: org } });
+      expect(a.secrets?.accessToken).toBe(pat);
+    }
+    // Connecting more labels ends nothing: every label still works, without any OAuth token call.
+    const { accounts } = await accountStatus();
+    for (const label of ["sb-acme", "sb-beta", "sb-gamma"]) {
+      expect(accounts.find((a) => a.label === label)).toMatchObject({ token: { ok: true }, supabaseAuth: "access-token" });
+    }
+    fake.requests.length = 0;
+    const r = await call(tools, "supabase_projects", { account: "sb-beta" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain(BETA_REF);
+    expect(r.text).not.toContain(ACME_REF);
+    expect(fake.requests.some((q) => q.path === "/v1/oauth/token")).toBe(false);
+    expect(fake.requests.every((q) => q.auth === `Bearer ${pat}`)).toBe(true);
+  });
+
+  it("keeps the label bound to its organisation although the token reaches others", async () => {
+    const pat = fake.issuePersonalToken(["acme", "beta"]);
+    await supabaseConnectWithToken(patForm({ label: "sb-acme", org: "acme", token: pat }), ADMIN);
+    const r = await call(tools, "supabase_project", { account: "sb-acme", project: BETA_REF });
+    expect(r.isError).toBe(true);
+    expect(projectCalls()).toHaveLength(0);
+  });
+
+  it("asks for the slug when the token reaches several organisations, and refuses one it does not reach", async () => {
+    const pat = fake.issuePersonalToken(["acme", "beta"]);
+    await expect(supabaseConnectWithToken(patForm({ label: "sb-x", token: pat }), ADMIN)).rejects.toThrow(/reaches 2 organisations \(Acme = acme, Beta = beta\)/);
+    await expect(supabaseConnectWithToken(patForm({ label: "sb-x", org: "gamma", token: pat }), ADMIN)).rejects.toThrow(/does not reach organisation gamma/);
+    expect((await loadAccounts(true)).some((a) => a.label === "sb-x")).toBe(false);
+    const only = fake.issuePersonalToken(["gamma"]);
+    await supabaseConnectWithToken(patForm({ label: "sb-x", token: only }), ADMIN);
+    expect((await getAccount("sb-x", { fresh: true })).supabaseOrg?.slug).toBe("gamma");
+  });
+
+  it("refuses a malformed or rejected token without echoing it, and keeps it out of the audit log", async () => {
+    const bogus = ["sbp", "0".repeat(40)].join("_");
+    const err = await supabaseConnectWithToken(patForm({ label: "sb-x", org: "acme", token: bogus }), ADMIN).catch((e: Error) => e.message);
+    expect(err).toMatch(/did not accept the access token \(HTTP 401\)/);
+    expect(err).not.toContain(bogus);
+    await expect(supabaseConnectWithToken(patForm({ label: "sb-x", org: "acme", token: "not-a-token" }), ADMIN)).rejects.toThrow(/starts with sbp_/);
+    await expect(supabaseConnectWithToken(patForm({ label: "sb-x", org: "acme", sameAs: "db-read" }), ADMIN)).rejects.toThrow(/not a Supabase label connected with an access token/);
+    const pat = fake.issuePersonalToken(["acme"]);
+    await supabaseConnectWithToken(patForm({ label: "sb-x", token: pat }), ADMIN);
+    const [entry] = await readAudit(1);
+    expect(entry).toMatchObject({ tool: "admin_connect", account: "sb-x", note: expect.stringContaining("auth=access-token") });
+    expect(JSON.stringify(await readAudit(50))).not.toContain(pat);
+  });
+
+  it("switches an OAuth label to a token on reconnect: level and organisation kept, the old authorisation revoked", async () => {
+    const pat = fake.issuePersonalToken(["acme", "beta"]);
+    const oldRt = (await getAccount("db-write", { fresh: true })).refresh_token;
+    await expect(supabaseConnectWithToken(patForm({ label: "db-write", token: pat }), ADMIN)).rejects.toThrow(/already connected/);
+    await supabaseConnectWithToken(patForm({ label: "db-write", token: pat, reconnect: "1" }), ADMIN);
+    const a = await getAccount("db-write", { fresh: true });
+    expect(a).toMatchObject({ mode: "write", supabaseOrg: { slug: "acme" }, refresh_token: "" });
+    expect(fake.revoked).toEqual([oldRt]);
+    const onlyBeta = fake.issuePersonalToken(["beta"]);
+    await expect(supabaseConnectWithToken(patForm({ label: "db-write", token: onlyBeta, reconnect: "1" }), ADMIN)).rejects.toThrow(/does not reach organisation acme/);
+    await expect(supabaseConnectWithToken(patForm({ label: "db-write", org: "beta", token: pat, reconnect: "1" }), ADMIN)).rejects.toThrow(/bound to organisation acme/);
+  });
+
+  it("reports a deleted token in status, and disconnect keeps a token other labels still use", async () => {
+    const pat = fake.issuePersonalToken(["acme", "beta"]);
+    await supabaseConnectWithToken(patForm({ label: "sb-acme", org: "acme", token: pat }), ADMIN);
+    await supabaseConnectWithToken(patForm({ label: "sb-beta", org: "beta", sameAs: "sb-acme" }), ADMIN);
+    expect((await disconnectAccount("sb-acme", ADMIN)).revoked).toBe("shared");
+    expect((await disconnectAccount("sb-beta", ADMIN)).revoked).toBe(false);
+    expect(fake.revoked).toEqual([]);
+    await supabaseConnectWithToken(patForm({ label: "sb-acme", org: "acme", token: pat }), ADMIN);
+    fake.deletePersonalToken(pat);
+    const { accounts } = await accountStatus("sb-acme");
+    expect(accounts[0]?.token.ok).toBe(false);
+    expect(JSON.stringify(accounts)).not.toContain(pat);
   });
 });
 

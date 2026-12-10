@@ -1,7 +1,7 @@
 import { appendAudit } from "./audit";
 import { revokeGoogleToken } from "./google";
 import { normaliseGroup } from "./groups";
-import { clearSupabaseTokens, revokeSupabaseToken } from "./providers/supabase-auth";
+import { clearSupabaseTokens, revokeSupabaseToken, supabasePat } from "./providers/supabase-auth";
 import { revokeDropboxToken, revokeMicrosoftToken } from "./providers/tokens";
 import { revokeServiceAccount } from "./services/connect";
 import { removeServiceRecords } from "./services/records";
@@ -153,6 +153,10 @@ async function revokeFor(account: Account, remaining: Account[]): Promise<Discon
   const provider = accountProvider(account);
   // Each kit-service label holds its own credential: revoked on its own, by the service where it can.
   if (!isCoreProvider(provider)) return revokeServiceAccount(account).catch(() => false);
+  // A Supabase personal access token has no revoke call: the owner deletes it in Supabase. Report it as shared while
+  // another label still uses the same token, so nobody deletes it from under that label.
+  const pat = provider === "supabase" ? supabasePat(account) : undefined;
+  if (pat) return remaining.some((o) => accountProvider(o) === "supabase" && supabasePat(o) === pat) ? "shared" : false;
   // A Google refresh-token revoke ends the whole grant for that Google account, so keep it while another label uses it.
   // Each Supabase label holds its own per-organisation authorisation, so it is always revoked on its own.
   const shared = provider !== "supabase" && remaining.some((o) => accountProvider(o) === provider && o.email.toLowerCase() === account.email.toLowerCase());
