@@ -19,8 +19,13 @@ export async function POST(req: Request) {
   const url = new URL(req.url);
   // A form may carry by=company so the owner lands back on the view they used.
   let by = "";
+  // After a card action, land back on that card with its group open (`?open=<label>#account-<label>`).
+  let at = "";
   const back = (key: "notice" | "error", msg: string) =>
-    NextResponse.redirect(new URL(`/connect?${by}${key}=${encodeURIComponent(msg)}`, url.origin), { status: 303, headers: { "Cache-Control": "no-store" } });
+    NextResponse.redirect(new URL(`/connect?${by}${at ? `open=${at}&` : ""}${key}=${encodeURIComponent(msg)}${at ? `#account-${at}` : ""}`, url.origin), {
+      status: 303,
+      headers: { "Cache-Control": "no-store" },
+    });
 
   const admin = await adminEmail();
   if (!admin) return back("error", "Admin session expired. Sign in again.");
@@ -38,6 +43,7 @@ export async function POST(req: Request) {
 
   const label = form.get("label") ?? "";
   const value = form.get("value") ?? "";
+  if (/^[a-z][a-z0-9-]{0,23}$/.test(label) && !["disconnect", "disconnect-all"].includes(form.get("action") ?? "")) at = label;
   try {
     switch (form.get("action")) {
       case "mode":

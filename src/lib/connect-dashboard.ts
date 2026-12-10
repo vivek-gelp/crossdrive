@@ -312,14 +312,20 @@ export function dashboardSummary(accounts: AccountStatus[], setups: Record<Servi
 
 /** Above this many accounts, account groups start collapsed (groups with something to fix stay open). */
 export const COLLAPSE_ABOVE = 8;
+/** Groups this small always start open: folding one or two cards saves no space and hides their settings. */
+export const SMALL_GROUP = 3;
 
-/** Accounts grouped by service in SERVICES order; services without accounts are left out. */
-export function groupAccounts(accounts: AccountStatus[]): { service: ServiceDef; accounts: AccountStatus[]; attention: boolean; open: boolean }[] {
+/**
+ * Accounts grouped by service in SERVICES order; services without accounts are left out. `open` (from `?open=`, set by
+ * the catalogue's Manage link and after every card action) is a service id or a label whose group starts open.
+ */
+export function groupAccounts(accounts: AccountStatus[], open?: string): { service: ServiceDef; accounts: AccountStatus[]; attention: boolean; open: boolean }[] {
   const many = accounts.length > COLLAPSE_ABOVE;
   return SERVICES.map((service) => {
     const list = accounts.filter((a) => a.provider === service.id);
     const attention = list.some((a) => accountAttention(a).length > 0);
-    return { service, accounts: list, attention, open: !many || attention };
+    const named = open !== undefined && (service.id === open || list.some((a) => a.label === open));
+    return { service, accounts: list, attention, open: !many || attention || list.length <= SMALL_GROUP || named };
   }).filter((g) => g.accounts.length > 0);
 }
 
@@ -332,12 +338,13 @@ export function parseGroupBy(v: unknown): GroupBy {
 }
 
 /** Accounts grouped by company (groups.ts): companies A-Z, then accounts without one; within a company by label. */
-export function groupAccountsByCompany(accounts: AccountStatus[]): { key: string; company: string; accounts: AccountStatus[]; attention: boolean; open: boolean }[] {
+export function groupAccountsByCompany(accounts: AccountStatus[], open?: string): { key: string; company: string; accounts: AccountStatus[]; attention: boolean; open: boolean }[] {
   const many = accounts.length > COLLAPSE_ABOVE;
   return byCompany(accounts).map((g) => {
     const list = [...g.accounts].sort((x, y) => x.label.localeCompare(y.label));
     const attention = list.some((a) => accountAttention(a).length > 0);
-    return { key: g.company ?? "", company: g.company ?? NO_COMPANY, accounts: list, attention, open: !many || attention };
+    const named = open !== undefined && list.some((a) => a.label === open || a.provider === open);
+    return { key: g.company ?? "", company: g.company ?? NO_COMPANY, accounts: list, attention, open: !many || attention || list.length <= SMALL_GROUP || named };
   });
 }
 

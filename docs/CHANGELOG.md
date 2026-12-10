@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **/connect: account settings are easier to reach.** With more than eight accounts the account groups start folded,
+  and the heading did not look clickable, so a card's level and options were hard to find. Groups of up to three
+  accounts now always start open, each group heading says **Show settings** / **Hide**, a connected service's tile
+  has a **Manage** link that opens its group (`/connect?open=<service or label>`), and every card action returns to
+  that card with its group open.
+
 - **GitHub can do much more, with your say-so.** New per-label **Extra abilities** on the GitHub card on `/connect`,
   all off by default: **Merge and approve pull requests** (`github_pull_merge`, pinned to the head sha the AI read;
   `github_pull_review` with `APPROVE`), **Commit to the default branch** (`github_file_put` / `github_files_put` on

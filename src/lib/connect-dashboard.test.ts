@@ -165,6 +165,17 @@ describe("dashboard summary and grouping", () => {
     expect(groupAccounts(many.slice(0, 8))[0]!.open).toBe(true);
   });
 
+  it("keeps small groups open, and opens the group named by ?open= (a service id or one of its labels)", () => {
+    const many = [...Array.from({ length: 8 }, (_, i) => acct(`g${i}`)), acct("code", { provider: "github" })];
+    expect(groupAccounts(many).map((x) => [x.service.id, x.open])).toEqual([
+      ["google", false],
+      ["github", true],
+    ]);
+    expect(groupAccounts(many, "g3")[0]!.open).toBe(true);
+    expect(groupAccounts(many, "google")[0]!.open).toBe(true);
+    expect(groupAccounts(many, "code")[0]!.open).toBe(false);
+  });
+
   it("groups accounts by service in menu order, skipping empty services", () => {
     const g = groupAccounts([accounts[2]!, ...accounts.slice(0, 2)]);
     expect(g.map((x) => [x.service.id, x.accounts.map((a) => a.label)])).toEqual([

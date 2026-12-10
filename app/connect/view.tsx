@@ -883,6 +883,11 @@ function ServiceCard({
           ))}
         </p>
       )}
+      {count > 0 && (
+        <a className="btn btn-quiet" href={`/connect?open=${s.id}#group-${s.id}`}>
+          Manage {count === 1 ? "the connected account" : `the ${count} connected accounts`}
+        </a>
+      )}
       <details className="service-connect" open={open || undefined}>
         <summary className="btn btn-quiet">{usable ? (count > 0 ? "Connect another…" : "Connect…") : "How to set up…"}</summary>
         <div className="service-body">
@@ -968,6 +973,8 @@ export interface AdminViewProps {
   details?: Record<string, AdminDetails>;
   /** How the connected accounts are grouped (`?by=`). */
   by?: GroupBy;
+  /** `?open=`: a service id or account label whose account group starts open (Manage links, after card actions). */
+  open?: string;
   /** Owner-set sender name and signature per mail label (never part of the status tool). */
   mailIdentity?: Record<string, MailIdentity>;
 }
@@ -1110,7 +1117,7 @@ export function AdminView(p: AdminViewProps) {
   const formEmail = p.prefill.email ?? (none && meMissing ? email : undefined);
   const formLabel = p.prefill.label ?? (none && meMissing ? meLabel : undefined);
   const justConnected = p.connected ? accounts.find((a) => a.label === p.connected) : undefined;
-  const groups = groupAccounts(accounts);
+  const groups = groupAccounts(accounts, p.open);
   const by: GroupBy = p.by ?? "service";
   const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
   const patLabels = accounts.filter((a) => a.provider === "supabase" && a.supabaseAuth === "access-token").map((a) => a.label);
@@ -1242,12 +1249,13 @@ export function AdminView(p: AdminViewProps) {
         {none ? (
           <p className="empty">None yet. Connect one above.</p>
         ) : by === "company" ? (
-          groupAccountsByCompany(accounts).map((g) => (
+          groupAccountsByCompany(accounts, p.open).map((g) => (
             <details key={`company-${g.key}`} className="acct-group" open={g.open || undefined}>
               <summary>
                 <h3 id={`company-${g.key.replace(/\W+/g, "-") || "none"}`}>
                   {g.company} <span className="group-count">{g.accounts.length}</span>
                   {g.attention && <Status word="Needs attention" tone="warn" />}
+                  <span className="group-toggle" aria-hidden="true" />
                 </h3>
               </summary>
               <div className="acct-grid">
@@ -1264,6 +1272,7 @@ export function AdminView(p: AdminViewProps) {
                 <h3 id={`group-${g.service.id}`}>
                   {g.service.name} <span className="group-count">{g.accounts.length}</span>
                   {g.attention && <Status word="Needs attention" tone="warn" />}
+                  <span className="group-toggle" aria-hidden="true" />
                 </h3>
               </summary>
               <div className="acct-grid">

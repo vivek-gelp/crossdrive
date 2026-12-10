@@ -1992,3 +1992,20 @@ details.danger[open] {
   padding: 0;
   margin: 0 0 0.5rem;
 }
+
+/* Account groups on /connect: say in words that the heading opens and closes the group. */
+.acct-group .group-toggle {
+  margin-left: auto;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent, var(--text-muted));
+  text-decoration: underline;
+}
+
+.acct-group .group-toggle::after {
+  content: "Show settings";
+}
+
+.acct-group[open] .group-toggle::after {
+  content: "Hide";
+}
