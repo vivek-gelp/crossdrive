@@ -60,6 +60,13 @@ export const FORBIDDEN_TOOL_WORDS = /(^|_)(delete|destroy|purge|erase|wipe|drop)
 /** Throws when a ServiceDef breaks a kit rule that can be checked without running it. */
 export function assertServiceShape(def: ServiceDef): void {
   if (!/^[a-z][a-z0-9]{1,19}$/.test(def.id) || CORE.has(def.id)) throw new Error(`service id "${def.id}" must be lower-case letters/digits and not a core provider`);
+  const optionIds = new Set<string>();
+  for (const o of def.options ?? []) {
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(o.id)) throw new Error(`${def.id}: option id "${o.id}" must be lower-case letters, digits and hyphens`);
+    if (optionIds.has(o.id)) throw new Error(`${def.id}: duplicate option ${o.id}`);
+    if (!o.title.trim() || !o.description.trim()) throw new Error(`${def.id}: option ${o.id} needs a title and a description`);
+    optionIds.add(o.id);
+  }
   const names = new Set<string>();
   for (const t of def.tools) {
     if (!t.name.startsWith(`${def.id}_`)) throw new Error(`${def.id}: tool ${t.name} must start with ${def.id}_`);
@@ -71,6 +78,7 @@ export function assertServiceShape(def: ServiceDef): void {
     if (t.level === "write") {
       if (typeof t.plan !== "function" || typeof t.audit !== "function") throw new Error(`${def.id}: write tool ${t.name} needs plan() and audit()`);
       if (t.deletes && !t.deletes.restore.trim()) throw new Error(`${def.id}: ${t.name} declares deletes without naming the restore path`);
+      if (t.option !== undefined && !optionIds.has(t.option)) throw new Error(`${def.id}: ${t.name} needs option "${t.option}", which the service does not declare`);
     }
   }
   for (const e of def.readOnlyPosts ?? []) {

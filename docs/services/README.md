@@ -7,7 +7,7 @@ tested against live accounts**; the tests run against fakes of each API.
 
 | Service | Category | Connects with | Writes | Guide |
 |---|---|---|---|---|
-| GitHub | Code | Personal access token (fine-grained or classic) | Issues, comments, branches, files on non-default branches, draft pull requests | [github.md](github.md) |
+| GitHub | Code | Personal access token (fine-grained or classic) | Issues, comments, reviews, labels, branches, multi-file commits, pull requests; with options: merge, commit to the default branch, releases, run Actions | [github.md](github.md) |
 | Slack | Work tools | App token (user or bot) per workspace | Post, schedule, react | [slack.md](slack.md) |
 | Notion | Work tools | Internal integration secret | Pages, rows, text, properties, comments, Notion trash | [notion.md](notion.md) |
 | Linear | Work tools | Personal API key | Issues, comments, project updates | [linear.md](linear.md) |
@@ -38,6 +38,11 @@ by a test that runs against every service in the registry (`src/lib/services/con
   store on every call; a write tool on a read-level label is refused before anything reaches the service; on an
   approve-level label it is checked and queued in the outbox (next section). Change it on the account's card on
   `/connect`; it applies at once. A service without write tools shows "read only" and has no switch.
+- **Options, off by default.** A service may declare extra abilities (`options`), such as merging GitHub pull
+  requests. The owner ticks them per label under **Extra abilities** on the account's `/connect` card; each change is
+  audited (`admin_options`). A tool that needs an option is refused before any request while it is off, on every path:
+  direct, dry run, queueing, at approval and before a scheduled send. Options add to the level, never replace it: a
+  read-only label still refuses, an Ask me first label still queues. No MCP tool can change them.
 - **Nothing deletes.** No tool may permanently delete anything. The server's HTTP client refuses `DELETE` requests
   outright; the only exception is a tool that moves something to the service's own trash or archive, which must name
   the way to restore it.
@@ -165,6 +170,11 @@ The full recipe, with the rules the conformance test checks, is in `CLAUDE.md` u
   `serviceRecords(def, label)` from `src/lib/services/records.ts`: encrypted rows under `service-data/<id>/<label>/`,
   removed at disconnect; keys hold no content. `serviceAccount(def, label)` reads an account fresh for a webhook.
   Service modules never import the store.
+- **Options.** `options: [{ id, title, description, permissions? }]` on the ServiceDef declares extra abilities the
+  owner turns on per label; a write tool that needs one declares `option: "<id>"` and the kit refuses it while the
+  option is off (`services/options.ts`). For an option that gates only some arguments of a tool (GitHub's default
+  branch, review `APPROVE`), check `ctx.options` in `plan()` with `requireOption(ctx, id, title, what)`. Reconnects
+  keep a label's options; ids the service no longer declares are ignored.
 - **Send limits.** `sendLimit: { perHour, minIntervalSec }` caps publishing tools per label in the store.
 - **Non-HTTP transports** (`transport`, `rpc.ts`) exist for Telegram personal accounts only; see CLAUDE.md
   invariant 11 before using one.

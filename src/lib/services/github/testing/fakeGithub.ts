@@ -48,6 +48,8 @@ export interface FakeGithub {
 
 const blobSha = (content: string) => createHash("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex");
 const commitSha = (seed: string) => createHash("sha1").update(`commit:${seed}`).digest("hex");
+/** The head commit of branch `docs` (pull request #2) when the fake starts. */
+export const DOCS_HEAD = commitSha("docs");
 
 export const GH_TOKEN = fakeToken("_", "github", "pat", "11AAAAAAA0fakeTokenValueForTests1234567890");
 
@@ -86,6 +88,27 @@ export function fakeGithub(): FakeGithub {
   });
   let nextIssue = 3;
   let nextComment = 200;
+  /** Pull request #2's mutable state. */
+  const pr2: Obj = { state: "open", merged: false, title: "Docs update", body: "Updates the README.", base: "main", draft: false, requested: [] as string[] };
+  /** git data API: blobs by sha, trees by sha (file maps), commits by sha (tree sha and files). */
+  const blobs = new Map<string, string>();
+  const trees = new Map<string, Map<string, FakeFile>>();
+  const commits = new Map<string, Map<string, FakeFile>>();
+  const labels = new Map<string, Obj>([["bug", { name: "bug", color: "d73a4a", description: "Something is broken" }]]);
+  const releases: Obj[] = [{ id: 501, tag_name: "v1.0.0", name: "1.0", draft: false, prerelease: false, target_commitish: "main", author: { login: "alice" }, created_at: "2026-10-01T00:00:00Z", published_at: "2026-10-01T00:00:00Z", assets: [], html_url: "https://github.com/octo/site/releases/tag/v1.0.0" }];
+  const tags = new Set(["v1.0.0"]);
+  const workflows: Obj[] = [
+    { id: 71, name: "CI", path: ".github/workflows/ci.yml", state: "active", html_url: "x" },
+    { id: 72, name: "Deploy", path: ".github/workflows/deploy.yml", state: "active", html_url: "x" },
+  ];
+  const runs = new Map<number, Obj>([
+    [9, { id: 9, name: "CI", status: "completed", conclusion: "success" }],
+    [10, { id: 10, name: "CI", status: "completed", conclusion: "failure" }],
+    [11, { id: 11, name: "Deploy", status: "in_progress", conclusion: null }],
+  ]);
+  let nextRelease = 600;
+  let nextReview = 700;
+  const filesAt = (r: FakeRepo, sha: string) => commits.get(sha) ?? [...r.branches].map(([b, s]) => (s === sha ? r.files.get(b) : undefined)).find(Boolean);
 
   const repoJson = (r: FakeRepo) => ({
     full_name: r.full_name,
@@ -109,15 +132,17 @@ export function fakeGithub(): FakeGithub {
 
   const pull = (r: FakeRepo) => ({
     number: 2,
-    title: "Docs update",
-    body: "Updates the README.",
-    state: "open",
-    draft: false,
-    merged: false,
+    title: pr2.title,
+    body: pr2.body,
+    state: pr2.state,
+    draft: pr2.draft,
+    merged: pr2.merged,
     mergeable: true,
     user: { login: "bob" },
     head: { ref: "docs", sha: r.branches.get("docs"), repo: { full_name: r.full_name } },
-    base: { ref: "main", sha: r.branches.get("main"), repo: { full_name: r.full_name } },
+    base: { ref: pr2.base, sha: r.branches.get(String(pr2.base)), repo: { full_name: r.full_name } },
+    requested_reviewers: (pr2.requested as string[]).map((login) => ({ login })),
+    requested_teams: [],
     labels: [],
     commits: 1,
     additions: 1,
@@ -125,7 +150,7 @@ export function fakeGithub(): FakeGithub {
     changed_files: 1,
     created_at: "2026-11-03T00:00:00Z",
     updated_at: "2026-11-03T00:00:00Z",
-    merged_at: null,
+    merged_at: pr2.merged ? "2026-11-30T00:00:00Z" : null,
     html_url: `https://github.com/${r.full_name}/pull/2`,
   });
 
@@ -188,14 +213,15 @@ export function fakeGithub(): FakeGithub {
       }
     }
     if ((mm = /^\/git\/trees\/(.+)$/.exec(rest)) && method === "GET") {
-      const files = r.files.get(decodeURIComponent(mm[1]!));
+      const key = decodeURIComponent(mm[1]!);
+      const files = r.files.get(key) ?? trees.get(key);
       if (!files) return notFound();
       const tree: Obj[] = [];
       const dirs = new Set<string>();
       for (const [fp, f] of files) {
         const parts = fp.split("/");
         for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/"));
-        tree.push({ path: fp, type: "blob", size: Buffer.byteLength(f.content), sha: f.sha });
+        tree.push({ path: fp, type: "blob", mode: fp.endsWith(".sh") ? "100755" : "100644", size: Buffer.byteLength(f.content), sha: f.sha });
       }
       for (const d of dirs) tree.push({ path: d, type: "tree", sha: "tree" });
       return json(200, { sha: "root", truncated: false, tree: tree.sort((a, b) => String(a.path).localeCompare(String(b.path))) });
@@ -204,6 +230,116 @@ export function fakeGithub(): FakeGithub {
       const b = decodeURIComponent(mm[1]!);
       const sha = r.branches.get(b);
       return sha ? json(200, { ref: `refs/heads/${b}`, object: { sha, type: "commit" } }) : notFound();
+    }
+    if ((mm = /^\/git\/ref\/tags\/(.+)$/.exec(rest)) && method === "GET") {
+      const t = decodeURIComponent(mm[1]!);
+      return tags.has(t) ? json(200, { ref: `refs/tags/${t}`, object: { sha: main, type: "commit" } }) : notFound();
+    }
+    if ((mm = /^\/git\/commits\/([0-9a-f]{40})$/.exec(rest)) && method === "GET") {
+      const files = filesAt(r, mm[1]!);
+      if (!files) return notFound();
+      const treeSha = commitSha(`tree:${mm[1]}`);
+      trees.set(treeSha, files);
+      return json(200, { sha: mm[1], tree: { sha: treeSha } });
+    }
+    if (rest === "/git/blobs" && method === "POST") {
+      const content = Buffer.from(String(req.body?.content ?? ""), "base64").toString("utf8");
+      const f = file(content);
+      blobs.set(f.sha, content);
+      return json(201, { sha: f.sha });
+    }
+    if (rest === "/git/trees" && method === "POST") {
+      const baseFiles = trees.get(String(req.body?.base_tree));
+      if (!baseFiles) return json(422, { message: "base_tree not found" });
+      const next = new Map(baseFiles);
+      for (const e of (req.body?.tree as Obj[]) ?? []) {
+        if (e.sha === null) return json(422, { message: "the fake refuses deletions" });
+        const content = blobs.get(String(e.sha));
+        if (content === undefined) return json(422, { message: "blob not found" });
+        next.set(String(e.path), file(content));
+      }
+      const sha = commitSha(`tree:${[...next].map(([p, f]) => `${p}:${f.sha}`).join(",")}`);
+      trees.set(sha, next);
+      return json(201, { sha });
+    }
+    if (rest === "/git/commits" && method === "POST") {
+      const files = trees.get(String(req.body?.tree));
+      if (!files) return json(422, { message: "tree not found" });
+      const sha = commitSha(`c:${String(req.body?.tree)}:${String((req.body?.parents as string[])?.[0])}`);
+      commits.set(sha, files);
+      return json(201, { sha, html_url: `https://github.com/${r.full_name}/commit/${sha}` });
+    }
+    if ((mm = /^\/git\/refs\/heads\/(.+)$/.exec(rest)) && method === "PATCH") {
+      const b = decodeURIComponent(mm[1]!);
+      if (!r.branches.has(b)) return json(422, { message: "Reference does not exist" });
+      if (req.body?.force !== false) return json(422, { message: "the fake expects force=false" });
+      const sha = String(req.body?.sha);
+      const files = commits.get(sha);
+      if (!files) return json(422, { message: "Object does not exist" });
+      r.branches.set(b, sha);
+      r.files.set(b, new Map(files));
+      return json(200, { ref: `refs/heads/${b}`, object: { sha } });
+    }
+    if ((mm = /^\/labels\/(.+)$/.exec(rest)) && method === "GET") {
+      const l = labels.get(decodeURIComponent(mm[1]!).toLowerCase());
+      return l ? json(200, l) : notFound();
+    }
+    if (rest === "/labels" && method === "POST") {
+      const name = String(req.body?.name);
+      if (labels.has(name.toLowerCase())) return json(422, { message: "Validation Failed", errors: [{ code: "already_exists" }] });
+      const l = { name, color: req.body?.color, description: req.body?.description ?? null, url: `https://api.github.com/repos/${r.full_name}/labels/${name}` };
+      labels.set(name.toLowerCase(), l);
+      return json(201, l);
+    }
+    if (rest === "/releases" && method === "GET") return json(200, releases);
+    if (rest === "/releases" && method === "POST") {
+      const b = req.body ?? {};
+      const rel = { id: nextRelease++, tag_name: b.tag_name, name: b.name ?? null, body: b.body ?? null, draft: b.draft === true, prerelease: b.prerelease === true, target_commitish: b.target_commitish ?? r.default_branch, author: { login }, created_at: "2026-11-30T00:00:00Z", published_at: b.draft ? null : "2026-11-30T00:00:00Z", assets: [], html_url: `https://github.com/${r.full_name}/releases/tag/${String(b.tag_name)}` };
+      releases.unshift(rel);
+      if (!b.draft) tags.add(String(b.tag_name));
+      return json(201, rel);
+    }
+    if ((mm = /^\/releases\/tags\/(.+)$/.exec(rest)) && method === "GET") {
+      const rel = releases.find((x) => x.tag_name === decodeURIComponent(mm![1]!));
+      return rel ? json(200, rel) : notFound();
+    }
+    if ((mm = /^\/releases\/(\d+)$/.exec(rest))) {
+      const rel = releases.find((x) => x.id === Number(mm![1]));
+      if (!rel) return notFound();
+      if (method === "GET") return json(200, rel);
+      if (method === "PATCH") {
+        const b = req.body ?? {};
+        for (const k of ["name", "body", "draft", "prerelease"]) if (b[k] !== undefined) rel[k] = b[k];
+        if (b.draft === false) tags.add(String(rel.tag_name));
+        return json(200, rel);
+      }
+    }
+    if (rest === "/actions/workflows" && method === "GET") return json(200, { total_count: workflows.length, workflows });
+    if ((mm = /^\/actions\/workflows\/([^/]+)(\/dispatches)?$/.exec(rest))) {
+      const key = decodeURIComponent(mm[1]!);
+      const w = workflows.find((x) => String(x.id) === key || String(x.path).endsWith(`/${key}`));
+      if (!w) return notFound();
+      if (!mm[2] && method === "GET") return json(200, w);
+      if (mm[2] && method === "POST") {
+        if (!r.branches.has(String(req.body?.ref))) return json(422, { message: "No ref found" });
+        return new Response(null, { status: 204 });
+      }
+    }
+    if ((mm = /^\/actions\/runs\/(\d+)(\/(?:rerun|rerun-failed-jobs|cancel))?$/.exec(rest))) {
+      const run = runs.get(Number(mm[1]));
+      if (!run) return notFound();
+      if (!mm[2] && method === "GET") return json(200, run);
+      if (mm[2] && method === "POST") {
+        if (mm[2] === "/cancel") {
+          if (run.status === "completed") return json(409, { message: "Cannot cancel a completed run" });
+          run.status = "completed";
+          run.conclusion = "cancelled";
+          return json(202, {});
+        }
+        if (run.status !== "completed") return json(403, { message: "This workflow is already running" });
+        run.status = "queued";
+        return json(201, {});
+      }
     }
     if (rest === "/git/refs" && method === "POST") {
       const ref = String(req.body?.ref ?? "");
@@ -252,6 +388,30 @@ export function fakeGithub(): FakeGithub {
       return json(201, p);
     }
     if (rest === "/pulls/2" && method === "GET") return json(200, pull(r));
+    if (rest === "/pulls/2" && method === "PATCH") {
+      if (pr2.merged) return json(422, { message: "merged" });
+      const b = req.body ?? {};
+      for (const k of ["title", "body", "state", "base"]) if (b[k] !== undefined) pr2[k] = b[k];
+      return json(200, pull(r));
+    }
+    if (rest === "/pulls/2/reviews" && method === "POST") {
+      if (req.body?.commit_id !== r.branches.get("docs")) return json(422, { message: "commit_id is not part of the pull request" });
+      return json(200, { id: nextReview++, state: req.body?.event === "APPROVE" ? "APPROVED" : req.body?.event === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : "COMMENTED", html_url: "x" });
+    }
+    if (rest === "/pulls/2/requested_reviewers" && method === "POST") {
+      pr2.requested = [...(pr2.requested as string[]), ...((req.body?.reviewers as string[]) ?? [])];
+      return json(201, pull(r));
+    }
+    if (rest === "/pulls/2/merge" && method === "PUT") {
+      if (pr2.merged || pr2.state !== "open") return json(405, { message: "Pull Request is not mergeable" });
+      if (req.body?.sha !== r.branches.get("docs")) return json(409, { message: "Head branch was modified. Review and try the merge again." });
+      pr2.merged = true;
+      pr2.state = "closed";
+      const sha = commitSha(`merge:${String(req.body?.sha)}`);
+      r.branches.set("main", sha);
+      r.files.set("main", new Map(r.files.get("docs")));
+      return json(200, { merged: true, sha, message: "Pull Request successfully merged" });
+    }
     if (rest === "/pulls/2/files" && method === "GET") return json(200, [{ filename: "README.md", status: "modified", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n-# Site\n+# Site docs" }]);
     if (rest === "/pulls/2/comments" && method === "GET") return json(200, [{ id: 301, user: { login: "alice" }, body: "Typo here.", path: "README.md", line: 2, html_url: "x" }]);
     if (rest === "/pulls/2/reviews" && method === "GET") return json(200, [{ user: { login: "alice" }, state: "COMMENTED", submitted_at: "2026-11-04T00:00:00Z", body: "" }]);

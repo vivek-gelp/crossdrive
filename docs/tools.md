@@ -462,13 +462,14 @@ read-level tools.
 
 Services beyond files and mail (GitHub, Slack, Notion, Linear, Jira & Confluence, HubSpot, read-only Stripe, Xero
 and QuickBooks; Telegram bots, Telegram personal accounts (opt-in), WhatsApp Business, Facebook Pages, Instagram,
-YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz: 237 tools in all, 81 of them writes, 43 of those publishing,
-plus `outbox`, 238 registered) are connected on `/connect`
+YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz: 250 tools in all, 92 of them writes, 43 of those publishing,
+plus `outbox`, 251 registered) are connected on `/connect`
 under labels and get their own `<service>_*` tools, offered only while an account of that service is connected. Every
 one follows the same rules, enforced by the server: `account` is required and must be a label of that service; labels
 are `read` (default), `approve` ("Ask me first": write calls are checked and queued for the owner's approval on
 `/outbox`; the result is `queued: true` with an `approvalId`) or `write` (direct; publishing tools say Ask me first is
-recommended), checked fresh on every call; every write tool takes `dryRun` and is audited with a target and summary, never
+recommended), checked fresh on every call; some services add per-label **options** the owner ticks on `/connect` (GitHub:
+merging, default-branch commits, releases, Actions runs), off by default and refused in code while off; every write tool takes `dryRun` and is audited with a target and summary, never
 content or credentials; nothing deletes; results are wrapped as untrusted content and cut at about 60,000 characters
 with `truncated=true`. Per-service tool tables, setup and token permissions: [docs/services/](services/README.md). None of these services
 has been tested against a live account yet.

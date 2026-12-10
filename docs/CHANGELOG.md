@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **GitHub can do much more, with your say-so.** New per-label **Extra abilities** on the GitHub card on `/connect`,
+  all off by default: **Merge and approve pull requests** (`github_pull_merge`, pinned to the head sha the AI read;
+  `github_pull_review` with `APPROVE`), **Commit to the default branch** (`github_file_put` / `github_files_put` on
+  `main`), **Releases and tags** (`github_release_create`, draft by default; `github_release_update`, which also
+  publishes a draft) and **Run GitHub Actions** (`github_workflow_start`, `github_workflow_rerun`,
+  `github_workflow_stop`). New tools at the normal write level: `github_pull_update` (title, body, base, close or
+  reopen), `github_pull_review` (comment or request changes, with line comments), `github_review_request`,
+  `github_files_put` (up to 100 files in one commit; never removes files, never force-pushes) and
+  `github_label_create`; `github_issue_update` also sets assignees and the milestone. New read tools:
+  `github_releases`, `github_workflows`. Still nothing deletes (branches, tags, files, releases), force-pushes or
+  touches repository settings or secrets. Branch protection, required reviews and the token's own permissions still
+  apply on GitHub. See `docs/services/github.md` for the token permissions each ability needs.
+- **Service options (kit).** Services can now declare `options`: extra abilities the owner turns on per label on
+  `/connect` (`action=options`, audited as `admin_options`, kept on reconnect, stored as `Account.options`). A tool
+  that declares `option` is refused in code while it is off, on every path including approval of a queued item and
+  scheduled sends; the level still applies on top. The MCP instructions and `/connect` list each label's options.
+  The conformance test runs every option-gated tool with its option on and checks it is refused with it off.
+
 - **Supabase: connect several organisations with a personal access token.** Supabase keeps one OAuth authorisation per
   user and app, so each new OAuth label ended the previous label's sign-in ("No such refresh token found") and only
   the last-connected organisation worked. A label can now be connected with a personal access token (`sbp_…`) instead:

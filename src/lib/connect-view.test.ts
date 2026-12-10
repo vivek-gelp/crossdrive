@@ -50,6 +50,18 @@ const withSupabase = allServiceSetups({
 });
 
 describe("/connect view", () => {
+  it("offers a kit service's extra abilities as checkboxes, ticked as stored, and tags the ones that are on", () => {
+    const gh: AccountStatus = { ...account("code", ""), provider: "github", mode: "write", mail: "off", mailGranted: false, gmail: false, identity: "octocat", options: ["merge"] };
+    const html = render({ accounts: [gh] });
+    expect(html).toContain('name="action" value="options"');
+    expect(html).toContain('<input type="checkbox" name="option" checked="" value="merge"/>');
+    expect(html).toContain('<input type="checkbox" name="option" value="actions"/>');
+    expect(text(html)).toContain("Merge and approve pull requests");
+    expect(html).toMatch(/class="tag tag-warn">Merge and approve pull requests</);
+    const wa: AccountStatus = { ...gh, label: "acme-wa", provider: "whatsapp", options: undefined };
+    expect(render({ accounts: [wa] })).not.toContain('value="options"');
+  });
+
   it("shows a kit account's owner-only setup facts (the WhatsApp webhook) on its card", () => {
     const wa: AccountStatus = { ...account("acme-wa", ""), provider: "whatsapp", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "+1 555-010-0001" };
     const html = render({ accounts: [wa], details: { "acme-wa": { title: "Inbox webhook (for the Meta app dashboard)", items: [{ name: "Verify token", value: "cdwa_example" }] } } });

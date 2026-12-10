@@ -1,12 +1,27 @@
 # GitHub (beta)
 
 Connect one or more GitHub identities, each under its own label, with a personal access token. The AI client can then
-read repositories, code, issues, pull requests, commits and Actions runs, and, on labels you allow to write, open and
-edit issues, comment, create branches, commit files to non-default branches and open draft pull requests.
+read repositories, code, issues, pull requests, commits, releases, workflows and Actions runs, and, on labels you allow
+to write, open and edit issues and pull requests, comment, review, request reviewers, create labels and branches,
+commit one or many files to branches other than the default one and open pull requests.
 
-**Deliberately not possible:** merging pull requests, writing to a repository's default branch, deleting anything
-(repositories, branches, files, issues, comments), force-pushes, repository settings, secrets and releases. Changes
-reach the default branch only through a pull request that a person reviews and merges on GitHub.
+**Extra abilities (options), off by default.** On the label's card on `/connect`, under **Extra abilities**, you can
+also allow, per label:
+
+| Option | Tools | Token permission it needs |
+|---|---|---|
+| **Merge and approve pull requests** | `github_pull_merge`; `github_pull_review` with `event=APPROVE` | Contents and Pull requests: Read and write |
+| **Commit to the default branch** | `github_file_put` and `github_files_put` with `branch` set to the default branch | Contents: Read and write |
+| **Releases and tags** | `github_release_create`, `github_release_update` | Contents: Read and write |
+| **Run GitHub Actions** | `github_workflow_start`, `github_workflow_rerun`, `github_workflow_stop` | Actions: Read and write |
+
+While an option is off, its tools are refused before anything reaches GitHub, also in dry runs. Options add to the
+level, they do not replace it: on **Read only** nothing changes, on **Ask me first** a merge or release still waits
+for you on `/outbox` (and is refused at approval if you turned the option off meanwhile). GitHub's own rules still
+apply on top: branch protection, required reviews and checks, and the token's permissions.
+
+**Deliberately not possible at any level or option:** deleting anything (repositories, branches, tags, files,
+releases, issues, comments, labels), force-pushes, moving tags, repository settings, collaborators and secrets.
 
 Not yet tested against live GitHub accounts; the tests run against a fake of the REST API.
 
@@ -26,11 +41,14 @@ A classic token (`ghp_…`) also works but reaches every repository you can.
 |---|---|
 | Read only | Metadata: Read (always on), Contents: Read, Issues: Read, Pull requests: Read, Actions: Read (workflow runs), Commit statuses: Read (checks) |
 | Read and write | the above, plus Contents: Read and write, Issues: Read and write, Pull requests: Read and write |
+| Run GitHub Actions option | also Actions: Read and write |
+| Committing workflow files | also Workflows: Read and write (only to change files under `.github/workflows`) |
 
 4. Generate, copy the token (`github_pat_…`), paste it into the GitHub card on `/connect` with a label such as `code`.
 
 Crossdrive checks the token with `GET /user` and stores it encrypted on your server only. The label starts **read
-only**; press **Read and write** on its card to allow the write tools. **Replace token…** on the card rotates it.
+only**; choose **Ask me first** or **Can act directly** on its card to allow the write tools, and tick any extra
+abilities you want. **Replace token…** on the card rotates it.
 Disconnecting deletes the stored token; GitHub has no call that lets a token revoke itself, so also delete it on
 GitHub (Settings, Developer settings).
 
@@ -53,15 +71,29 @@ All tools take `account` (the label). Repositories are `owner/name`. Write tools
 | `github_pull` | read | One pull request: body, changed files with diff excerpts, reviews, review comments, checks summary |
 | `github_commits` | read | Commit history of a ref, by path, author, time |
 | `github_workflow_runs` | read | GitHub Actions runs with status and conclusion |
+| `github_workflows` | read | Workflows of a repository: id, name, file, state |
+| `github_releases` | read | Releases with tag, state and assets (bodies left out) |
 | `github_issue_create` | write | Open an issue (title, body, labels, assignees) |
-| `github_issue_update` | write | Change title, body, labels or state; closing is reversible (`state=open` reopens) |
+| `github_issue_update` | write | Change title, body, labels, assignees, milestone or state; closing is reversible (`state=open` reopens) |
 | `github_comment` | write | Comment on an issue or pull request |
 | `github_branch_create` | write | Create a branch from another branch or a commit; never moves an existing branch |
-| `github_file_put` | write | Create or update one file (≤ 1 MiB) on a branch that is **not** the default branch; updating needs the file's current `sha` |
+| `github_file_put` | write | Create or update one file (≤ 1 MiB) on a branch; updating needs the file's current `sha`. The default branch needs the option |
+| `github_files_put` | write | Up to 100 files (≤ 1 MiB each, ≤ 5 MiB in all) as one commit; only adds or replaces files; `expectHead` pins the branch head; never force-pushes. The default branch needs the option |
+| `github_label_create` | write | Create a repository label; existing labels are never changed |
 | `github_pull_create` | write | Open a pull request, draft by default |
+| `github_pull_update` | write | Change a pull request's title, body or base, or close / reopen it; a merged one cannot change |
+| `github_pull_review` | write | Review at the head `sha`: `COMMENT` or `REQUEST_CHANGES` with a body and line comments; `APPROVE` needs the merge option |
+| `github_review_request` | write | Ask people or teams to review |
+| `github_pull_merge` | write + option | Merge (merge, squash or rebase) an open, non-draft pull request at the head `sha` from `github_pull`; never deletes the branch |
+| `github_release_create` | write + option | Create a release for a new or existing tag, draft by default; an existing tag is never moved |
+| `github_release_update` | write + option | Change name, notes, pre-release or latest; `draft=false` publishes a draft |
+| `github_workflow_start` | write + option | Start a workflow with a `workflow_dispatch` trigger on a branch, with inputs |
+| `github_workflow_rerun` | write + option | Re-run the failed jobs (default) or all jobs of a finished run |
+| `github_workflow_stop` | write + option | Cancel a queued or running run |
 
-A typical change: `github_branch_create` → `github_file_put` (one call per file) → `github_pull_create` → a person
-reviews and merges on GitHub.
+A typical change: `github_branch_create` → `github_files_put` (or `github_file_put` per file) → `github_pull_create`
+→ review (`github_review_request`, `github_pull_review`) → a person merges on GitHub, or, with the merge option,
+read the head sha with `github_pull` and call `github_pull_merge`.
 
 ## Details
 

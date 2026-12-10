@@ -4,6 +4,7 @@ import { normaliseGroup } from "./groups";
 import { clearSupabaseTokens, revokeSupabaseToken, supabasePat } from "./providers/supabase-auth";
 import { revokeDropboxToken, revokeMicrosoftToken } from "./providers/tokens";
 import { revokeServiceAccount } from "./services/connect";
+import { normaliseOptions } from "./services/options";
 import { removeServiceRecords } from "./services/records";
 import { serviceById } from "./services/index";
 import { accountProvider, isCoreProvider, loadAccounts, mailGranted, removeAccount, updateAccount, type Account } from "./store";
@@ -50,6 +51,7 @@ export function connectedAccountRecord(
   if (existing) {
     if (existing.mode !== undefined) base.mode = existing.mode;
     if (existing.group !== undefined) base.group = existing.group;
+    if (existing.options !== undefined) base.options = existing.options;
     if (existing.mailFromName !== undefined) base.mailFromName = existing.mailFromName;
     if (existing.mailSignature !== undefined) base.mailSignature = existing.mailSignature;
     if (fresh.provider === "microsoft") base.mail = !mailGranted(fresh) ? "off" : mailGranted(existing) ? (existing.mail ?? "draft") : "draft";
@@ -99,6 +101,21 @@ export async function setAccountGroup(label: string, value: string, actor: strin
   if (!cur) throw new Error(`No connected account labelled "${label}"`);
   const a = await updateAccount(label, { group });
   await appendAudit({ tool: "admin_group", account: label, actor, note: group ? `group=${group}` : "group removed" });
+  return a;
+}
+
+/**
+ * Set the optional capabilities (ServiceDef.options) of a kit-service label: the complete new set, empty for none.
+ * Owner only, from /connect; no tool calls this.
+ */
+export async function setAccountOptions(label: string, values: readonly string[], actor: string): Promise<Account> {
+  const cur = (await loadAccounts(true)).find((a) => a.label === label);
+  if (!cur) throw new Error(`No connected account labelled "${label}"`);
+  const def = serviceById(accountProvider(cur));
+  if (!def?.options?.length) throw new Error(`${label} has no options to choose.`);
+  const options = normaliseOptions(def, values);
+  const a = await updateAccount(label, { options: options.length ? options : undefined });
+  await appendAudit({ tool: "admin_options", account: label, actor, service: def.id, note: options.length ? `options=${options.join(",")}` : "options none" });
   return a;
 }
 

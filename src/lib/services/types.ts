@@ -277,6 +277,27 @@ export interface ServiceCtx {
    * describe(); publicUrl() and open() work in run() only, so nothing is copied or made public before the real send.
    */
   media?: MediaKit;
+  /**
+   * The ServiceDef.options the owner turned on for this account on /connect (ids). A tool that gates only some of its
+   * arguments on an option checks it here (in plan(), so dry runs and queueing refuse too); whole tools use `option`.
+   */
+  options?: readonly string[];
+}
+
+/**
+ * An extra capability of a service that the owner turns on per account on /connect, beyond its level (merging pull
+ * requests, running workflows). Off by default, and no MCP tool can turn one on. A write tool that declares `option`
+ * is refused before any request while the option is off; the level (read, approve, write) still applies on top.
+ */
+export interface ServiceOption {
+  /** Lower-case letters, digits and hyphens; stored on the account. */
+  id: string;
+  /** Short name for the checkbox, e.g. "Merge pull requests". */
+  title: string;
+  /** One or two plain sentences: what turning it on allows, and what still stops it. */
+  description: string;
+  /** Extra credential permissions it needs (shown on /connect and in the docs). */
+  permissions?: string[];
 }
 
 type Args<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
@@ -319,6 +340,11 @@ export interface WriteToolDef<S extends z.ZodRawShape = z.ZodRawShape, R = unkno
    * this publishing tool; say in the description which argument schedules.
    */
   nativeSchedule?: boolean;
+  /**
+   * The id of a ServiceDef.options entry this tool needs. The kit refuses the tool (dry run and queueing included, and
+   * again at approval) while the owner has not turned the option on for the account.
+   */
+  option?: string;
   /** Resolve and check everything with a read-only api; describe what would happen. Runs for dryRun, at queueing, at approval and before every run. */
   plan(ctx: ServiceCtx, args: Args<S>): Promise<Plan>;
   run(ctx: ServiceCtx, args: Args<S>): Promise<R>;
@@ -390,6 +416,8 @@ export interface ServiceDef<Id extends string = string> {
   levels: { read: string; write: string; approve?: string };
   /** The level /connect suggests when the owner widens access: "approve" for services that publish. Default "write". */
   defaultRaiseTo?: Exclude<ServiceLevel, "read">;
+  /** Optional extra capabilities the owner turns on per account on /connect; see ServiceOption. */
+  options?: readonly ServiceOption[];
   /** One or two sentences for the MCP instructions when an account of the service is connected. */
   instructions: string;
   /** Docs file under docs/, e.g. "services/github.md". */
