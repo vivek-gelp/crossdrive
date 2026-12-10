@@ -62,6 +62,14 @@ describe("/connect view", () => {
     expect(render({ accounts: [wa] })).not.toContain('value="options"');
   });
 
+  it("links a connected service's catalogue tile to its accounts, and labels group headings as toggles", () => {
+    const gh: AccountStatus = { ...account("code", ""), provider: "github", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "octocat" };
+    const html = render({ accounts: [gh] });
+    expect(html).toContain('href="/connect?open=github#group-github"');
+    expect(text(html)).toContain("Manage the connected account");
+    expect(html).toContain('class="group-toggle"');
+  });
+
   it("shows a kit account's owner-only setup facts (the WhatsApp webhook) on its card", () => {
     const wa: AccountStatus = { ...account("acme-wa", ""), provider: "whatsapp", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "+1 555-010-0001" };
     const html = render({ accounts: [wa], details: { "acme-wa": { title: "Inbox webhook (for the Meta app dashboard)", items: [{ name: "Verify token", value: "cdwa_example" }] } } });
