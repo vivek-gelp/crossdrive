@@ -326,8 +326,9 @@ start at `read`, every project is checked against the label's organisation, and 
 **BETA: Work and money services.** Connect work tools under labels and reach them through their own `<service>_*`
 tools, offered only while an account of that service is connected:
 
-- **GitHub** (token): repositories, code, issues, pull requests, Actions runs; issues, comments, branches, files on
-  non-default branches and draft pull requests at `write`. Never merges.
+- **GitHub** (token): repositories, code, issues, pull requests, releases, Actions runs; issues, comments, reviews,
+  labels, branches, multi-file commits and pull requests at `write`. Merging, committing to the default branch,
+  releases and running Actions are extra abilities you tick per label on `/connect` (off by default). Never deletes.
 - **Slack** (token): channels, DMs, threads, people, files, search; post, schedule and react at `write`.
 - **Notion** (integration secret): search, pages, databases and comments; create pages and rows, append text, update
   properties and comment at `write`.

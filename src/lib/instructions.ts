@@ -12,7 +12,7 @@ import { serviceInstructions } from "./services/registrar";
 import { accountMail, accountMode, accountProvider, calendarGranted, contactsGranted, isCoreProvider, mailGranted, mailSettingsGranted, type Account } from "./store";
 
 /** Structural on purpose: labels are free-form strings. */
-type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg" | "group">;
+type AccountInfo = { label: string } & Pick<Account, "mode" | "mail" | "scopes" | "provider" | "supabaseOrg" | "group" | "options">;
 
 const PROVIDER_LABEL = { microsoft: "OneDrive", dropbox: "Dropbox" } as const;
 

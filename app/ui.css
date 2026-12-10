@@ -1985,3 +1985,10 @@ details.danger[open] {
   height: 12px;
   accent-color: var(--accent);
 }
+
+/* Kit service options on an account card (/connect): a plain list of checkboxes. */
+.options-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.5rem;
+}

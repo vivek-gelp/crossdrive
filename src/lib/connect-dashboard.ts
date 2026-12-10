@@ -47,6 +47,8 @@ export interface ServiceDef {
   raiseTo?: "approve" | "write";
   /** Kit services: some write tool sends or publishes something other people will see. */
   publishes?: boolean;
+  /** Kit services: optional capabilities the owner turns on per account (ServiceDef.options). */
+  options?: { id: string; title: string; description: string; permissions?: string[] }[];
   /** Kit services without write tools (Stripe, Xero, QuickBooks): no level switch, always read only. */
   readOnly?: boolean;
   /** What a new connection is allowed to do. */
@@ -126,6 +128,7 @@ export function kitEntry(k: KitServiceDef): ServiceDef {
   const base = { id: k.id as ServiceId, name: k.name, gives: k.blurb, beta: k.beta, category: k.category, levels, raiseTo, publishes, readOnly, guide: docsUrl(k.docs), startsAs };
   const a = k.auth;
   if (k.warning) Object.assign(base, { warning: k.warning });
+  if (k.options?.length) Object.assign(base, { options: k.options.map((o) => ({ id: o.id, title: o.title, description: o.description, ...(o.permissions ? { permissions: [...o.permissions] } : {}) })) });
   if (a.kind === "oauth") {
     const { clientId, clientSecret } = a.env;
     const t = a.connectTarget;

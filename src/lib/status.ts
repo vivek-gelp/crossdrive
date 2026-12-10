@@ -61,6 +61,8 @@ export interface AccountStatus {
   detail?: string;
   /** The company or brand the owner grouped this account under on /connect (groups.ts), when set. */
   group?: string;
+  /** Kit services with options (ServiceDef.options): the ids the owner turned on for this label. */
+  options?: string[];
   /** Kit OAuth services with trackReconnect (LinkedIn): when the owner must sign in again. */
   reconnectBy?: string;
 }
@@ -203,6 +205,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         ...(a.service?.identity ? { identity: a.service.identity } : {}),
         ...(a.service?.detail ? { detail: a.service.detail } : {}),
         ...(a.group ? { group: a.group } : {}),
+        ...(a.options?.length ? { options: [...a.options] } : {}),
         ...(a.service?.config?.reconnectBy ? { reconnectBy: a.service.config.reconnectBy } : {}),
       };
     }),

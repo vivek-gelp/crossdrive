@@ -148,6 +148,8 @@ describe.each(ids)("service %s", (id) => {
       mail: "off",
       secrets,
       service: { config, identity: "someone" },
+      // Every option the service declares is on, so each option-gated tool runs here; option-off is tested below.
+      ...(def.options?.length ? { options: def.options.map((o) => o.id) } : {}),
     });
     await upsertAccount(svc("svc-write", "write"));
     await upsertAccount(svc("svc-read", "read"));
@@ -222,6 +224,24 @@ describe.each(ids)("service %s", (id) => {
       }
     }
     expect(requests).toBe(0);
+    expect(await readAudit(10)).toEqual([]);
+  });
+
+  it("refuses every option-gated write tool while its option is off, before any request, queueing nothing", async () => {
+    const gated = def.tools.filter((x): x is Extract<AnyToolDef, { level: "write" }> => x.level === "write" && x.option !== undefined);
+    for (const label of ["svc-write", "svc-approve"]) {
+      const a = await getAccount(label, { fresh: true });
+      await upsertAccount({ ...a, options: undefined });
+    }
+    for (const t of gated) {
+      for (const [account, dryRun] of [["svc-write", false], ["svc-write", true], ["svc-approve", false]] as const) {
+        const r = await call(tools, t.name, { ...c.samples[t.name], account, dryRun });
+        expect(r.isError, `${t.name} on ${account}`).toBe(true);
+        expect(r.text).toMatch(/option, which is off/);
+      }
+    }
+    expect(requests).toBe(0);
+    expect(await listOutbox("svc-approve")).toEqual([]);
     expect(await readAudit(10)).toEqual([]);
   });
 

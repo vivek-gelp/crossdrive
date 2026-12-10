@@ -8,6 +8,7 @@ import type { Account } from "../store";
 import { apiForAccount, credsOf } from "./context";
 import { redact } from "./http";
 import { mediaForCall } from "./media";
+import { accountOptions, assertToolOption } from "./options";
 import { assertSendAllowed, claimSend } from "./ratelimit";
 import { rpcFor } from "./rpc";
 import type { AnyToolDef, Plan, ServiceCtx, ServiceDef, WriteToolDef } from "./types";
@@ -69,12 +70,14 @@ function clients(def: ServiceDef, tool: WriteDef, account: Account, onWriteAttem
     api: readOnly ? api.readOnlyView() : api,
     ...(rpc ? { rpc: readOnly ? rpc.readOnlyView() : rpc } : {}),
     media: readOnly ? planMedia : runMedia,
+    options: accountOptions(def, account),
   });
   return { ctx, media: runMedia, close: async () => rpc?.close() };
 }
 
 /** plan() with a client that can only read. Publishing tools of a service with a sendLimit are refused when it is used up. */
 export async function planWrite(def: ServiceDef, tool: WriteDef, account: Account, args: Record<string, unknown>): Promise<PlanText> {
+  assertToolOption(def, tool, account);
   if (tool.publishes) await assertSendAllowed(def, account.label);
   const { ctx, close } = clients(def, tool, account);
   try {
@@ -87,6 +90,8 @@ export async function planWrite(def: ServiceDef, tool: WriteDef, account: Accoun
 /** plan(), run(), audit. Errors are thrown as WriteFailure with every credential redacted. */
 export async function runWrite(def: ServiceDef, tool: WriteDef, account: Account, args: Record<string, unknown>, meta: WriteMeta): Promise<{ plan: PlanText; result: unknown; auditId: string }> {
   const secrets = accountSecrets(account);
+  // The owner may have turned the option off since the call was queued: checked before any client exists.
+  assertToolOption(def, tool, account);
   let attempted = false;
   const { ctx, media, close } = clients(def, tool, account, () => {
     attempted = true;

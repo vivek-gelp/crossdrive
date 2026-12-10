@@ -23,6 +23,7 @@ import { apiForAccount, credsOf } from "./context";
 import { accountSecrets, planWrite, runWrite, type WriteDef } from "./execute";
 import { redact } from "./http";
 import { assertServiceShape, SERVICES, serviceById, serviceName } from "./index";
+import { accountOptions, assertToolOption, optionWords } from "./options";
 import { enqueue, outboxOverview } from "./outbox";
 import { rpcFor } from "./rpc";
 import { describeSendAt, parseSendAt, schedulingProblem, sendAtArg } from "./schedule";
@@ -64,13 +65,14 @@ export function serviceHandler(def: ServiceDef, tool: AnyToolDef) {
     if (tool.level === "write" && level === "read") {
       throw new Error(`${tool.name} changes ${def.name}, but ${label} is read only; nothing was done. The owner can choose "Ask me first" or "Can act directly" for ${label} on /connect.`);
     }
+    assertToolOption(def, tool, account);
     const secrets = accountSecrets(account);
     try {
       if (tool.level === "read") {
         const api = apiForAccount(def, account, { readOnly: true });
         const creds = credsOf(account);
         const rpc = rpcFor(def, creds, "read", secrets);
-        const ctx: ServiceCtx = { label, config: creds.config, identity: account.service?.identity, api, ...(rpc ? { rpc } : {}) };
+        const ctx: ServiceCtx = { label, config: creds.config, identity: account.service?.identity, api, options: accountOptions(def, account), ...(rpc ? { rpc } : {}) };
         try {
           const result = await tool.run(ctx, args);
           return { notice: UNTRUSTED_SERVICE_NOTICE, account: label, service: def.id, result };
@@ -139,8 +141,10 @@ export function serviceInputSchema(def: ServiceDef, tool: AnyToolDef) {
 }
 
 /** The level sentence every write tool's description ends with. */
-export function writeNote(tool: WriteDef): string {
-  const base = ` Write: on an account at level "approve" ("Ask me first") the call is checked and queued until the owner approves it on /outbox (the result says queued=true; tell the user); at level "write" it runs directly; dryRun=true previews; audited.`;
+export function writeNote(tool: WriteDef, def?: ServiceDef): string {
+  const opt = tool.option ? def?.options?.find((o) => o.id === tool.option) : undefined;
+  const needs = opt ? ` Needs the "${opt.title}" option, which the owner turns on per account on /connect (off by default; refused otherwise).` : "";
+  const base = `${needs} Write: on an account at level "approve" ("Ask me first") the call is checked and queued until the owner approves it on /outbox (the result says queued=true; tell the user); at level "write" it runs directly; dryRun=true previews; audited.`;
   if (!tool.publishes) return base;
   const when = tool.nativeSchedule
     ? " To publish later use this tool's own scheduling argument (the kit's sendAt is not offered here)."
@@ -201,7 +205,7 @@ export function registerServiceTools(rawServer: McpServer, opts: ServiceRegister
     for (const tool of def.tools) {
       if (tool.level === "write" && !opts.full) continue;
       if (tool.pagingHint) registerPagingHint(tool.name, tool.pagingHint);
-      const levelNote = tool.level === "write" ? writeNote(tool) : "";
+      const levelNote = tool.level === "write" ? writeNote(tool, def) : "";
       server.registerTool(
         tool.name,
         {
@@ -217,16 +221,26 @@ export function registerServiceTools(rawServer: McpServer, opts: ServiceRegister
 }
 
 /** Plain sentence for the MCP instructions per connected service. */
-export function serviceInstructions(accounts: { label: string; provider?: Account["provider"]; mode?: Account["mode"] }[], full: boolean): string[] {
+export function serviceInstructions(accounts: { label: string; provider?: Account["provider"]; mode?: Account["mode"]; options?: Account["options"] }[], full: boolean): string[] {
   const out: string[] = [];
   for (const def of SERVICES as readonly ServiceDef[]) {
     const mine = accounts.filter((a) => a.provider === def.id);
     if (!mine.length) continue;
     const words = { read: "read only", approve: "ask me first: writes are queued for the owner's approval", write: "read and write" } as const;
-    const labels = mine.map((a) => `${a.label} (${words[serviceLevel(a as Account)]})`).join(", ");
+    const labels = mine
+      .map((a) => {
+        const opts = optionWords(def, a);
+        return `${a.label} (${words[serviceLevel(a as Account)]}${opts ? `; ${opts}` : ""})`;
+      })
+      .join(", ");
+    const optionNote =
+      full && def.options?.length
+        ? ` Options the owner turns on per account on /connect (off unless listed above): ${def.options.map((o) => `"${o.title}"`).join(", ")}; a tool that needs one that is off is refused.`
+        : "";
     out.push(
       `${def.name}${def.beta ? " (beta)" : ""}: ${labels}. Only the ${def.id}_* tools work on ${mine.length === 1 ? "it" : "them"}, always with account set to the label. ${def.instructions}` +
-        (full ? ` Write tools need level "approve" (queued until the owner approves on /outbox) or "write" (direct) and accept dryRun=true; nothing deletes.` : ""),
+        (full ? ` Write tools need level "approve" (queued until the owner approves on /outbox) or "write" (direct) and accept dryRun=true; nothing deletes.` : "") +
+        optionNote,
     );
   }
   if (out.length) out.push('A write on an "ask me first" account returns queued=true with an approvalId: nothing was sent yet; tell the user to approve it on the Crossdrive outbox page (/outbox). The outbox tool lists what is waiting.');

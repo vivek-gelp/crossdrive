@@ -231,6 +231,44 @@ function GroupForm({ a, csrf, by }: { a: AccountStatus; csrf: string; by: GroupB
   );
 }
 
+/**
+ * Kit services with options (ServiceDef.options): one checkbox per extra capability, saved together. Owner only; no
+ * tool can change them. Off by default; the level still applies (read only refuses them all).
+ */
+function OptionsForm({ a, svc, csrf, by }: { a: AccountStatus; svc: ServiceDef; csrf: string; by: GroupBy }) {
+  const on = new Set(a.options ?? []);
+  const id = `options-${a.label}`;
+  return (
+    <form method="post" action="/connect/action" className="setting">
+      <Hidden csrf={csrf} action="options" label={a.label} />
+      {by === "company" && <input type="hidden" name="by" value="company" />}
+      <fieldset aria-describedby={`${id}-hint`}>
+        <legend>Extra abilities</legend>
+        <ul className="stack options-list">
+          {(svc.options ?? []).map((o) => (
+            <li key={o.id}>
+              <label>
+                <input type="checkbox" name="option" value={o.id} defaultChecked={on.has(o.id)} /> <b>{o.title}</b>
+              </label>
+              <p className="setting-hint">
+                {o.description}
+                {o.permissions?.length ? ` Token permissions: ${o.permissions.join("; ")}.` : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <p className="setting-hint" id={`${id}-hint`}>
+          Off unless ticked. They add to the level above: on &quot;Ask me first&quot; each such call still waits for you on the Outbox page, and on
+          &quot;Read only&quot; nothing changes. Nothing is ever deleted.
+        </p>
+        <button type="submit" className="btn">
+          Save abilities
+        </button>
+      </fieldset>
+    </form>
+  );
+}
+
 /** Sender name and signature for outgoing mail (accounts.ts): owner-only settings; no tool can change them. */
 function MailIdentityForm({ a, csrf, by, identity }: { a: AccountStatus; csrf: string; by: GroupBy; identity?: MailIdentity }) {
   const nameId = `from-name-${a.label}`;
@@ -343,6 +381,12 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
         {a.calendarGranted && <li className="tag tag-ok">Calendar</li>}
         {a.contactsGranted && <li className="tag tag-ok">Contacts</li>}
         {a.mailSettingsGranted && <li className="tag tag-ok">Mail settings</li>}
+        {kit &&
+          (a.options ?? []).map((o) => (
+            <li key={o} className="tag tag-warn">
+              {svc?.options?.find((x) => x.id === o)?.title ?? o}
+            </li>
+          ))}
       </ul>
       {health.detail && (
         <p className="acct-problem">
@@ -389,6 +433,7 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
             hint={a.mode === "read" ? "The AI client can find and read files but change nothing." : "The AI client can also create, move, rename, share and trash files. Nothing is ever deleted for good."}
           />
         )}
+        {kit && svc?.options?.length ? <OptionsForm a={a} svc={svc} csrf={csrf} by={by} /> : null}
         {mailSwitch && (
           <Switch
             csrf={csrf}
