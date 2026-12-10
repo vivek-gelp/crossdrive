@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Reconnect all Google accounts.** One button on `/connect` (shown with two or more Google accounts) reconnects
+  every Google account in a row instead of one card at a time. Calendar, Contacts and Mail settings are ticked once
+  and asked for on every account; grants an account already has are kept. Google still shows one consent screen per
+  account, but after each one the browser goes straight on to the next. The queue travels in the signed `state`
+  (`/connect/start?all=1`), a label removed meanwhile is skipped, and a step that comes back as a different Google
+  account than the label holds is refused without changing that label. A cancelled or failed step stops the chain
+  and `/connect` lists which accounts were and were not reconnected. No redirect URI or scope changes.
+
 ## 1.11.0 (2026-12-09)
 
 - **Mail settings (optional grant).** A new per-account grant on `/connect`: **Also grant Mail settings** when

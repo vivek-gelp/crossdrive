@@ -94,7 +94,10 @@ Optional variables are described in the [README configuration table](../README.m
    every permission. A new account starts as read + write with mail mode `draft`; switch it to read-only or change the
    mail mode (`off`, `draft` or `send`) on its card afterwards.
 4. Repeat for each Google account. Use **Reconnect** if a token expires, **Disconnect** to remove an account and
-   revoke its token at Google, and **Disconnect everything** to revoke all of them at once.
+   revoke its token at Google, and **Disconnect everything** to revoke all of them at once. With two or more Google
+   accounts, **Reconnect all Google accounts** (above the cards) goes through every one in a row: tick Calendar,
+   Contacts or Mail settings once to add them everywhere, then approve one Google consent screen per account. If a
+   screen comes back as a different Google account than the label holds, that label is left unchanged.
 5. Add `<BASE_URL>/api/mcp` to your AI client ([README](../README.md#connecting-clients)).
 
 ## Local development

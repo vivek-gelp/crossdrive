@@ -275,6 +275,39 @@ function MailIdentityForm({ a, csrf, by, identity }: { a: AccountStatus; csrf: s
   );
 }
 
+/**
+ * One button that reconnects every Google account in a row (see src/lib/reconnect-all.ts): the optional grants are
+ * ticked once here, and after each Google consent screen the browser goes straight on to the next account.
+ */
+export function ReconnectAll({ accounts }: { accounts: readonly AccountStatus[] }) {
+  const google = accounts.filter((a) => a.provider === "google");
+  if (google.length < 2) return null;
+  return (
+    <form method="get" action="/connect/start" className="card stack reconnect-all">
+      <input type="hidden" name="all" value="1" />
+      <p style={{ margin: 0 }}>
+        <b>Reconnect all {google.length} Google accounts in one go.</b> Google shows one consent screen per account
+        ({google.map((a) => a.label).join(", ")}); after each one you go straight on to the next. Grants an account
+        already has are kept.
+      </p>
+      <label className="row" htmlFor="all-calendar">
+        <input id="all-calendar" type="checkbox" name="calendar" value="1" /> Also grant Calendar on every account
+      </label>
+      <label className="row" htmlFor="all-contacts">
+        <input id="all-contacts" type="checkbox" name="contacts" value="1" /> Also grant Contacts (read only) on every account
+      </label>
+      <label className="row" htmlFor="all-mailsettings">
+        <input id="all-mailsettings" type="checkbox" name="mailsettings" value="1" /> Also grant Mail settings on every account
+      </label>
+      <div>
+        <button type="submit" className="btn">
+          Reconnect all Google accounts
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function AccountCard({ a, csrf, details, identity, by = "service" }: { a: AccountStatus; csrf: string; details?: AdminDetails; identity?: MailIdentity; by?: GroupBy }) {
   const health = accountHealth(a);
   const access = accessWord(a);
@@ -1031,6 +1064,7 @@ export function AdminView(p: AdminViewProps) {
           </p>
         </div>
         {!none && <GroupByToggle by={by} base="/connect" />}
+        <ReconnectAll accounts={accounts} />
         {none ? (
           <p className="empty">None yet. Connect one above.</p>
         ) : by === "company" ? (
