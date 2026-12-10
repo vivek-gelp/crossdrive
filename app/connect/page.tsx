@@ -47,7 +47,6 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       version={VERSION}
       mcpUrl={`${baseUrl()}/api/mcp`}
       connected={str("connected")}
-      focus={str("focus")}
       notice={str("notice")}
       error={error}
       prefill={{ label: prefillLabel(sp.label), email: prefillEmail(sp.email) }}
@@ -55,6 +54,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       details={details}
       mailIdentity={mailIdentity}
       by={parseGroupBy(sp.by)}
+      {...(typeof sp.open === "string" && /^[a-z][a-z0-9-]{0,23}$/.test(sp.open) ? { open: sp.open } : {})}
     />
   );
 }

@@ -170,7 +170,8 @@ describe("/connect/action group and /outbox by company", () => {
     const s = await signIn();
     const r = await post(s, { csrf: csrf(s), action: "group", label: "acme-chat", value: " Acme  Corp ", by: "company" });
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe(`${BASE}/connect?by=company&focus=acme-chat&notice=${encodeURIComponent("acme-chat: company set to Acme Corp.")}#account-acme-chat`);
+    // Back to the chosen view, with the changed card's group open and the page scrolled to it.
+    expect(r.headers.get("location")).toBe(`${BASE}/connect?by=company&open=acme-chat&notice=${encodeURIComponent("acme-chat: company set to Acme Corp.")}#account-acme-chat`);
     expect((await getAccount("acme-chat")).group).toBe("Acme Corp");
     await post(s, { csrf: csrf(s), action: "group", label: "acme-chat", value: "" });
     expect((await getAccount("acme-chat")).group).toBeUndefined();

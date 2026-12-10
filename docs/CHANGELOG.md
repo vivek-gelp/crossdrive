@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-- **`/connect` keeps an account's card in view.** After connecting an account, the banner links to its card ("Set its
-  level and options") and its group under Connected accounts is open, so a new Supabase organisation's level can be
-  raised straight away. After changing a setting on a card (level, mail, company, ...), the page returns to that card
-  (`?focus=<label>#account-<label>`) with its group open instead of jumping to the top with the group folded.
+- **/connect: account settings are easier to reach.** With more than eight accounts the account groups start folded,
+  and the heading did not look clickable, so a card's level and options were hard to find. Groups of up to three
+  accounts now always start open, each group heading says **Show settings** / **Hide**, a connected service's tile
+  has a **Manage** link that opens its group (`/connect?open=<service or label>`), and every card action returns to
+  that card with its group open.
+  Right after connecting an account, its group opens as well and the banner links to its card ("Set its level and
+  options").
 
 - **GitHub can do much more, with your say-so.** New per-label **Extra abilities** on the GitHub card on `/connect`,
   all off by default: **Merge and approve pull requests** (`github_pull_merge`, pinned to the head sha the AI read;

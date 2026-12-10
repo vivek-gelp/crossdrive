@@ -883,6 +883,11 @@ function ServiceCard({
           ))}
         </p>
       )}
+      {count > 0 && (
+        <a className="btn btn-quiet" href={`/connect?open=${s.id}#group-${s.id}`}>
+          Manage {count === 1 ? "the connected account" : `the ${count} connected accounts`}
+        </a>
+      )}
       <details className="service-connect" open={open || undefined}>
         <summary className="btn btn-quiet">{usable ? (count > 0 ? "Connect another…" : "Connect…") : "How to set up…"}</summary>
         <div className="service-body">
@@ -958,8 +963,6 @@ export interface AdminViewProps {
   mcpUrl: string;
   /** `connected=` from a provider callback. */
   connected: string | null;
-  /** Label of the account just changed on its card (`?focus=`): its group is opened. */
-  focus?: string | null;
   /** `notice=` from /connect/action. */
   notice: string | null;
   error: string | null;
@@ -970,6 +973,8 @@ export interface AdminViewProps {
   details?: Record<string, AdminDetails>;
   /** How the connected accounts are grouped (`?by=`). */
   by?: GroupBy;
+  /** `?open=`: a service id or account label whose account group starts open (Manage links, after card actions). */
+  open?: string;
   /** Owner-set sender name and signature per mail label (never part of the status tool). */
   mailIdentity?: Record<string, MailIdentity>;
 }
@@ -1112,9 +1117,9 @@ export function AdminView(p: AdminViewProps) {
   const formEmail = p.prefill.email ?? (none && meMissing ? email : undefined);
   const formLabel = p.prefill.label ?? (none && meMissing ? meLabel : undefined);
   const justConnected = p.connected ? accounts.find((a) => a.label === p.connected) : undefined;
-  // The group holding a just-connected or just-changed account opens, so its card (level, options) is in view.
-  const openFor = (list: readonly AccountStatus[]) => list.some((a) => a.label === justConnected?.label || a.label === p.focus);
-  const groups = groupAccounts(accounts);
+  // Right after a connect, the new account's group opens too, so its level and options are in view.
+  const openGroup = p.open ?? justConnected?.label;
+  const groups = groupAccounts(accounts, openGroup);
   const by: GroupBy = p.by ?? "service";
   const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
   const patLabels = accounts.filter((a) => a.provider === "supabase" && a.supabaseAuth === "access-token").map((a) => a.label);
@@ -1135,7 +1140,7 @@ export function AdminView(p: AdminViewProps) {
           </p>
           {justConnected && (
             <p>
-              <a href={`#account-${justConnected.label}`}>Set its level and options on its card →</a>
+              <a href={`/connect?open=${justConnected.label}#account-${justConnected.label}`}>Set its level and options on its card →</a>
             </p>
           )}
           <p>Next: connect another account below, or add this URL to your AI client as a custom connector (remote MCP server):</p>
@@ -1251,12 +1256,13 @@ export function AdminView(p: AdminViewProps) {
         {none ? (
           <p className="empty">None yet. Connect one above.</p>
         ) : by === "company" ? (
-          groupAccountsByCompany(accounts).map((g) => (
-            <details key={`company-${g.key}`} className="acct-group" open={g.open || openFor(g.accounts) || undefined}>
+          groupAccountsByCompany(accounts, openGroup).map((g) => (
+            <details key={`company-${g.key}`} className="acct-group" open={g.open || undefined}>
               <summary>
                 <h3 id={`company-${g.key.replace(/\W+/g, "-") || "none"}`}>
                   {g.company} <span className="group-count">{g.accounts.length}</span>
                   {g.attention && <Status word="Needs attention" tone="warn" />}
+                  <span className="group-toggle" aria-hidden="true" />
                 </h3>
               </summary>
               <div className="acct-grid">
@@ -1268,11 +1274,12 @@ export function AdminView(p: AdminViewProps) {
           ))
         ) : (
           groups.map((g) => (
-            <details key={g.service.id} className="acct-group" open={g.open || openFor(g.accounts) || undefined}>
+            <details key={g.service.id} className="acct-group" open={g.open || undefined}>
               <summary>
                 <h3 id={`group-${g.service.id}`}>
                   {g.service.name} <span className="group-count">{g.accounts.length}</span>
                   {g.attention && <Status word="Needs attention" tone="warn" />}
+                  <span className="group-toggle" aria-hidden="true" />
                 </h3>
               </summary>
               <div className="acct-grid">
