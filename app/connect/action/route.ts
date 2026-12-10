@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { baseUrl, env } from "@/lib/config";
+import { baseUrl, env, isValidLabel } from "@/lib/config";
 import { disconnectAccount, disconnectAll, setAccountFromName, setAccountGroup, setAccountMail, setAccountMode, setAccountOptions, setAccountSignature, type DisconnectResult } from "@/lib/accounts";
 import { checkCsrf, cookieValue } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
@@ -19,8 +19,13 @@ export async function POST(req: Request) {
   const url = new URL(req.url);
   // A form may carry by=company so the owner lands back on the view they used.
   let by = "";
+  // After a change to one account, land back on its card (its group opened), not at the top of the page.
+  let focus = "";
   const back = (key: "notice" | "error", msg: string) =>
-    NextResponse.redirect(new URL(`/connect?${by}${key}=${encodeURIComponent(msg)}`, url.origin), { status: 303, headers: { "Cache-Control": "no-store" } });
+    NextResponse.redirect(new URL(`/connect?${by}${focus ? `focus=${focus}&` : ""}${key}=${encodeURIComponent(msg)}${focus ? `#account-${focus}` : ""}`, url.origin), {
+      status: 303,
+      headers: { "Cache-Control": "no-store" },
+    });
 
   const admin = await adminEmail();
   if (!admin) return back("error", "Admin session expired. Sign in again.");
@@ -38,6 +43,7 @@ export async function POST(req: Request) {
 
   const label = form.get("label") ?? "";
   const value = form.get("value") ?? "";
+  if (isValidLabel(label) && form.get("action") !== "disconnect" && form.get("action") !== "disconnect-all") focus = label;
   try {
     switch (form.get("action")) {
       case "mode":

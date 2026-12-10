@@ -958,6 +958,8 @@ export interface AdminViewProps {
   mcpUrl: string;
   /** `connected=` from a provider callback. */
   connected: string | null;
+  /** Label of the account just changed on its card (`?focus=`): its group is opened. */
+  focus?: string | null;
   /** `notice=` from /connect/action. */
   notice: string | null;
   error: string | null;
@@ -1110,6 +1112,8 @@ export function AdminView(p: AdminViewProps) {
   const formEmail = p.prefill.email ?? (none && meMissing ? email : undefined);
   const formLabel = p.prefill.label ?? (none && meMissing ? meLabel : undefined);
   const justConnected = p.connected ? accounts.find((a) => a.label === p.connected) : undefined;
+  // The group holding a just-connected or just-changed account opens, so its card (level, options) is in view.
+  const openFor = (list: readonly AccountStatus[]) => list.some((a) => a.label === justConnected?.label || a.label === p.focus);
   const groups = groupAccounts(accounts);
   const by: GroupBy = p.by ?? "service";
   const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
@@ -1129,6 +1133,11 @@ export function AdminView(p: AdminViewProps) {
           <p>
             <b>{connectedMessage(p.connected, justConnected)}</b>
           </p>
+          {justConnected && (
+            <p>
+              <a href={`#account-${justConnected.label}`}>Set its level and options on its card →</a>
+            </p>
+          )}
           <p>Next: connect another account below, or add this URL to your AI client as a custom connector (remote MCP server):</p>
           <pre className="endpoint" aria-label="MCP endpoint URL" title="Click to select">
             <code>{p.mcpUrl}</code>
@@ -1243,7 +1252,7 @@ export function AdminView(p: AdminViewProps) {
           <p className="empty">None yet. Connect one above.</p>
         ) : by === "company" ? (
           groupAccountsByCompany(accounts).map((g) => (
-            <details key={`company-${g.key}`} className="acct-group" open={g.open || undefined}>
+            <details key={`company-${g.key}`} className="acct-group" open={g.open || openFor(g.accounts) || undefined}>
               <summary>
                 <h3 id={`company-${g.key.replace(/\W+/g, "-") || "none"}`}>
                   {g.company} <span className="group-count">{g.accounts.length}</span>
@@ -1259,7 +1268,7 @@ export function AdminView(p: AdminViewProps) {
           ))
         ) : (
           groups.map((g) => (
-            <details key={g.service.id} className="acct-group" open={g.open || undefined}>
+            <details key={g.service.id} className="acct-group" open={g.open || openFor(g.accounts) || undefined}>
               <summary>
                 <h3 id={`group-${g.service.id}`}>
                   {g.service.name} <span className="group-count">{g.accounts.length}</span>
