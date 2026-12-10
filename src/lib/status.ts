@@ -1,5 +1,5 @@
 import { allowedEmails, env, envName, googleClient, googleClientIdProblem, googleClientSecretProblem, resolveBaseUrl, type EnvSource } from "./config";
-import { checkSupabaseToken } from "./providers/supabase-auth";
+import { checkSupabaseToken, supabasePat } from "./providers/supabase-auth";
 import { checkServiceAccount } from "./services/connect";
 import { checkProviderToken } from "./providers/tokens";
 import {
@@ -56,6 +56,8 @@ export interface AccountStatus {
   storage: StoreKind;
   /** Supabase only: the organisation the label is bound to. */
   organization?: { slug: string; name: string };
+  /** Supabase only: how the label signs in: OAuth (one authorisation per Supabase user) or a personal access token. */
+  supabaseAuth?: "oauth" | "access-token";
   /** Kit services only: who the credential acts as and the workspace/org, as verify() reported at connect time. */
   identity?: string;
   detail?: string;
@@ -200,6 +202,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         mailSettingsGranted: mailSettingsGranted(a),
         storage,
         ...(a.supabaseOrg ? { organization: { slug: a.supabaseOrg.slug, name: a.supabaseOrg.name } } : {}),
+        ...(accountProvider(a) === "supabase" ? { supabaseAuth: supabasePat(a) ? ("access-token" as const) : ("oauth" as const) } : {}),
         ...(a.service?.identity ? { identity: a.service.identity } : {}),
         ...(a.service?.detail ? { detail: a.service.detail } : {}),
         ...(a.group ? { group: a.group } : {}),

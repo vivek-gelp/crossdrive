@@ -308,7 +308,22 @@ export function ReconnectAll({ accounts }: { accounts: readonly AccountStatus[] 
   );
 }
 
-function AccountCard({ a, csrf, details, identity, by = "service" }: { a: AccountStatus; csrf: string; details?: AdminDetails; identity?: MailIdentity; by?: GroupBy }) {
+function AccountCard({
+  a,
+  csrf,
+  details,
+  identity,
+  by = "service",
+  patLabels = [],
+}: {
+  a: AccountStatus;
+  csrf: string;
+  details?: AdminDetails;
+  identity?: MailIdentity;
+  by?: GroupBy;
+  /** Supabase labels connected with an access token (offered as "use the same token as"). */
+  patLabels?: string[];
+}) {
   const health = accountHealth(a);
   const access = accessWord(a);
   const mail = mailWord(a);
@@ -333,6 +348,7 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
           </h4>
           <p className="acct-who">{who}</p>
           {supabase && a.email && <p className="acct-meta">Authorised by {a.email}</p>}
+          {supabase && <p className="acct-meta">{a.supabaseAuth === "access-token" ? "Signed in with a personal access token" : "Signed in with OAuth"}</p>}
         </div>
         <Status word={health.word} tone={health.tone} />
       </header>
@@ -410,7 +426,21 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
         <GroupForm a={a} csrf={csrf} by={by} />
       </div>
       <div className="acct-actions">
-        {svc?.kind === "token" ? (
+        {supabase ? (
+          <>
+            {a.supabaseAuth !== "access-token" && (
+              <a className="btn" href={reconnectHref(a)}>
+                Reconnect
+              </a>
+            )}
+            <details className="danger reconnect" open={(a.supabaseAuth !== "access-token" && !a.token.ok) || undefined}>
+              <summary className="btn">{a.supabaseAuth === "access-token" ? "Replace access token…" : "Use an access token…"}</summary>
+              <div className="reconnect-body">
+                <SupabaseTokenForm csrf={csrf} reconnectLabel={a.label} patLabels={patLabels.filter((l) => l !== a.label)} />
+              </div>
+            </details>
+          </>
+        ) : svc?.kind === "token" ? (
           <details className="danger reconnect">
             <summary className="btn">Replace token…</summary>
             <div className="reconnect-body">
@@ -442,7 +472,15 @@ function AccountCard({ a, csrf, details, identity, by = "service" }: { a: Accoun
         <Disconnect
           csrf={csrf}
           a={a}
-          what={supabase ? "Projects are not touched." : kit ? `Nothing in ${svc?.name ?? a.provider} is touched. If ${svc?.name ?? "the service"} has no revoke call, also delete the token there.` : "Files and mail are not touched."}
+          what={
+            supabase
+              ? a.supabaseAuth === "access-token"
+                ? "Projects are not touched. Supabase has no revoke call for access tokens: delete the token under Account, Access tokens once no other label uses it."
+                : "Projects are not touched."
+              : kit
+                ? `Nothing in ${svc?.name ?? a.provider} is touched. If ${svc?.name ?? "the service"} has no revoke call, also delete the token there.`
+                : "Files and mail are not touched."
+          }
         />
       </div>
     </article>
@@ -569,6 +607,81 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
   );
 }
 
+/**
+ * Supabase with a personal access token (POST /connect/supabase/token). One token reaches every organisation of its
+ * Supabase user and is not ended when another organisation connects (OAuth keeps one authorisation per user, so each
+ * new OAuth label ends the previous one). Paste it once; other labels can reuse it with "same token as".
+ */
+function SupabaseTokenForm({ csrf, reconnectLabel, patLabels, primary }: { csrf: string; reconnectLabel?: string; patLabels: string[]; primary?: boolean }) {
+  const fid = `${reconnectLabel ? `re-${reconnectLabel}` : "connect"}-supabase-pat`;
+  return (
+    <form method="post" action="/connect/supabase/token" className="connect-form" autoComplete="off">
+      <input type="hidden" name="csrf" value={csrf} />
+      {reconnectLabel ? (
+        <>
+          <input type="hidden" name="label" value={reconnectLabel} />
+          <input type="hidden" name="reconnect" value="1" />
+        </>
+      ) : (
+        <>
+          <LabelField id={`${fid}-label`} placeholder="db-main" />
+          <label className="field" htmlFor={`${fid}-org`}>
+            <span>Organisation slug</span>
+            <input id={`${fid}-org`} name="org" pattern="[A-Za-z0-9_\-]{1,64}" maxLength={64} placeholder="from supabase.com/dashboard/org/…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            <small>Binds the label to this organisation. Needed when the token reaches more than one (the error lists them).</small>
+          </label>
+        </>
+      )}
+      {patLabels.length > 0 && (
+        <label className="field" htmlFor={`${fid}-same`}>
+          <span>Use the token of</span>
+          <select id={`${fid}-same`} name="sameAs" defaultValue={patLabels[0]}>
+            {patLabels.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+            <option value="">(paste a new token below)</option>
+          </select>
+          <small>A pasted token below wins over this choice.</small>
+        </label>
+      )}
+      <label className="field" htmlFor={`${fid}-token`}>
+        <span>Personal access token{patLabels.length > 0 && <span className="optional"> (optional)</span>}</span>
+        <input
+          id={`${fid}-token`}
+          name="token"
+          type="password"
+          required={patLabels.length === 0}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="sbp_…"
+          maxLength={256}
+        />
+        <small>One token reaches all your organisations; each label is still bound to one.</small>
+      </label>
+      <details className="howto">
+        <summary>Where do I get this?</summary>
+        <ol className="howto-steps">
+          <li>In the Supabase dashboard open your account menu, then Account preferences, Access tokens.</li>
+          <li>Generate new token, name it Crossdrive, and pick an expiry you are happy to renew.</li>
+          <li>Copy the sbp_… value and paste it here. Supabase shows it only once.</li>
+        </ol>
+      </details>
+      <div className="connect-submit">
+        <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
+          {reconnectLabel ? `Use access token for ${reconnectLabel}` : "Connect with access token"}
+        </button>
+        <p className="service-note">
+          Stored encrypted on this server only and never shown again. {reconnectLabel ? "The level and organisation stay as they are." : "New organisations start read only."}
+        </p>
+      </div>
+    </form>
+  );
+}
+
 function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; primary: boolean; prefill: { label?: string; email?: string }; suggestions: string[] }) {
   const fid = `connect-${s.id}`;
   const short = s.id === "google" ? "Google" : s.id === "microsoft" ? "Microsoft" : s.id === "dropbox" ? "Dropbox" : s.id === "supabase" ? "Supabase" : s.name;
@@ -688,9 +801,11 @@ function ServiceCard({
   csrf,
   prefill,
   suggestions,
+  patLabels = [],
 }: {
   s: ServiceDef;
   setup: ServiceSetup;
+  patLabels?: string[];
   count: number;
   primary: boolean;
   open: boolean;
@@ -698,9 +813,11 @@ function ServiceCard({
   prefill: { label?: string; email?: string };
   suggestions: string[];
 }) {
-  const state = serviceState(setup, count);
+  // Supabase connects with an access token without any server setup; only its OAuth form needs the client id and secret.
+  const usable = setup.ready || s.id === "supabase";
+  const state = serviceState(usable ? { ...setup, ready: true } : setup, count);
   return (
-    <article className={`card service${setup.ready ? "" : " service-off"}${primary ? " service-primary" : ""}`} id={`service-${s.id}`} aria-labelledby={`connect-${s.id}-h`}>
+    <article className={`card service${usable ? "" : " service-off"}${primary ? " service-primary" : ""}`} id={`service-${s.id}`} aria-labelledby={`connect-${s.id}-h`}>
       <header className="service-head">
         <h4 id={`connect-${s.id}-h`}>{s.name}</h4>
         {s.beta && <span className="badge">Beta</span>}
@@ -710,7 +827,7 @@ function ServiceCard({
       </header>
       <p className="service-gives">{s.gives}</p>
       {s.warning && <ServiceWarning text={s.warning} />}
-      {!setup.ready && setup.missing.length > 0 && (
+      {!usable && setup.missing.length > 0 && (
         <p className="service-missing">
           Missing:{" "}
           {setup.missing.map((m, i) => (
@@ -722,9 +839,19 @@ function ServiceCard({
         </p>
       )}
       <details className="service-connect" open={open || undefined}>
-        <summary className="btn btn-quiet">{setup.ready ? (count > 0 ? "Connect another…" : "Connect…") : "How to set up…"}</summary>
+        <summary className="btn btn-quiet">{usable ? (count > 0 ? "Connect another…" : "Connect…") : "How to set up…"}</summary>
         <div className="service-body">
-          {!setup.ready ? (
+          {s.id === "supabase" ? (
+            <>
+              <h5>With a personal access token (recommended for several organisations)</h5>
+              <SupabaseTokenForm csrf={csrf} patLabels={patLabels} />
+              <h5>Or with OAuth (one organisation per Supabase user)</h5>
+              <p className="service-note">
+                Supabase keeps one OAuth authorisation per user: connecting a second organisation this way ends the first label&apos;s sign-in. Use an access token for more than one.
+              </p>
+              {setup.ready ? <RedirectForm s={s} primary={false} prefill={prefill} suggestions={suggestions} /> : <NeedsSetup s={s} setup={setup} />}
+            </>
+          ) : !setup.ready ? (
             <NeedsSetup s={s} setup={setup} />
           ) : s.kind === "token" ? (
             <TokenForm s={s} csrf={csrf} primary={primary} />
@@ -941,6 +1068,7 @@ export function AdminView(p: AdminViewProps) {
   const groups = groupAccounts(accounts);
   const by: GroupBy = p.by ?? "service";
   const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
+  const patLabels = accounts.filter((a) => a.provider === "supabase" && a.supabaseAuth === "access-token").map((a) => a.label);
 
   return (
     <main className="stack page-connect page-wide" aria-labelledby="page-h">
@@ -1049,6 +1177,7 @@ export function AdminView(p: AdminViewProps) {
                   csrf={csrf}
                   prefill={{ label: formLabel, email: formEmail }}
                   suggestions={suggestions}
+                  patLabels={patLabels}
                 />
               ))}
             </div>
@@ -1078,7 +1207,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} by={by} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} by={by} patLabels={patLabels} />
                 ))}
               </div>
             </details>
@@ -1094,7 +1223,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} patLabels={patLabels} />
                 ))}
               </div>
             </details>
