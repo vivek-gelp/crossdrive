@@ -7,6 +7,8 @@
   accounts now always start open, each group heading says **Show settings** / **Hide**, a connected service's tile
   has a **Manage** link that opens its group (`/connect?open=<service or label>`), and every card action returns to
   that card with its group open.
+  Right after connecting an account, its group opens as well and the banner links to its card ("Set its level and
+  options").
 
 - **GitHub can do much more, with your say-so.** New per-label **Extra abilities** on the GitHub card on `/connect`,
   all off by default: **Merge and approve pull requests** (`github_pull_merge`, pinned to the head sha the AI read;

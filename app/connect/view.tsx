@@ -1117,7 +1117,9 @@ export function AdminView(p: AdminViewProps) {
   const formEmail = p.prefill.email ?? (none && meMissing ? email : undefined);
   const formLabel = p.prefill.label ?? (none && meMissing ? meLabel : undefined);
   const justConnected = p.connected ? accounts.find((a) => a.label === p.connected) : undefined;
-  const groups = groupAccounts(accounts, p.open);
+  // Right after a connect, the new account's group opens too, so its level and options are in view.
+  const openGroup = p.open ?? justConnected?.label;
+  const groups = groupAccounts(accounts, openGroup);
   const by: GroupBy = p.by ?? "service";
   const count = (id: ServiceId) => accounts.filter((a) => a.provider === id).length;
   const patLabels = accounts.filter((a) => a.provider === "supabase" && a.supabaseAuth === "access-token").map((a) => a.label);
@@ -1136,6 +1138,11 @@ export function AdminView(p: AdminViewProps) {
           <p>
             <b>{connectedMessage(p.connected, justConnected)}</b>
           </p>
+          {justConnected && (
+            <p>
+              <a href={`/connect?open=${justConnected.label}#account-${justConnected.label}`}>Set its level and options on its card →</a>
+            </p>
+          )}
           <p>Next: connect another account below, or add this URL to your AI client as a custom connector (remote MCP server):</p>
           <pre className="endpoint" aria-label="MCP endpoint URL" title="Click to select">
             <code>{p.mcpUrl}</code>
@@ -1249,7 +1256,7 @@ export function AdminView(p: AdminViewProps) {
         {none ? (
           <p className="empty">None yet. Connect one above.</p>
         ) : by === "company" ? (
-          groupAccountsByCompany(accounts, p.open).map((g) => (
+          groupAccountsByCompany(accounts, openGroup).map((g) => (
             <details key={`company-${g.key}`} className="acct-group" open={g.open || undefined}>
               <summary>
                 <h3 id={`company-${g.key.replace(/\W+/g, "-") || "none"}`}>
