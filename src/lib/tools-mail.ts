@@ -83,7 +83,9 @@ const attachments = z
   .max(20)
   .optional()
   .describe(
-    `Attachments: Drive (or OneDrive/Dropbox) files {driveFileId, account?} (Docs/Sheets/Slides exported to PDF) or generated content {filename, mimeType, contentBase64}; either may be inline: true with a cid for images the html shows. Total <= ${MAX_ATTACHMENT_BYTES / MB} MB`,
+    `Attachments: Drive (or OneDrive/Dropbox) files {driveFileId, account?} (Docs/Sheets/Slides exported to PDF) or generated content {filename, mimeType, contentBase64}; either may be inline: true with a cid for images the html shows. Total <= ${MAX_ATTACHMENT_BYTES / MB} MB. ` +
+      `A file on the user's phone or computer, or one they attached in the chat: do not try to send its bytes. Call upload_begin {account}, give the user browserUploadUrl ` +
+      `to open and pick the file, then upload_finish {account, uploadId} and attach the returned id as driveFileId`,
   );
 const fromArg = z
   .string()
@@ -457,7 +459,7 @@ export function registerMailWriteTools(server: McpServer) {
       title: "Create draft",
       description:
         "Create a draft (Gmail or Outlook) in the given account (nothing is sent). Allowed whenever the account's mail setting is draft or send. Plain-text body, rendered as text + HTML (markdown-style tables and headings included), or your own html (sanitised) with an optional body as the plain-text part; replyToMessageId threads it as a reply; " +
-        "attachments come from Drive or as contentBase64, optionally inline (cid) for images in the html. The sender's display name and signature are added (signature=false leaves it out); from picks a verified send-as alias. " +
+        "attachments come from Drive or as contentBase64, optionally inline (cid) for images in the html; a file from the user's device goes through upload_begin's browserUploadUrl first. The sender's display name and signature are added (signature=false leaves it out); from picks a verified send-as alias. " +
         "Returns draftId, threadId and a web link to review it. Send later with mail_send {account, draftId}. Audit-logged with recipients and subject.",
       inputSchema: z.object({ account: label, ...composeFields }),
       annotations: { destructiveHint: false },

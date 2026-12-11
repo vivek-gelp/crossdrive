@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Mail attachments name the browser upload link.** The `attachments` field of `mail_draft`, `mail_draft_update`
+  and `mail_send` listed only Drive files and base64 content, so an AI in a chat app (whose sandbox cannot reach
+  Google) told the user a file from their phone could not be attached. It now says: call `upload_begin`, give the
+  user `browserUploadUrl`, then `upload_finish` and attach the returned id.
 - **/connect: account settings are easier to reach.** With more than eight accounts the account groups start folded,
   and the heading did not look clickable, so a card's level and options were hard to find. Groups of up to three
   accounts now always start open, each group heading says **Show settings** / **Hide**, a connected service's tile
