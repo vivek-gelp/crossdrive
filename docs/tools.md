@@ -88,8 +88,10 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 ### Uploading from a computer
 
-AI clients that can run code with network access PUT the bytes to `uploadUrl` themselves. In the Claude chat apps the
-model's sandbox cannot reach Google, so use the browser link instead:
+AI clients that can run code with network access PUT the bytes to `uploadUrl` themselves. In the Claude chat apps
+(desktop, web and mobile) the model's sandbox cannot reach Google, and a file attached to the chat cannot be passed on
+as base64 beyond a few hundred KB, so use the browser link instead. On a phone the link opens the phone's file or photo
+picker:
 
 1. `upload_begin {account, path?}` (add `name` to fix the file name, `browser: true` to skip `uploadUrl`) returns
    `browserUploadUrl` (`<base>/upload/<token>`), `uploadId` and `expiresAt` (30 minutes).
