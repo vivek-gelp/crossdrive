@@ -3,7 +3,8 @@
  * map to logins; anything else is 401 "Bad credentials". Every request is recorded (method, path, query, auth).
  *
  * One repository `octo/site` (default branch main, a feature branch `docs`) with README.md and src/index.ts, issue #1,
- * pull request #2 (docs -> main) with files, a review comment, checks and one Actions run.
+ * pull request #2 (docs -> main) with files, a review comment, checks and one Actions run. The token's user can see
+ * one organisation, `octo`; POST /user/repos and /orgs/octo/repos create repositories.
  */
 import { createHash } from "node:crypto";
 import { fakeToken } from "../../../testing/fake-token";
@@ -169,6 +170,28 @@ export function fakeGithub(): FakeGithub {
       const pr = (query.get("q") ?? "").includes("is:pr");
       const items = r.issues.filter((i) => (i.pull_request ? pr : !pr)).map((i) => ({ ...i, repository_url: "https://api.github.com/repos/octo/site" }));
       return json(200, { total_count: items.length, items });
+    }
+    const orgM = /^\/orgs\/([^/]+)(\/repos)?$/.exec(path);
+    if (orgM && decodeURIComponent(orgM[1]!) !== "octo") return notFound();
+    if (orgM && !orgM[2] && method === "GET") return json(200, { login: "octo", type: "Organization" });
+    if ((path === "/user/repos" || (orgM && orgM[2])) && method === "POST") {
+      const b = req.body ?? {};
+      const owner = orgM ? "octo" : login;
+      const full = `${owner}/${String(b.name)}`;
+      if (repos.has(full)) return json(422, { message: "Repository creation failed.", errors: [{ message: "name already exists on this account" }] });
+      const init = b.auto_init === true;
+      const head = commitSha(`init:${full}`);
+      const nr: FakeRepo = {
+        full_name: full,
+        default_branch: "main",
+        private: b.private !== false,
+        branches: new Map(init ? [["main", head]] : []),
+        files: new Map(init ? [["main", new Map([["README.md", file(`# ${String(b.name)}\n`)]])]] : []),
+        issues: [],
+        comments: new Map(),
+      };
+      repos.set(full, nr);
+      return json(201, repoJson(nr));
     }
     const m = /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(path);
     if (!m) return notFound();

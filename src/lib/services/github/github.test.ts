@@ -194,7 +194,7 @@ describe("GitHub write tools", () => {
     const names = github.tools.map((t) => t.name).join(" ");
     expect(names).not.toMatch(/delete|force|setting|secret|remove/);
     for (const t of github.tools) {
-      if (/merge|release_|workflow_(start|rerun|stop)/.test(t.name)) expect(t.level === "write" && t.option, t.name).toBeTruthy();
+      if (/merge|release_|workflow_(start|rerun|stop)|repo_create/.test(t.name)) expect(t.level === "write" && t.option, t.name).toBeTruthy();
     }
   });
 });
@@ -209,6 +209,7 @@ describe("GitHub options (owner-chosen extra abilities)", () => {
       ["github_workflow_start", { account: "gh-work", repo: "octo/site", workflow: "ci.yml", ref: "main" }],
       ["github_pull_review", { account: "gh-work", repo: "octo/site", number: 2, event: "APPROVE", sha: DOCS_HEAD }],
       ["github_files_put", { account: "gh-work", repo: "octo/site", branch: "main", message: "m", files: [{ path: "a.md", content: "x" }] }],
+      ["github_repo_create", { account: "gh-work", name: "new-site" }],
     ] as const) {
       for (const dryRun of [true, false]) {
         const r = await call(tool, { ...args, dryRun });
@@ -286,6 +287,25 @@ describe("GitHub options (owner-chosen extra abilities)", () => {
     expect(gh.writes().at(-1)).toMatchObject({ method: "PATCH", body: { force: false } });
     const moved = await call("github_files_put", { account: "gh-work", repo: "octo/site", branch: "main", message: "m", files, expectHead: "b".repeat(40) });
     expect(moved.text).toMatch(/moved/);
+  });
+
+  it("creating a repository: private with a first commit by default, for the user or an organisation; never replaces one", async () => {
+    await setAccountOptions("gh-work", ["create-repos"], "owner@example.com");
+    const dry = await call("github_repo_create", { account: "gh-work", name: "new-site", description: "A new site", dryRun: true });
+    expect(dry.json?.wouldDo).toMatch(/Create private repository octocat\/new-site with a README on main/);
+    expect(gh.writes()).toHaveLength(0);
+    const r = await call("github_repo_create", { account: "gh-work", name: "new-site", description: "A new site" });
+    expect(r.json?.done).toBe(true);
+    expect(r.json?.result).toMatchObject({ repo: "octocat/new-site", private: true, defaultBranch: "main" });
+    expect(gh.writes().at(-1)).toMatchObject({ method: "POST", path: "/user/repos", body: { name: "new-site", description: "A new site", private: true, auto_init: true } });
+    expect((await call("github_repo_create", { account: "gh-work", name: "new-site" })).text).toMatch(/already exists/);
+    expect((await call("github_repo_create", { account: "gh-work", name: "site", owner: "octo", private: false, autoInit: false })).text).toMatch(/already exists/);
+    const org = await call("github_repo_create", { account: "gh-work", name: "tools", owner: "octo", private: false, autoInit: false });
+    expect(org.json?.result).toMatchObject({ repo: "octo/tools", private: false });
+    expect(gh.writes().at(-1)).toMatchObject({ method: "POST", path: "/orgs/octo/repos", body: { name: "tools", private: false, auto_init: false } });
+    expect((await call("github_repo_create", { account: "gh-work", name: "x", owner: "nobody-org" })).text).toMatch(/not an organisation/);
+    const [entry] = (await readAuditAll(5)).filter((e) => e.tool === "github_repo_create");
+    expect(entry).toBeDefined();
   });
 
   it("the MCP instructions name each label's options; a reconnect keeps them", async () => {
