@@ -14,7 +14,7 @@ export const github = defineService({
   id: "github",
   name: "GitHub",
   category: "Code",
-  blurb: "Read repositories, code, issues, pull requests, releases and Actions runs; open and review issues, branches, commits and pull requests; optionally merge, release and run workflows.",
+  blurb: "Read repositories, code, issues, pull requests, releases and Actions runs; open and review issues, branches, commits and pull requests; optionally create repositories, merge, release and run workflows.",
   beta: true,
   auth: {
     kind: "token",
@@ -42,6 +42,7 @@ export const github = defineService({
       "Pull requests: Read and write",
       "Actions: Read and write (only for the Run GitHub Actions option)",
       "Workflows: Read and write (only to commit files under .github/workflows)",
+      "Administration: Read and write, with All repositories access (only for the Create repositories option)",
     ],
     headers: (c) => ({ Authorization: `Bearer ${c.secrets.token ?? ""}` }),
   },
@@ -61,11 +62,11 @@ export const github = defineService({
   levels: {
     read: "Reads repositories, code, issues, pull requests and Actions runs.",
     write:
-      "Also opens and edits issues and pull requests, comments, reviews, requests reviewers, creates labels and branches, and commits files to branches other than the default one. Merging, default-branch commits, releases and Actions runs need the extra abilities below. Never deletes or force-pushes.",
+      "Also opens and edits issues and pull requests, comments, reviews, requests reviewers, creates labels and branches, and commits files to branches other than the default one. Creating repositories, merging, default-branch commits, releases and Actions runs need the extra abilities below. Never deletes or force-pushes.",
   },
   options: GITHUB_OPTION_LIST,
   instructions:
-    "Address repositories as owner/name. github_repos lists them; github_file returns a file's sha, which github_file_put needs to update it (github_files_put commits several files at once). Changes normally go on a new branch (github_branch_create, then github_file_put or github_files_put) and reach the default branch through a pull request (github_pull_create, draft by default); github_pull_review and github_review_request handle reviews. Merging (github_pull_merge, with the head sha from github_pull), committing to the default branch, releases and Actions runs each need an option the owner turns on per label; without it, a person merges on GitHub.",
+    "Address repositories as owner/name. github_repos lists them; github_file returns a file's sha, which github_file_put needs to update it (github_files_put commits several files at once). Changes normally go on a new branch (github_branch_create, then github_file_put or github_files_put) and reach the default branch through a pull request (github_pull_create, draft by default); github_pull_review and github_review_request handle reviews. github_repo_create makes a new repository (private, with a README commit, by default). Creating repositories, merging (github_pull_merge, with the head sha from github_pull), committing to the default branch, releases and Actions runs each need an option the owner turns on per label; without it, a person merges on GitHub.",
   docs: "services/github.md",
   tools: [...GITHUB_READ_TOOLS, ...GITHUB_REPO_READ_TOOLS, ...GITHUB_WRITE_TOOLS, ...GITHUB_PULL_TOOLS, ...GITHUB_REPO_WRITE_TOOLS],
 });

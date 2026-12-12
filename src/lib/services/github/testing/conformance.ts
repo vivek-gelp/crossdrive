@@ -41,5 +41,6 @@ export const conformance: ServiceConformance = {
     github_workflow_start: { repo: "octo/site", workflow: "deploy.yml", ref: "main", inputs: { environment: "staging" } },
     github_workflow_rerun: { repo: "octo/site", runId: 10 },
     github_workflow_stop: { repo: "octo/site", runId: 11 },
+    github_repo_create: { name: "new-site", description: "Description text for the new repository" },
   },
 };

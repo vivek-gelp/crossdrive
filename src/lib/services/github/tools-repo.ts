@@ -1,12 +1,13 @@
 /**
- * Repository tools beyond single files and issues: a multi-file commit, labels, releases (option "releases") and
- * GitHub Actions runs (option "actions"), with the read tools they need. Nothing here deletes a file, tag, release,
+ * Repository tools beyond single files and issues: a multi-file commit, labels, new repositories (option
+ * "create-repos"), releases (option "releases") and GitHub Actions runs (option "actions"), with the read tools they
+ * need. A new repository never replaces an existing one. Nothing here deletes a file, tag, release,
  * label or run: github_files_put only adds or replaces files, and a ref is only ever moved forward (force=false).
  */
 import { z } from "zod";
 import type { ServiceApi } from "../http";
 import { readTool, writeTool, type ServiceCtx } from "../types";
-import { branchArg, branchSha, encodePath, getRepo, isNotFound, limitArg, MAX_FILE_BYTES, pageArg, pageInfo, pathArg, refArg, repoArg, repoPath } from "./api";
+import { branchArg, branchSha, encodePath, getRepo, isNotFound, limitArg, MAX_FILE_BYTES, pageArg, pageInfo, pathArg, refArg, repoArg, repoPath, shapeRepo } from "./api";
 import { GITHUB_OPTIONS } from "./options";
 import { assertBranchWritable } from "./tools-write";
 
@@ -145,6 +146,69 @@ export const githubLabelCreate = writeTool({
     return { name: l.name, color: l.color, url: l.url };
   },
   audit: (a) => ({ target: `${a.repo}:label:${a.name}`, summary: `created label "${a.name}"` }),
+});
+
+// ---- New repositories (option "create-repos") -------------------------------------------------------------------
+
+const repoNameArg = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]{1,100}$/, "letters, digits, '.', '-' and '_' only, at most 100")
+  .refine((n) => n !== "." && n !== ".." && !n.toLowerCase().endsWith(".git"), "not a valid repository name")
+  .describe("Name of the new repository, e.g. website");
+
+/** Where the repository goes: the token's own user (POST /user/repos) or an organisation it can see. */
+async function repoOwner(api: ServiceApi, owner: string | undefined): Promise<{ login: string; org: boolean }> {
+  const me = (await api.get<{ login: string }>("/user")).login;
+  if (!owner || owner.toLowerCase() === me.toLowerCase()) return { login: me, org: false };
+  try {
+    const o = await api.get<Obj>(`/orgs/${encodeURIComponent(owner)}`);
+    return { login: String(o.login ?? owner), org: true };
+  } catch (e) {
+    if (isNotFound(e)) throw new Error(`${owner} is not an organisation this token can see; leave owner out to create the repository for ${me}.`);
+    throw e;
+  }
+}
+
+export const githubRepoCreate = writeTool({
+  name: "github_repo_create",
+  title: "Create a repository",
+  description:
+    "Create a new, empty repository for the token's user or for an organisation (owner). Private by default; autoInit (default true) adds a README commit so the default branch exists and github_branch_create, " +
+    "github_files_put and pull requests work at once. Refused when a repository of that name exists; nothing existing is changed.",
+  input: {
+    name: repoNameArg,
+    owner: z
+      .string()
+      .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, "a GitHub user or organisation login")
+      .optional()
+      .describe("Organisation login; leave out for the token's own user"),
+    description: z.string().max(350).optional(),
+    private: z.boolean().default(true).describe("false makes it public"),
+    autoInit: z.boolean().default(true).describe("Start with a README commit on the default branch"),
+  },
+  option: GITHUB_OPTIONS.createRepos.id,
+  async plan({ api }, a) {
+    const o = await repoOwner(api, a.owner);
+    const full = `${o.login}/${a.name}`;
+    try {
+      await getRepo(api, full);
+      throw new Error(`${full} already exists; nothing was changed.`);
+    } catch (e) {
+      if (!isNotFound(e)) throw e;
+    }
+    return `Create ${a.private ? "private" : "public"} repository ${full}${a.autoInit ? " with a README on main" : " (empty, no commits)"}${o.org ? " in the organisation" : ""}.`;
+  },
+  async run({ api }, a) {
+    const o = await repoOwner(api, a.owner);
+    const r = await api.post<Obj>(o.org ? `/orgs/${encodeURIComponent(o.login)}/repos` : "/user/repos", {
+      name: a.name,
+      ...(a.description ? { description: a.description } : {}),
+      private: a.private,
+      auto_init: a.autoInit,
+    });
+    return shapeRepo(r);
+  },
+  audit: (a, r) => ({ target: String(r.repo ?? a.name), summary: `created ${a.private ? "private" : "public"} repository${a.autoInit ? " with a README" : ""}` }),
 });
 
 // ---- Releases (option "releases") -------------------------------------------------------------------------------
@@ -372,4 +436,4 @@ export const githubWorkflowStop = writeTool({
 });
 
 export const GITHUB_REPO_READ_TOOLS = [githubReleases, githubWorkflows];
-export const GITHUB_REPO_WRITE_TOOLS = [githubFilesPut, githubLabelCreate, githubReleaseCreate, githubReleaseUpdate, githubWorkflowStart, githubWorkflowRerun, githubWorkflowStop];
+export const GITHUB_REPO_WRITE_TOOLS = [githubFilesPut, githubLabelCreate, githubRepoCreate, githubReleaseCreate, githubReleaseUpdate, githubWorkflowStart, githubWorkflowRerun, githubWorkflowStop];

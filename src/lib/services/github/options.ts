@@ -32,6 +32,13 @@ export const GITHUB_OPTIONS = {
     description: "github_workflow_start starts a workflow that has a workflow_dispatch trigger; github_workflow_rerun and github_workflow_stop re-run or cancel a run. Workflows can deploy or spend Actions minutes.",
     permissions: ["Actions: Read and write"],
   },
+  createRepos: {
+    id: "create-repos",
+    title: "Create repositories",
+    description:
+      "github_repo_create creates a new repository for the token's user or an organisation (private and with a first commit by default). An existing repository is never replaced, changed or removed.",
+    permissions: ["Administration: Read and write (with All repositories access)"],
+  },
 } as const satisfies Record<string, ServiceOption>;
 
 export const GITHUB_OPTION_LIST: ServiceOption[] = Object.values(GITHUB_OPTIONS).map((o) => ({ ...o, permissions: [...o.permissions] }));

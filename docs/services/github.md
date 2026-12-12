@@ -14,6 +14,7 @@ also allow, per label:
 | **Commit to the default branch** | `github_file_put` and `github_files_put` with `branch` set to the default branch | Contents: Read and write |
 | **Releases and tags** | `github_release_create`, `github_release_update` | Contents: Read and write |
 | **Run GitHub Actions** | `github_workflow_start`, `github_workflow_rerun`, `github_workflow_stop` | Actions: Read and write |
+| **Create repositories** | `github_repo_create` | Administration: Read and write, with **All repositories** access (classic token: `repo`) |
 
 While an option is off, its tools are refused before anything reaches GitHub, also in dry runs. Options add to the
 level, they do not replace it: on **Read only** nothing changes, on **Ask me first** a merge or release still waits
@@ -43,6 +44,7 @@ A classic token (`ghp_…`) also works but reaches every repository you can.
 | Read and write | the above, plus Contents: Read and write, Issues: Read and write, Pull requests: Read and write |
 | Run GitHub Actions option | also Actions: Read and write |
 | Committing workflow files | also Workflows: Read and write (only to change files under `.github/workflows`) |
+| Create repositories option | also Administration: Read and write, and Repository access set to **All repositories** (a token limited to selected repositories cannot create one, nor reach it afterwards). For an organisation, the token's resource owner must be that organisation |
 
 4. Generate, copy the token (`github_pat_…`), paste it into the GitHub card on `/connect` with a label such as `code`.
 
@@ -90,6 +92,10 @@ All tools take `account` (the label). Repositories are `owner/name`. Write tools
 | `github_workflow_start` | write + option | Start a workflow with a `workflow_dispatch` trigger on a branch, with inputs |
 | `github_workflow_rerun` | write + option | Re-run the failed jobs (default) or all jobs of a finished run |
 | `github_workflow_stop` | write + option | Cancel a queued or running run |
+| `github_repo_create` | write + option | Create a repository for the token's user or an organisation (`owner`); private and with a README commit on `main` by default (`private=false`, `autoInit=false`); refused when the name exists |
+
+A new project: `github_repo_create` → `github_files_put` on a branch (or on `main` with the default-branch option) →
+`github_pull_create`.
 
 A typical change: `github_branch_create` → `github_files_put` (or `github_file_put` per file) → `github_pull_create`
 → review (`github_review_request`, `github_pull_review`) → a person merges on GitHub, or, with the merge option,

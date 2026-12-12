@@ -7,7 +7,7 @@ tested against live accounts**; the tests run against fakes of each API.
 
 | Service | Category | Connects with | Writes | Guide |
 |---|---|---|---|---|
-| GitHub | Code | Personal access token (fine-grained or classic) | Issues, comments, reviews, labels, branches, multi-file commits, pull requests; with options: merge, commit to the default branch, releases, run Actions | [github.md](github.md) |
+| GitHub | Code | Personal access token (fine-grained or classic) | Issues, comments, reviews, labels, branches, multi-file commits, pull requests; with options: create repositories, merge, commit to the default branch, releases, run Actions | [github.md](github.md) |
 | Slack | Work tools | App token (user or bot) per workspace | Post, schedule, react | [slack.md](slack.md) |
 | Notion | Work tools | Internal integration secret | Pages, rows, text, properties, comments, Notion trash | [notion.md](notion.md) |
 | Linear | Work tools | Personal API key | Issues, comments, project updates | [linear.md](linear.md) |
