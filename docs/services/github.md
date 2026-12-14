@@ -1,9 +1,9 @@
 # GitHub (beta)
 
 Connect one or more GitHub identities, each under its own label, with a personal access token. The AI client can then
-read repositories, code, issues, pull requests, commits, releases, workflows and Actions runs, and, on labels you allow
-to write, open and edit issues and pull requests, comment, review, request reviewers, create labels and branches,
-commit one or many files to branches other than the default one and open pull requests.
+read repositories, code, issues, pull requests, commits, releases, workflows, Actions runs, traffic and stars, and, on
+labels you allow to write, open and edit issues and pull requests, comment, review, request reviewers, create labels
+and branches, commit one or many files to branches other than the default one and open pull requests.
 
 **Extra abilities (options), off by default.** On the label's card on `/connect`, under **Extra abilities**, you can
 also allow, per label:
@@ -43,6 +43,7 @@ A classic token (`ghp_…`) also works but reaches every repository you can.
 | Read and write | the above, plus Contents: Read and write, Issues: Read and write, Pull requests: Read and write |
 | Run GitHub Actions option | also Actions: Read and write |
 | Committing workflow files | also Workflows: Read and write (only to change files under `.github/workflows`) |
+| Traffic (`github_traffic`) | also Administration: Read (read-only; GitHub puts traffic under this permission) |
 
 4. Generate, copy the token (`github_pat_…`), paste it into the GitHub card on `/connect` with a label such as `code`.
 
@@ -73,6 +74,8 @@ All tools take `account` (the label). Repositories are `owner/name`. Write tools
 | `github_workflow_runs` | read | GitHub Actions runs with status and conclusion |
 | `github_workflows` | read | Workflows of a repository: id, name, file, state |
 | `github_releases` | read | Releases with tag, state and assets (bodies left out) |
+| `github_traffic` | read | Views and unique visitors, clones and unique cloners (per day or week), top 10 referring sites and top 10 pages over the last 14 days, plus current stars, forks and watchers. Needs push access; a fine-grained token also needs **Administration: Read** |
+| `github_stargazers` | read | Who starred a repository and when, oldest first |
 | `github_issue_create` | write | Open an issue (title, body, labels, assignees) |
 | `github_issue_update` | write | Change title, body, labels, assignees, milestone or state; closing is reversible (`state=open` reopens) |
 | `github_comment` | write | Comment on an issue or pull request |
