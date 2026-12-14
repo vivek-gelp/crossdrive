@@ -2,12 +2,13 @@
 import type { ServiceConformance } from "../../testing/conformance";
 import { github } from "../service";
 import { DOCS_HEAD, fakeGithub, GH_TOKEN } from "./fakeGithub";
+import { withInsights } from "./fakeGithubInsights";
 
 export const conformance: ServiceConformance = {
   service: github,
   fake() {
     const f = fakeGithub();
-    return { fetch: f.fetch, writes: () => f.writes().length, hosts: () => f.hosts };
+    return { fetch: withInsights(f.fetch).fetch, writes: () => f.writes().length, hosts: () => f.hosts };
   },
   form: { token: GH_TOKEN },
   samples: {
@@ -22,6 +23,8 @@ export const conformance: ServiceConformance = {
     github_pull: { repo: "octo/site", number: 2 },
     github_commits: { repo: "octo/site" },
     github_workflow_runs: { repo: "octo/site" },
+    github_traffic: { repo: "octo/site" },
+    github_stargazers: { repo: "octo/site" },
     github_issue_create: { repo: "octo/site", title: "New issue", body: "Body text that must not reach the audit log" },
     github_issue_update: { repo: "octo/site", number: 1, state: "closed", stateReason: "completed" },
     github_comment: { repo: "octo/site", number: 1, body: "Comment text that must not reach the audit log" },
