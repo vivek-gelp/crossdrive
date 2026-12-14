@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.vivek-gelp/crossdrive",
+  "title": "Crossdrive",
+  "description": "Self-hosted MCP server: many Gmail, Drive and other accounts under labels, with per-account rules.",
+  "version": "1.11.0",
+  "repository": {
+    "url": "https://github.com/vivek-gelp/crossdrive",
+    "source": "github"
+  },
+  "websiteUrl": "https://megagrid.ai/projects/crossdrive/",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{deployment_host}/api/mcp",
+      "variables": {
+        "deployment_host": {
+          "description": "Host name of your own Crossdrive deployment, for example my-crossdrive.vercel.app. Crossdrive is self-hosted: deploy it first (see the README).",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

@@ -1,42 +1,36 @@
 # r/ClaudeAI
 
-Check the subreddit rules and flair requirements first (self-promotion limits and project flair change over time). Post
-as yourself, disclose that you are the author, and reply to every comment in the first hours.
+Refreshed 14 December 2026. I could not read the subreddit's rules or flair list from here: check the sidebar for
+the flair for projects or MCP and any self-promotion limit before posting. Post as yourself and reply in the first
+hours.
 
 ## Title
 
-I made an open-source MCP server that puts per-account rules on several Google Drive and Gmail accounts
+I use Claude across five Google accounts. I built an MCP server so the rules for each account live on a server I control
 
 ## Body
 
-I have five Google accounts across several companies, and I wanted Claude to work across them with rules I could rely
-on: this account read-only, that one allowed to draft but never send. So I built Crossdrive (1.0.1) for myself, and I
-am sharing it in case it helps you.
+I'm the author. I run several companies and wanted Claude to work across all my Google accounts, with rules I could
+rely on: this one read-only, that one may draft mail but never send, nothing ever permanently deleted.
 
-First, in fairness: there is a report here that the built-in Gmail and Drive connectors are gaining support for several
-accounts. I have not been able to confirm that from Anthropic's documentation or test it. If you have it and only need
-Claude to read and draft across a few accounts, use it; it needs no setup.
+Crossdrive is a self-hosted MCP server you add to Claude as a custom connector. Every account sits under a label you
+choose (`work:/Contracts`, `personal:/Taxes`), so Claude always names the account it is acting in. Rules are enforced
+on the server, not in the prompt:
 
-Crossdrive is for when you want more than that:
+- Trash is the only delete.
+- Read-only accounts refuse every write.
+- Mail per account: off, draft or send (new accounts start at draft).
+- "Ask me first": messages and posts wait in an outbox until you approve them.
+- Dry runs, undo and an audit log.
 
-- Every account under a label you choose (`work:/Contracts`), so nothing happens "in whichever account".
-- Rules per account, enforced on the server: read-only, mail off / draft / send, trash-only delete, dry run, undo, an
-  audit log.
-- Work between accounts: copy and move files and folder trees, find duplicates, one search that names any account that
-  failed.
-- Your own hosting: tokens stay in your Vercel storage, and it is plain MCP rather than tied to one app.
+It also copies, moves and searches between accounts.
 
-I tested it over four live rounds (two consumer Gmail accounts, one read-only Workspace account). That found real bugs,
-including a consent screen that could not be approved in Chrome and a read-only account getting a temporary writer
-grant as a copy source. Both are fixed. I have since connected it from the Claude desktop app against a live instance.
-I have not yet tried claude.ai on the web, the mobile apps, ChatGPT or Claude Code; if it does not work there, please
-tell me.
+If Claude's built-in Gmail and Drive connectors already cover the accounts you need and you don't need these rules,
+use them: they need no setup. Crossdrive needs your own Google Cloud OAuth client and a Vercel account.
 
-Caveats: you deploy it yourself on Vercel with your own Google OAuth client, which is real setup work. Drive and Gmail
-only; OneDrive and Dropbox are beta and untested live.
+Status: the Claude desktop app is the only client verified so far. Google Drive and Gmail were tested live; Outlook,
+GitHub, Slack and the other services are beta and not yet tested against live accounts.
 
-If you get stuck, open an issue or discussion and I will help. Thank you to anyone who tries it.
+Free to self-host, source-available (fair-code licence, not OSI open source).
 
 https://github.com/vivek-gelp/crossdrive
-
-Disclosure: I am the author. MIT licensed, no paid tier.

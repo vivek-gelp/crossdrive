@@ -1,33 +1,39 @@
 # r/mcp
 
-Technical angle. Check the subreddit's self-promotion rules; disclose authorship.
+Technical angle. Refreshed 14 December 2026. I could not read r/mcp's rules page from here, so read the sidebar
+before posting; disclose that you are the author (the body does). Post a few hours apart from any other subreddit.
 
 ## Title
 
-Crossdrive 1.0.1: remote MCP server with stateless OAuth 2.1 + DCR, per-client consent and per-account rules for Google
+I built a self-hosted MCP server where the server, not the prompt, decides what the AI may do in each account
 
 ## Body
 
-I built a self-hosted remote MCP server for Google Drive and Gmail (I am the author). These parts may help anyone
-building a remote server, including what broke on live accounts.
+I'm the author. Crossdrive is a remote MCP server (Next.js on Vercel, stateless OAuth 2.1 with dynamic client
+registration and PKCE) that puts several accounts behind one connector, each under a label, with rules enforced in
+code before any provider call.
 
-- **Auth:** stateless authorization server on Next.js route handlers: dynamic client registration, PKCE S256, and every
-  artefact is an HS256 JWT with a purpose claim. Codes are single-use. Refresh tokens are AES-256-GCM encrypted in a
-  private Vercel Blob store.
-- **Confused deputy:** per-client consent. In 1.0.0 the form could not be approved in Chrome: `Referrer-Policy:
-  no-referrer` made Chrome send `Origin: null` and my CSRF check refused it. It is now bound to a short-lived cookie.
-- **Explicit accounts:** tools take `label:/path`, so no call runs in an implied account. `find` returns per-account
-  errors and `partial` rather than silently returning less.
-- **Gating in code, per account:** read-only accounts refuse write tools before any provider call; mail has
-  off/draft/send modes per account and an optional recipient allowlist; no permanent delete tool exists. The mode is
-  read fresh on every write.
-- **Strict arguments:** zod strips unknown keys, so in a live test `mkdir {path}` landed at the Drive root (the tool
-  takes `parentPath`). Schemas are now strict, with a "did you mean" hint.
-- **Serverless:** folder copy between accounts returns a resume cursor.
+A few design choices that may be useful to anyone building a remote server:
 
-Tested live over four rounds (two consumer Gmail accounts, one Workspace) with a scripted OAuth client, and the Claude
-desktop app has since connected to a live instance. Not yet tested live: OneDrive and Dropbox (beta), ChatGPT, Claude
-Code and claude.ai on the web as clients, Docs/Sheets/Slides conversion on the streamed copy path, disconnect/reconnect.
+- **Explicit accounts.** Every tool takes `label:/path`, so nothing runs in an implied account. `find` searches all
+  accounts in parallel and names any that failed instead of quietly returning less.
+- **Gating per account, read fresh on every write.** Read-only accounts refuse writes, including as a copy source.
+  Mail has off, draft and send modes. There is no permanent-delete tool.
+- **An outbox for side effects.** Labels set to "Ask me first" queue the AI's messages and posts, shown exactly as
+  they would be sent; only the owner approves, on a page, never through a tool. A send whose outcome is unclear is
+  marked "may have been sent" and needs a second confirmation.
+- **Options gated in code.** Risky abilities (for example merging pull requests on GitHub) are off per label until the
+  owner turns them on, and a conformance test checks every gated tool is refused while its option is off.
+- **Strict arguments.** Unknown keys are refused with a "did you mean" hint, after a live test where a misnamed
+  argument was silently dropped.
+- **Failed calls are audited** with ids and counts only, so you can see why something did not happen.
 
-https://github.com/vivek-gelp/crossdrive (MIT). I would be grateful for critique of docs/security.md, and if you get
-stuck, I will help.
+Status: Google Drive and Gmail were tested live; Sheets, Docs, Calendar and Contacts are core; Outlook, OneDrive,
+Dropbox, Supabase, GitHub, Slack, Notion, HubSpot and the social services are beta, tested only against API fakes.
+Only the Claude desktop app is verified as a client.
+
+Licence: source-available (fair-code), free to self-host including inside a company; not OSI open source.
+
+https://github.com/vivek-gelp/crossdrive
+
+Critique of docs/security.md is the most useful thing you could give me.

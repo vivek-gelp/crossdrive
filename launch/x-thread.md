@@ -1,13 +1,13 @@
-# X thread (6 posts)
+# X thread (5 posts)
 
-1/ I have five Google accounts. I wanted an AI to work across them under rules it cannot talk its way past: this one read-only, that one drafts but never sends. So I built Crossdrive, open source and self-hosted, and I am sharing it in case it helps. https://github.com/vivek-gelp/crossdrive
+Refreshed 14 December 2026. Each post is 280 characters or fewer. At most 2 hashtags in the thread (none used).
 
-2/ In fairness: there are user reports that Claude's built-in Gmail and Drive connectors are gaining several accounts. I could not confirm it from Anthropic's docs. If you have it and only need to read and draft, use it; no setup.
+1/ My AI assistant works across five Google accounts. I wanted rules for each one that the model can't talk its way past: this account read-only, that one drafts mail but never sends. So I built Crossdrive, a self-hosted MCP server. https://github.com/vivek-gelp/crossdrive
 
-3/ Crossdrive is for more than that. Every account sits under a label (work:/Projects), so nothing happens in "whichever account". Per account, on the server: read-only, mail off / draft / send. Trash is the only delete; dry run, undo, audit log; unknown arguments refused.
+2/ Every account sits under a label (work:/Contracts), so nothing happens in "whichever account". The server enforces the rules before any API call: read-only, mail off/draft/send, trash as the only delete, dry runs, undo, an audit log.
 
-4/ Between accounts: copy and move files and folder trees, find duplicates, and one search that names any account that failed. It is plain MCP, and your tokens stay in your own Vercel storage.
+3/ "Ask me first" labels put the AI's messages and posts in an outbox, shown exactly as they would go out. Only you can approve them; no tool can. It also copies, moves and searches between accounts.
 
-5/ I tested it live over four rounds on two Gmail accounts and one Workspace account. It broke, and 1.0.1 fixes what broke. The Claude desktop app is the only client verified so far. OneDrive and Dropbox are beta, untested live. Drive and Gmail only.
+4/ Status, plainly: Drive and Gmail tested on real accounts. Outlook, GitHub, Slack, HubSpot and the social services are beta, tested only against fakes. The Claude desktop app is the only client verified so far.
 
-6/ MIT licence. Thank you to anyone who tries it. If setup loses you, tell me where and I will help; critique of the threat model is welcome. https://vivek-gelp.github.io/crossdrive/
+5/ You host it on your own Vercel with your own Google OAuth client; tokens stay in your storage. Free to self-host, including at work, under a source-available (fair-code) licence. If setup loses you, open an issue and I'll help.
