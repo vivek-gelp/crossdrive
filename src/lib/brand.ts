@@ -12,7 +12,7 @@ export function docsUrl(file: string): string {
   return `${REPO_URL}/blob/main/docs/${file}`;
 }
 export const DESCRIPTION =
-  "Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice. Self-hosted MCP server, open source. Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.";
+  "Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice. Self-hosted MCP server, source-available (fair-code). Your AI can read everything and draft anything; it cannot delete, and cannot send unless you allow it.";
 
 export interface IconFile {
   path: string;

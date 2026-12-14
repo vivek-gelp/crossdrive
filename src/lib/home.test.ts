@@ -19,7 +19,7 @@ describe("home page hero", () => {
     expect(h).toMatch(/<span aria-hidden="true"><span class="hero-line">Multiple accounts across <span class="rot"/);
     expect(h).toContain('<span class="rot-static">Gmail, Drive, Outlook, Slack, GitHub and more</span>');
     expect(h).toContain("all connected to any AI of your choice.");
-    expect(h).toContain("Self-hosted MCP server · Open source");
+    expect(h).toContain("Self-hosted MCP server · Source-available");
     expect(h).toContain("Your AI can read everything and draft anything. It can&#x27;t delete, and it can&#x27;t send unless you allow it.");
     expect(h).toContain("Works with AI clients that support MCP connectors. Tested with Claude.");
     expect(h).not.toContain("One connector for all your accounts");

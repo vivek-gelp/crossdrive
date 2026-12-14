@@ -5,18 +5,18 @@
   </picture>
 </p>
 
-<p align="center"><strong>Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice.</strong><br>Self-hosted MCP server, open source.<br>Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it.</p>
+<p align="center"><strong>Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice.</strong><br>Self-hosted MCP server, source-available (fair-code).<br>Your AI can read everything and draft anything. It can't delete, and it can't send unless you allow it.</p>
 
 <p align="center">
   <a href="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml"><img src="https://github.com/vivek-gelp/crossdrive/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licence"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-Sustainable%20Use%20(fair--code)-blue.svg" alt="Sustainable Use License (fair-code)"></a>
   <a href="https://modelcontextprotocol.io"><img src="https://img.shields.io/badge/MCP-remote%20server-5b4bdb.svg" alt="MCP remote server"></a>
   <a href="https://glama.ai/mcp/servers/vivek-gelp/crossdrive"><img src="https://glama.ai/mcp/servers/vivek-gelp/crossdrive/badges/score.svg" alt="vivek-gelp/crossdrive MCP server"></a>
   <a href="https://mcpservers.org/servers/vivek-gelp/crossdrive"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
 </p>
 
 Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your
-choice. Self-hosted MCP server, open source.
+choice. Self-hosted MCP server, source-available (fair-code).
 
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
 account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs, Google Calendar and Google Contacts today; in beta, Outlook, OneDrive, Dropbox,
@@ -603,4 +603,12 @@ architecture and the invariants a change must not break. Report security problem
 
 ## Licence
 
-[MIT](LICENSE), copyright Crossdrive contributors.
+Crossdrive is **fair-code**: source-available under the [Megagrid Sustainable Use License](LICENSE.md). You may use,
+self-host and modify it for free, including inside your company for commercial work. You may not sell it as a hosted
+service, resell or white-label it. It is not OSI open source.
+
+Versions up to and including 1.11.0 were released under the MIT License, and copies of those versions stay under MIT.
+The Sustainable Use License applies from the next release onward.
+
+Third-party material keeps its own licence: the bundled Space Grotesk font is under the SIL Open Font License 1.1
+([app/fonts/OFL-SpaceGrotesk.txt](app/fonts/OFL-SpaceGrotesk.txt)), and dependencies are under their own licences.

@@ -69,8 +69,8 @@ Elasticsearch override's arm64 support was not checked. Nobody has run Postiz on
 
 ## What this costs to run
 
-- **Licence:** zero. Postiz is AGPL-3.0 and you run it unmodified for yourself; Crossdrive is MIT and only calls its
-  API. If you modify Postiz and let others use it over a network, the AGPL requires you to offer them your changes.
+- **Licence:** zero. Postiz is AGPL-3.0 and you run it unmodified for yourself; Crossdrive is fair-code (Sustainable
+  Use License) and only calls its API. If you modify Postiz and let others use it over a network, the AGPL requires you to offer them your changes.
 - **Money:** nothing extra if it runs on a server you already pay for (or a free tier). Platform APIs are free for
   your own accounts, except **X**, whose API is paid ([Platforms](#x-twitter-paid)).
 - **Time and risk:** one more system to patch (`./upgrade.sh` after reading release notes), to back up
