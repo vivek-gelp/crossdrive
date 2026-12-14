@@ -29,7 +29,7 @@ export function OperatorStatement({ op }: { op: Operator }) {
     return (
       <p>
         This instance of Crossdrive at <code>{op.host}</code> is operated by the person or organisation who deployed it.
-        Crossdrive is open-source software; its authors do not run this instance and cannot see its data. The operator
+        Crossdrive is source-available (fair-code) software; its authors do not run this instance and cannot see its data. The operator
         has not published contact details here, so direct questions to whoever gave you this address.
       </p>
     );
@@ -43,7 +43,7 @@ export function OperatorStatement({ op }: { op: Operator }) {
           (contact: <ContactLink contact={op.contact} />)
         </>
       ) : null}
-      . Crossdrive is open-source software; its authors do not run this instance and cannot see its data.
+      . Crossdrive is source-available (fair-code) software; its authors do not run this instance and cannot see its data.
     </p>
   );
 }

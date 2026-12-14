@@ -2,6 +2,11 @@
 
 Thanks for helping. Small, focused changes are easiest to review.
 
+## Licence of contributions
+
+Crossdrive is fair-code under the [Megagrid Sustainable Use License](LICENSE.md) (source-available, free to self-host;
+not OSI open source). By contributing, you agree that your contribution is licensed under the same terms.
+
 ## Before you start
 
 - For anything larger than a bug fix, open an issue first so we can agree on the approach.

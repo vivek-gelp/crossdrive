@@ -83,10 +83,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <footer className="site-footer">
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
-          <a href={`${GITHUB}/blob/main/LICENSE`} rel="noopener">
-            MIT licence
+          <a href={`${GITHUB}/blob/main/LICENSE.md`} rel="noopener">
+            Sustainable Use License
           </a>
-          <span>Open source, self-hosted.</span>
+          <span>Source-available (fair-code), self-hosted.</span>
         </footer>
       </body>
     </html>

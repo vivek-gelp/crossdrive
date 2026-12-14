@@ -59,7 +59,7 @@ export default function Home() {
             <span className="hero-line">all connected to any AI of your choice.</span>
           </span>
         </h1>
-        <p className="hero-kicker">Self-hosted MCP server · Open source</p>
+        <p className="hero-kicker">Self-hosted MCP server · Source-available</p>
         <p className="sub subline">
           Your AI can read everything and draft anything. It can&apos;t delete, and it can&apos;t send unless you allow it.
         </p>
@@ -179,7 +179,7 @@ export default function Home() {
           <li>You deploy it to your own Vercel account.</li>
           <li>It signs in to Google with your own Google Cloud project and OAuth client.</li>
           <li>Refresh tokens are encrypted at rest (AES-256-GCM) in storage you own.</li>
-          <li>No third-party broker holds your tokens or sits between your assistant and your files. The code is MIT licensed.</li>
+          <li>No third-party broker holds your tokens or sits between your assistant and your files. The code is source-available (fair-code) under the Sustainable Use License.</li>
         </ul>
       </section>
 

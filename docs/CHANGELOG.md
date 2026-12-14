@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Licence change: Crossdrive is now fair-code.** From the next release, Crossdrive is source-available under the
+  [Megagrid Sustainable Use License](../LICENSE.md) instead of MIT (`LICENSE` is now `LICENSE.md`; `package.json`
+  says `SEE LICENSE IN LICENSE.md`). Using, self-hosting and modifying it stays free, also inside a company for
+  commercial work; selling it as a hosted service, reselling or white-labelling it is not allowed. Versions up to and
+  including 1.11.0 were released under MIT, and copies of those versions stay under MIT. The README, site footer,
+  landing page, terms and privacy pages no longer call Crossdrive open source.
 - **Mail attachments name the browser upload link.** The `attachments` field of `mail_draft`, `mail_draft_update`
   and `mail_send` listed only Drive files and base64 content, so an AI in a chat app (whose sandbox cannot reach
   Google) told the user a file from their phone could not be attached. It now says: call `upload_begin`, give the

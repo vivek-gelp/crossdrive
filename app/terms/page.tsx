@@ -21,7 +21,7 @@ export default function Terms() {
       <h2>The software</h2>
       <p>
         Crossdrive is released under the{" "}
-        <a href="https://github.com/vivek-gelp/crossdrive/blob/main/LICENSE">MIT licence</a> and is provided &quot;as
+        <a href="https://github.com/vivek-gelp/crossdrive/blob/main/LICENSE.md">Megagrid Sustainable Use License</a> and is provided &quot;as
         is&quot;, without warranty of any kind. The authors are not liable for any claim, damages or other liability
         arising from its use. Any service level or support for this instance is a matter between you and its operator.
       </p>
