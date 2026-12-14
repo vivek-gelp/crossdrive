@@ -101,6 +101,7 @@ Every factual statement used in the drafts, with its evidence.
 | "Ask me first" outbox; no tool can approve; "may have been sent" second confirmation | README "What makes it safe" | V | Keep (code behaviour; not in the live-tested list) |
 | Dry runs, undo, audit log including failed calls | README; CHANGELOG 1.10.0 | V | Keep |
 | Drive and Gmail tested live on two consumer and one Workspace account | README "What has been tested" (1.0.1, 12 November 2026) | V | Keep |
+| Sheets, Docs, Calendar and Contacts also tested live | Owner confirmed 14 December 2026; README updated in this PR; matches megagrid.ai page | V | Keep |
 | Other services beta, tested only against API fakes | README; docs/services/README.md | V | Keep |
 | Only the Claude desktop app verified as a client | README | V | Keep |
 | Fair-code, free incl. commercial internal use; no hosted resale; up to 1.11.0 MIT | LICENSE.md; CHANGELOG Unreleased | V | Keep; never say open source |

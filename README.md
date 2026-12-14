@@ -164,6 +164,9 @@ Verified live:
   connector. Observed working: the OAuth consent flow, `status`, `find` across three accounts, `mkdir` (dry run, then
   real), refusal of a write on a read-only account, and `trash`.
 
+Google Sheets and Docs, Google Calendar and Google Contacts have since been tested live against real Google accounts
+as well, so all six Google services (Drive, Gmail, Sheets, Docs, Calendar and Contacts) are verified live.
+
 Not yet verified live:
 
 - **OneDrive and Dropbox.** Never run against live accounts; beta, tested against in-memory fakes of their APIs only.

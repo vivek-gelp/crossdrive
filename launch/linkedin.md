@@ -1,8 +1,8 @@
 # LinkedIn (Vivek's personal profile)
 
 Refreshed 14 December 2026. Reader: a founder or consultant who uses an AI assistant and has several work accounts.
-One link, at the end. Swap it for https://megagrid.ai/projects/crossdrive/ if you prefer, once you have checked that
-page says nothing the README does not (I could not open it from here).
+One link, at the end. Swapping it for https://megagrid.ai/projects/crossdrive/ is fine: that page was checked on
+14 December 2026 and matches the README.
 
 ## Post
 
@@ -17,8 +17,8 @@ You host it yourself, with your own Google sign-in setup, so your tokens stay wi
 label you choose. The server enforces the rules for each account, keeps a log of every change, and can hold the
 AI's messages in an outbox until you approve them.
 
-Google Drive and Gmail were tested on real accounts. Outlook, Slack, GitHub, HubSpot and the other services are in
-beta. So far the Claude desktop app is the only AI client I have verified.
+Google Drive, Gmail, Sheets, Docs, Calendar and Contacts were tested on real accounts. Outlook, Slack, GitHub,
+HubSpot and the other services are in beta. So far the Claude desktop app is the only AI client I have verified.
 
 It is free to self-host, including inside your company, under a source-available licence.
 

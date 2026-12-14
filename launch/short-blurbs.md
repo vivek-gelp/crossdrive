@@ -17,5 +17,5 @@ outbox, trash as the only delete and an audit log; it is source-available (fair-
 
 Crossdrive is a self-hosted MCP server. Every account sits under a label you choose, and the server enforces rules
 per account: read-only, mail off, draft or send, an "Ask me first" approval outbox, trash-only delete, dry run, undo
-and an audit log. It copies and searches between accounts. Google services are the core; other services are beta.
+and an audit log. It copies and searches between accounts. All six Google services are tested live; others are beta.
 Fair-code licence.

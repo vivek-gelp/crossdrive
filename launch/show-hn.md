@@ -39,8 +39,8 @@ What the server enforces, in code, before any provider is called:
 
 It also copies, moves and searches between accounts.
 
-Honest status: Google Drive and Gmail were tested live on real accounts (two consumer, one Workspace). Sheets, Docs,
-Calendar and Contacts are part of the core. Outlook, OneDrive, Dropbox, Supabase, GitHub, Slack, Notion, HubSpot and
+Honest status: all six Google services (Drive, Gmail, Sheets, Docs, Calendar and Contacts) were tested live on real
+accounts. Outlook, OneDrive, Dropbox, Supabase, GitHub, Slack, Notion, HubSpot and
 the social services are beta and have only been tested against fakes of their APIs. The Claude desktop app is the
 only client verified so far.
 

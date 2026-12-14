@@ -28,7 +28,7 @@ A few design choices that may be useful to anyone building a remote server:
   argument was silently dropped.
 - **Failed calls are audited** with ids and counts only, so you can see why something did not happen.
 
-Status: Google Drive and Gmail were tested live; Sheets, Docs, Calendar and Contacts are core; Outlook, OneDrive,
+Status: Google Drive, Gmail, Sheets, Docs, Calendar and Contacts were tested live; Outlook, OneDrive,
 Dropbox, Supabase, GitHub, Slack, Notion, HubSpot and the social services are beta, tested only against API fakes.
 Only the Claude desktop app is verified as a client.
 

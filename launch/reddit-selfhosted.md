@@ -14,7 +14,7 @@ with the rules for each account enforced on your server.
   in your own Supabase or Vercel Blob store.
 - Per account: read-only or read and write; mail off, draft or send; trash is the only delete; audit log.
 - "Ask me first" outbox: the AI's messages and posts wait until you approve them.
-- Status: Drive and Gmail tested live; Outlook, GitHub, Slack and the rest are beta. Only the Claude desktop app is
+- Status: Drive, Gmail, Sheets, Docs, Calendar and Contacts tested live; Outlook, GitHub, Slack and the rest are beta. Only the Claude desktop app is
   verified as a client.
 - Licence: source-available (fair-code), free to self-host, including at work. Not OSI open source.
 - No Docker image yet; it runs on Vercel.

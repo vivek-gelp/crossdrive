@@ -8,6 +8,6 @@ Refreshed 14 December 2026. Each post is 280 characters or fewer. At most 2 hash
 
 3/ "Ask me first" labels put the AI's messages and posts in an outbox, shown exactly as they would go out. Only you can approve them; no tool can. It also copies, moves and searches between accounts.
 
-4/ Status, plainly: Drive and Gmail tested on real accounts. Outlook, GitHub, Slack, HubSpot and the social services are beta, tested only against fakes. The Claude desktop app is the only client verified so far.
+4/ Status, plainly: Drive, Gmail, Sheets, Docs, Calendar and Contacts tested on real accounts. Outlook, GitHub, Slack, HubSpot and the social services are beta, tested only against fakes. The Claude desktop app is the only client verified so far.
 
 5/ You host it on your own Vercel with your own Google OAuth client; tokens stay in your storage. Free to self-host, including at work, under a source-available (fair-code) licence. If setup loses you, open an issue and I'll help.

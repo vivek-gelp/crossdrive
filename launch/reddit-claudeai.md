@@ -28,7 +28,7 @@ It also copies, moves and searches between accounts.
 If Claude's built-in Gmail and Drive connectors already cover the accounts you need and you don't need these rules,
 use them: they need no setup. Crossdrive needs your own Google Cloud OAuth client and a Vercel account.
 
-Status: the Claude desktop app is the only client verified so far. Google Drive and Gmail were tested live; Outlook,
+Status: the Claude desktop app is the only client verified so far. Google Drive, Gmail, Sheets, Docs, Calendar and Contacts were tested live; Outlook,
 GitHub, Slack and the other services are beta and not yet tested against live accounts.
 
 Free to self-host, source-available (fair-code licence, not OSI open source).

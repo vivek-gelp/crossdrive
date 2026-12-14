@@ -24,4 +24,4 @@ and including 1.11.0 were released under MIT, and copies of those versions stay 
 - **Easier account settings on `/connect`** when you have many accounts, with a Manage link on each service tile.
 - **Mail attachments from a phone or computer.** The attachment fields now point the AI to the browser upload link.
 
-Google Drive and Gmail were tested live; the other services remain beta. See docs/CHANGELOG.md for details.
+Google Drive, Gmail, Sheets, Docs, Calendar and Contacts have been tested live; the other services remain beta. See docs/CHANGELOG.md for details.
