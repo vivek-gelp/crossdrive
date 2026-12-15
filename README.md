@@ -333,8 +333,8 @@ tools, offered only while an account of that service is connected:
   labels, branches, multi-file commits and pull requests at `write`. Merging, committing to the default branch,
   releases and running Actions are extra abilities you tick per label on `/connect` (off by default). Never deletes.
 - **Slack** (token): channels, DMs, threads, people, files, search; post, schedule and react at `write`.
-- **Notion** (integration secret): search, pages, databases and comments; create pages and rows, append text, update
-  properties and comment at `write`.
+- **Notion** (integration secret, personal access token or Sign in with Notion; one workspace per label): search,
+  pages, databases and comments; create pages and rows, append text, update properties and comment at `write`.
 - **Linear** (API key): teams, projects, cycles, issues, comments; create and update issues, comment, project updates.
 - **Jira & Confluence** (Atlassian API token): issues and pages on an Atlassian Cloud site; issues, comments,
   transitions and pages at `write`.

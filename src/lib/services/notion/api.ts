@@ -19,6 +19,8 @@ export const MAX_CONTENT_CHARS = 100_000;
 export const SHARE_STEPS =
   "In Notion, open the page or database, press ••• (top right), Connections, + Add connection, and pick this integration (sharing a parent page shares everything below it); or add it under the integration's Content access tab in Notion's Developer portal.";
 export const CONNECTIONS_URL = "https://app.notion.com/developers/connections";
+export const NOTION_OAUTH_AUTHORIZE = "https://api.notion.com/v1/oauth/authorize";
+export const NOTION_OAUTH_TOKEN = "https://api.notion.com/v1/oauth/token";
 
 export type Obj = Record<string, unknown>;
 
@@ -68,7 +70,7 @@ export function explain(e: unknown, o: { what?: string; need?: string } = {}): n
   if (!(e instanceof ServiceHttpError)) throw e;
   const s = e.status;
   const what = o.what ?? "this";
-  if (s === 401) throw new ServiceHttpError(`Notion token rejected (401): the integration secret is wrong or was revoked; replace it on /connect (Replace token…). ${e.message}`, s);
+  if (s === 401) throw new ServiceHttpError(`Notion token rejected (401): the secret or access token is wrong, expired or was revoked, or the sign-in was removed; replace it on /connect (Replace token…, or Reconnect for a sign-in). ${e.message}`, s);
   if (s === 403) {
     throw new ServiceHttpError(
       `Notion refused ${what} (403): the integration lacks the "${o.need ?? "needed"}" capability. Turn it on in the integration's Configuration tab (${CONNECTIONS_URL}). ${e.message}`,
@@ -77,7 +79,7 @@ export function explain(e: unknown, o: { what?: string; need?: string } = {}): n
   }
   if (s === 404) {
     throw new ServiceHttpError(
-      `Notion found no ${what} (404). Notion answers 404 for anything not shared with the integration, so it may exist: ${SHARE_STEPS} Also check the id. ${e.message}`,
+      `Notion found no ${what} (404). Notion answers 404 for anything this label cannot see, so it may exist. With an integration or a sign-in, share it: ${SHARE_STEPS} With a personal access token, check that you can open it yourself. Also check the id. ${e.message}`,
       s,
     );
   }

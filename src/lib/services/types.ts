@@ -96,6 +96,8 @@ export interface OAuthTokenSet {
   /** LinkedIn: seconds until the refresh token itself expires (it is not extended by refreshing). */
   refresh_token_expires_in?: number;
   scope?: string;
+  /** Anything else the token endpoint returned (Notion: workspace_id, workspace_name, bot_id), for onConnect. */
+  [extra: string]: unknown;
 }
 
 /**
@@ -125,6 +127,10 @@ export interface OAuthAuth extends ConnectGuide {
   pkce: boolean;
   /** How the client authenticates at the token endpoint. */
   clientAuth: "basic" | "body";
+  /** Body of the token calls (exchange and refresh): "form" (default, RFC 6749) or "json" (Notion). */
+  tokenBody?: "form" | "json";
+  /** Extra headers on the token calls (Notion requires its `Notion-Version`). */
+  tokenHeaders?: Record<string, string>;
   /** Unprefixed keys of the app's client id and secret, read as CROSSDRIVE_<key> (legacy VAULT_<key> too). */
   env: { clientId: string; clientSecret: string };
   /** Extra authorise query parameters (e.g. `{ prompt: "consent" }`). */
@@ -136,7 +142,7 @@ export interface OAuthAuth extends ConnectGuide {
    * a connections call). Runs with an api that may only read. `target` is the owner's choice from `connectTarget`
    * (absent when none was given), carried through the signed state.
    */
-  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: { access_token: string; scope?: string }; target?: string }): Promise<Record<string, string>>;
+  onConnect?(api: ServiceApi, ctx: { params: URLSearchParams; tokens: OAuthTokenSet & Record<string, unknown>; target?: string }): Promise<Record<string, string>>;
   /**
    * One extra, non-secret choice the owner makes before the sign-in (which LinkedIn page a label posts as), shown as a
    * field on /connect and passed to `onConnect` as `target`. A reconnect without one reuses the stored config.target.
@@ -371,6 +377,12 @@ export interface ServiceDef<Id extends string = string> {
   blurb: string;
   beta: boolean;
   auth: ServiceAuth;
+  /**
+   * A second way to connect a token service: the service's own sign-in screen (Notion: a public connection). The card
+   * offers both; each account remembers how it was connected (a sign-in keeps a refresh token) and is refreshed,
+   * checked and revoked that way. Its client id and secret are optional: without them only the token form shows.
+   */
+  signIn?: OAuthAuth;
   /** Base URL relative API paths resolve against (https). */
   apiBase: string | ((config: Record<string, string>) => string);
   /** Every host the guarded fetch may reach (https only). */

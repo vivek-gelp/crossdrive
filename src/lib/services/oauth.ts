@@ -21,6 +21,26 @@ export function isOAuthService(def: ServiceDef): def is OAuthService {
   return def.auth.kind === "oauth";
 }
 
+/** A token service's second way in (ServiceDef.signIn) as an oauth service with the same id, name and API. */
+export function signInView(def: ServiceDef): OAuthService | undefined {
+  return def.signIn && def.auth.kind === "token" ? { ...def, auth: def.signIn } : undefined;
+}
+
+/** The oauth service behind /connect/service/<id>/start and /callback: the service itself, or its sign-in. */
+export function oauthDefFor(def: ServiceDef): OAuthService | undefined {
+  return isOAuthService(def) ? def : signInView(def);
+}
+
+/** Marks, in the account's config, a label of a token service that was connected through its sign-in. */
+export const SIGNED_IN = { key: "connectedWith", value: "sign-in" } as const;
+
+/** How a stored account is used: through its sign-in when it was connected that way, else as the service itself. */
+export function defForAccount(def: ServiceDef, account: { service?: { config?: Record<string, string> } }): ServiceDef {
+  const view = signInView(def);
+  if (!view) return def;
+  return account.service?.config?.[SIGNED_IN.key] === SIGNED_IN.value ? view : def;
+}
+
 export function oauthEnvNames(def: OAuthService): string[] {
   return [envName(def.auth.env.clientId), envName(def.auth.env.clientSecret)];
 }
@@ -50,7 +70,9 @@ export function oauthRedirectUri(def: ServiceDef): string {
 
 export function oauthAuthorizeUrl(def: OAuthService, state: string, challenge: string): string {
   const { clientId } = requireClient(def);
-  const q = new URLSearchParams({ client_id: clientId, redirect_uri: oauthRedirectUri(def), response_type: "code", state, scope: def.auth.scopes.join(def.auth.scopeSeparator ?? " "), ...def.auth.authorizeParams });
+  // A sign-in without scopes (Notion: capabilities are set on the connection) sends no scope parameter at all.
+  const scope: Record<string, string> = def.auth.scopes.length ? { scope: def.auth.scopes.join(def.auth.scopeSeparator ?? " ") } : {};
+  const q = new URLSearchParams({ client_id: clientId, redirect_uri: oauthRedirectUri(def), response_type: "code", state, ...scope, ...def.auth.authorizeParams });
   if (def.auth.pkce) {
     q.set("code_challenge", challenge);
     q.set("code_challenge_method", "S256");
@@ -60,11 +82,12 @@ export function oauthAuthorizeUrl(def: OAuthService, state: string, challenge: s
 
 export type OAuthTokens = OAuthTokenSet;
 
-/** The service's own words from a token-endpoint error body (RFC 6749, or Meta's `error.message` / `error_message`). */
+/** The service's own words from a token-endpoint error body (RFC 6749, Meta's `error.message` / `error_message`, or Notion's `{object: "error", code, message}`). */
 function errorWords(j: unknown): string {
-  const o = (j ?? {}) as { error?: unknown; error_description?: unknown; error_message?: unknown };
+  const o = (j ?? {}) as { error?: unknown; error_description?: unknown; error_message?: unknown; object?: unknown; code?: unknown; message?: unknown };
   const nested = o.error && typeof o.error === "object" ? (o.error as { message?: unknown }).message : undefined;
-  return [o.error, o.error_description, o.error_message, nested].filter((x): x is string => typeof x === "string").join(": ").slice(0, 300);
+  const notion = o.object === "error" ? [o.code, o.message] : [];
+  return [o.error, o.error_description, o.error_message, nested, ...notion].filter((x): x is string => typeof x === "string").join(": ").slice(0, 300);
 }
 
 /** The guarded GET the token hooks use: https, the token endpoint's host only, secrets redacted. */
@@ -97,14 +120,12 @@ export function oauthCall(def: OAuthService): OAuthCall {
 
 async function tokenRequest(def: OAuthService, body: Record<string, string>, what: string): Promise<OAuthTokens> {
   const { clientId, clientSecret } = requireClient(def);
-  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
-  const form = new URLSearchParams(body);
+  const json = def.auth.tokenBody === "json";
+  const headers: Record<string, string> = { ...def.auth.tokenHeaders, "Content-Type": json ? "application/json" : "application/x-www-form-urlencoded", Accept: "application/json" };
+  const fields: Record<string, string> = { ...body };
   if (def.auth.clientAuth === "basic") headers.Authorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
-  else {
-    form.set("client_id", clientId);
-    form.set("client_secret", clientSecret);
-  }
-  const res = await currentProviderFetch()(def.auth.tokenUrl, { method: "POST", headers, body: form, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+  else Object.assign(fields, { client_id: clientId, client_secret: clientSecret });
+  const res = await currentProviderFetch()(def.auth.tokenUrl, { method: "POST", headers, body: json ? JSON.stringify(fields) : new URLSearchParams(fields), redirect: "manual", signal: AbortSignal.timeout(30_000) });
   if (!res.ok) {
     let detail = "";
     try {

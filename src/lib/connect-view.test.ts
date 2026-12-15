@@ -274,4 +274,42 @@ describe("/connect view", () => {
     const denied = render({ error: "Google consent failed: access_denied" });
     expect(text(denied)).toContain("cancelled or declined");
   });
+
+  it("Notion: the token form always works; Sign in with Notion is offered first once its client id and secret are set", () => {
+    const off = render({});
+    const card = (html: string) => html.slice(html.indexOf('id="service-notion"'), html.indexOf("</article>", html.indexOf('id="service-notion"')));
+    const offCard = card(off);
+    expect(offCard).toContain('action="/connect/service/notion"');
+    expect(text(offCard)).toContain("Integration secret or personal access token");
+    expect(text(offCard)).toContain("Sign in with Notion (not set up on this server)");
+    expect(offCard).toContain("<code>CROSSDRIVE_NOTION_CLIENT_ID</code>");
+    expect(offCard).not.toContain('action="/connect/service/notion/start"');
+    expect(text(offCard)).toContain("Ready to connect");
+
+    const on = render({ setups: allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", CROSSDRIVE_NOTION_CLIENT_ID: "x", CROSSDRIVE_NOTION_CLIENT_SECRET: "y" }) });
+    const onCard = card(on);
+    expect(onCard).toContain('action="/connect/service/notion/start"');
+    expect(onCard.indexOf('action="/connect/service/notion/start"')).toBeLessThan(onCard.indexOf('action="/connect/service/notion"'));
+    expect(text(onCard)).toContain("Sign in with Notion (any workspace you belong to)");
+    expect(text(onCard)).toContain("Or with an integration secret or personal access token");
+    expect(text(onCard)).not.toContain("not set up on this server");
+  });
+
+  it("Notion account cards say how each label was connected and offer the other way", () => {
+    const ws = (label: string, connectedWith: "sign-in" | "token", detail: string): AccountStatus => ({ ...account(label, "Crossdrive"), provider: "notion", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "Crossdrive", detail, connectedWith });
+    const setups = allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", CROSSDRIVE_NOTION_CLIENT_ID: "x", CROSSDRIVE_NOTION_CLIENT_SECRET: "y" });
+    const html = render({ accounts: [ws("client-co", "sign-in", "Client Co"), ws("work", "token", "Acme HQ")], setups });
+    const t = text(html);
+    expect(t).toContain("Crossdrive (Client Co)");
+    expect(t).toContain("Crossdrive (Acme HQ)");
+    expect(t).toContain("Signed in with Notion");
+    expect(t).toContain("Connected with a pasted secret or token");
+    expect(html).toContain('href="/connect/service/notion/start?label=client-co&amp;reconnect=1"');
+    expect(t).toContain("Use a token instead…");
+    expect(t).toContain("Replace token for work");
+    expect(html).toContain('href="/connect/service/notion/start?label=work&amp;reconnect=1"');
+    expect(t).toContain("Sign in with Notion instead");
+    const noSignIn = render({ accounts: [ws("work", "token", "Acme HQ")] });
+    expect(text(noSignIn)).not.toContain("Sign in with Notion instead");
+  });
 });

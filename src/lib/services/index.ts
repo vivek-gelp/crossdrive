@@ -102,9 +102,10 @@ export function assertServiceShape(def: ServiceDef): void {
     throw new Error(`${def.id}: a steps sign-in lives under /connect/${def.id} and names an upper-case enableEnv key`);
   }
   if (def.auth.kind === "token") {
-    for (const f of def.auth.fields) if (!/^[a-z][a-zA-Z0-9]{0,31}$/.test(f.name) || ["label", "csrf", "reconnect", "action"].includes(f.name)) throw new Error(`${def.id}: bad field name ${f.name}`);
+    for (const f of def.auth.fields) if (!/^[a-z][a-zA-Z0-9]{0,31}$/.test(f.name) || ["label", "csrf", "reconnect", "action", "connectedWith"].includes(f.name)) throw new Error(`${def.id}: bad field name ${f.name}`);
     if (!def.auth.fields.some((f) => f.secret)) throw new Error(`${def.id}: a token service needs at least one secret field`);
   }
+  if (def.signIn && (def.auth.kind !== "token" || def.signIn.kind !== "oauth")) throw new Error(`${def.id}: signIn (an oauth sign-in) is only a second way to connect a token service`);
 }
 
 /** For fakes: whether a request is a declared read-only POST of `def` (fakes leave these out of writes()). */

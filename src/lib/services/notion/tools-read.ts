@@ -174,7 +174,7 @@ export const notionComments = readTool({
 export const notionUsers = readTool({
   name: "notion_users",
   title: "Workspace members",
-  description: "People and bots in the workspace (ids for people properties). E-mail addresses appear only when the integration may read them.",
+  description: "People and bots in the workspace (ids for people properties). E-mail addresses appear only when the integration may read them. Notion does not offer this list to a personal access token.",
   input: { limit: limitArg, cursor: cursorArg },
   pagingHint: "Use a smaller limit and follow nextCursor.",
   async run({ api }, a) {

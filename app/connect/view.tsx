@@ -353,11 +353,14 @@ function AccountCard({
   identity,
   by = "service",
   patLabels = [],
+  signInReady = false,
 }: {
   a: AccountStatus;
   csrf: string;
   details?: AdminDetails;
   identity?: MailIdentity;
+  /** Services with a second way in (Notion): the server is set up for that sign-in. */
+  signInReady?: boolean;
   by?: GroupBy;
   /** Supabase labels connected with an access token (offered as "use the same token as"). */
   patLabels?: string[];
@@ -387,6 +390,7 @@ function AccountCard({
           <p className="acct-who">{who}</p>
           {supabase && a.email && <p className="acct-meta">Authorised by {a.email}</p>}
           {supabase && <p className="acct-meta">{a.supabaseAuth === "access-token" ? "Signed in with a personal access token" : "Signed in with OAuth"}</p>}
+          {a.connectedWith && <p className="acct-meta">{a.connectedWith === "sign-in" ? `Signed in with ${svc?.name ?? a.provider}` : "Connected with a pasted secret or token"}</p>}
         </div>
         <Status word={health.word} tone={health.tone} />
       </header>
@@ -485,13 +489,32 @@ function AccountCard({
               </div>
             </details>
           </>
+        ) : svc?.kind === "token" && svc.signIn && a.connectedWith === "sign-in" ? (
+          <>
+            <a className="btn" href={`${svc.signIn.startPath}?label=${encodeURIComponent(a.label)}&reconnect=1`}>
+              Reconnect
+            </a>
+            <details className="danger reconnect" open={!a.token.ok || undefined}>
+              <summary className="btn">Use a token instead…</summary>
+              <div className="reconnect-body">
+                <TokenForm s={svc} csrf={csrf} reconnectLabel={a.label} />
+              </div>
+            </details>
+          </>
         ) : svc?.kind === "token" ? (
-          <details className="danger reconnect">
-            <summary className="btn">Replace token…</summary>
-            <div className="reconnect-body">
-              <TokenForm s={svc} csrf={csrf} reconnectLabel={a.label} />
-            </div>
-          </details>
+          <>
+            <details className="danger reconnect">
+              <summary className="btn">Replace token…</summary>
+              <div className="reconnect-body">
+                <TokenForm s={svc} csrf={csrf} reconnectLabel={a.label} />
+              </div>
+            </details>
+            {svc.signIn && signInReady && (
+              <a className="btn" href={`${svc.signIn.startPath}?label=${encodeURIComponent(a.label)}&reconnect=1`}>
+                Sign in with {svc.name} instead
+              </a>
+            )}
+          </>
         ) : (
           <>
             <a className="btn" href={reconnectHref(a)}>
@@ -727,7 +750,7 @@ function SupabaseTokenForm({ csrf, reconnectLabel, patLabels, primary }: { csrf:
   );
 }
 
-function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; primary: boolean; prefill: { label?: string; email?: string }; suggestions: string[] }) {
+function RedirectForm({ s, primary, prefill, suggestions, submit }: { s: ServiceDef; primary: boolean; prefill: { label?: string; email?: string }; suggestions: string[]; submit?: string }) {
   const fid = `connect-${s.id}`;
   const short = s.id === "google" ? "Google" : s.id === "microsoft" ? "Microsoft" : s.id === "dropbox" ? "Dropbox" : s.id === "supabase" ? "Supabase" : s.name;
   return (
@@ -782,7 +805,7 @@ function RedirectForm({ s, primary, prefill, suggestions }: { s: ServiceDef; pri
       )}
       <div className="connect-submit">
         <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
-          Connect {short}
+          {submit ?? `Connect ${short}`}
         </button>
         <p className="service-note">{s.startsAs}</p>
       </div>
@@ -901,6 +924,23 @@ function ServiceCard({
               </p>
               {setup.ready ? <RedirectForm s={s} primary={false} prefill={prefill} suggestions={suggestions} /> : <NeedsSetup s={s} setup={setup} />}
             </>
+          ) : s.signIn && s.kind === "token" ? (
+            setup.signIn?.ready ? (
+              <>
+                <h5>Sign in with {s.name} (any workspace you belong to)</h5>
+                <p className="service-note">You pick the workspace and the pages it may see on {s.name}&apos;s own screen. One label per workspace.</p>
+                <RedirectForm s={{ ...s, startPath: s.signIn.startPath, extra: "none" }} primary={primary} prefill={prefill} suggestions={suggestions} submit={`Sign in with ${s.name}`} />
+                <h5>Or with an integration secret or personal access token</h5>
+                <TokenForm s={s} csrf={csrf} />
+              </>
+            ) : (
+              <>
+                <TokenForm s={s} csrf={csrf} primary={primary} />
+                <h5>Sign in with {s.name} (not set up on this server)</h5>
+                <p className="service-note">Lets you connect workspaces you belong to but do not own, without creating anything in them.</p>
+                <NeedsSetup s={s} setup={{ ready: false, missing: setup.signIn?.missing ?? [] }} />
+              </>
+            )
           ) : !setup.ready ? (
             <NeedsSetup s={s} setup={setup} />
           ) : s.kind === "token" ? (
@@ -1267,7 +1307,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} by={by} patLabels={patLabels} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} by={by} patLabels={patLabels} signInReady={p.setups[a.provider]?.signIn?.ready} />
                 ))}
               </div>
             </details>
@@ -1284,7 +1324,7 @@ export function AdminView(p: AdminViewProps) {
               </summary>
               <div className="acct-grid">
                 {g.accounts.map((a) => (
-                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} patLabels={patLabels} />
+                  <AccountCard key={a.label} a={a} csrf={csrf} details={p.details?.[a.label]} identity={p.mailIdentity?.[a.label]} patLabels={patLabels} signInReady={p.setups[a.provider]?.signIn?.ready} />
                 ))}
               </div>
             </details>

@@ -1,10 +1,12 @@
 /**
- * Notion (BETA): one label per workspace. Token auth with an internal integration's secret (Bearer), checked with
- * GET /v1/users/me, Notion-Version 2026-03-11. Only api.notion.com is reachable. Search and data source queries read
- * over POST and are declared in readOnlyPosts. See docs/services/notion.md.
+ * Notion (BETA): one label per workspace, connected one of three ways: an internal integration's secret, a personal
+ * access token (both Bearer, pasted), or "Sign in with Notion" (signIn: a public connection's OAuth, for workspaces
+ * the owner belongs to without owning them). Checked with GET /v1/users/me, Notion-Version 2026-03-11. Only
+ * api.notion.com is reachable. Search and data source queries read over POST and are declared in readOnlyPosts.
+ * See docs/services/notion.md.
  */
 import { defineService } from "../types";
-import { CONNECTIONS_URL, NOTION_API, NOTION_VERSION, SHARE_STEPS, type Obj } from "./api";
+import { CONNECTIONS_URL, NOTION_API, NOTION_OAUTH_AUTHORIZE, NOTION_OAUTH_TOKEN, NOTION_VERSION, SHARE_STEPS, type Obj } from "./api";
 import { NOTION_READ_TOOLS } from "./tools-read";
 import { NOTION_WRITE_TOOLS } from "./tools-write";
 
@@ -12,19 +14,21 @@ export const notion = defineService({
   id: "notion",
   name: "Notion",
   category: "Work tools",
-  blurb: "Search, read and query the pages and databases shared with an integration; create pages and rows, add text, update properties and comment.",
+  blurb: "Search, read and query Notion pages and databases, one workspace per label; create pages and rows, add text, update properties and comment.",
   beta: true,
   auth: {
     kind: "token",
     fields: [
       {
         name: "token",
-        label: "Internal integration secret",
+        label: "Integration secret or personal access token",
         secret: true,
         placeholder: "ntn_…",
-        pattern: /^(ntn_|secret_)[A-Za-z0-9]{20,200}$/,
-        patternHint: "an integration secret starts with ntn_ (older ones with secret_).",
-        help: "Then share pages with the integration in Notion (••• menu, Connections, + Add connection); it sees nothing else.",
+        // Integration secrets start ntn_ (older ones secret_); Notion does not document a personal access token's
+        // prefix, so any long token without spaces is accepted and /users/me decides.
+        pattern: /^[A-Za-z0-9_-]{20,300}$/,
+        patternHint: "paste the whole secret or token, without spaces.",
+        help: "An integration sees only the pages you share with it (••• menu, Connections, + Add connection). A personal access token sees everything you can see in that workspace; new labels still start read only.",
       },
     ],
     createUrl: CONNECTIONS_URL,
@@ -34,10 +38,38 @@ export const notion = defineService({
       "On its Configuration tab, tick only the capabilities below, save, then copy the token (the Internal integration secret) and paste it here.",
       `Important: a new integration sees no pages at all. ${SHARE_STEPS} Anything not shared answers "not found".`,
       "One label per workspace: create one integration in each workspace (work, personal, each client) and connect each under its own label.",
+      "Not an owner of the workspace (a client's)? Create a personal access token there instead (Developer portal, Personal access tokens; it lasts up to a year), or use Sign in with Notion.",
     ],
     readPermissions: ["Read content", "Read comments (for notion_comments)", "User information without email addresses (for notion_users and names of people)"],
     writePermissions: ["Insert content (create pages and rows, add text)", "Update content (properties, trash and restore)", "Insert comments"],
     headers: (c) => ({ Authorization: `Bearer ${c.secrets.token ?? ""}` }),
+  },
+  signIn: {
+    kind: "oauth",
+    authorizeUrl: NOTION_OAUTH_AUTHORIZE,
+    tokenUrl: NOTION_OAUTH_TOKEN,
+    // Capabilities are set on the connection in Notion's Developer portal, not requested as scopes.
+    scopes: [],
+    pkce: false,
+    clientAuth: "basic",
+    tokenBody: "json",
+    tokenHeaders: { "Notion-Version": NOTION_VERSION },
+    authorizeParams: { owner: "user" },
+    env: { clientId: "NOTION_CLIENT_ID", clientSecret: "NOTION_CLIENT_SECRET" },
+    createUrl: CONNECTIONS_URL,
+    steps: [
+      `Once per server: in Notion's Developer portal (${CONNECTIONS_URL}) create a public connection (OAuth, any workspace), name it (e.g. Crossdrive) and tick the capabilities below.`,
+      "Add the redirect URI shown in the setup guide (this server's address followed by /connect/service/notion/callback).",
+      "Copy its OAuth client id and secret into CROSSDRIVE_NOTION_CLIENT_ID and CROSSDRIVE_NOTION_CLIENT_SECRET and redeploy.",
+      "Then, per workspace: Sign in with Notion, pick the workspace at the top of Notion's screen and the pages to share, and allow.",
+    ],
+    readPermissions: ["Read content", "Read comments", "User information without email addresses"],
+    writePermissions: ["Insert content", "Update content", "Insert comments"],
+    async onConnect(_api, { tokens }): Promise<Record<string, string>> {
+      // The token response names the workspace this sign-in reached; kept so each label shows which one it is.
+      const id = typeof tokens.workspace_id === "string" ? tokens.workspace_id : "";
+      return /^[0-9a-f-]{32,36}$/i.test(id) ? { workspaceId: id } : {};
+    },
   },
   apiBase: NOTION_API,
   apiHosts: ["api.notion.com"],

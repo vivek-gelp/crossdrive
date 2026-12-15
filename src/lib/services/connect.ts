@@ -18,7 +18,7 @@ import { apiFor, apiForAccount, credsOf } from "./context";
 import { redact } from "./http";
 import { serviceById } from "./index";
 import { rpcFor } from "./rpc";
-import { clearOAuthTokens, exchangeCode, isOAuthService, oauthAuthorizeUrl, refreshOAuthToken, revokeOAuthToken, type OAuthService } from "./oauth";
+import { clearOAuthTokens, defForAccount, exchangeCode, isOAuthService, oauthAuthorizeUrl, oauthDefFor, refreshOAuthToken, revokeOAuthToken, SIGNED_IN, type OAuthService } from "./oauth";
 import type { AdminDetails, ServiceCreds, ServiceDef, ServiceIdentity, TokenAuth } from "./types";
 
 export function requireService(id: string): ServiceDef {
@@ -48,7 +48,7 @@ function discoveredConfig(def: ServiceDef, creds: ServiceCreds, who: ServiceIden
   const secretNames = new Set([...Object.keys(creds.secrets), ...(def.auth.kind === "token" ? def.auth.fields.filter((f) => f.secret).map((f) => f.name) : [])]);
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(who.config ?? {})) {
-    if (/^[a-z][a-zA-Z0-9]{0,31}$/.test(k) && typeof v === "string" && v.length <= 200 && !secretNames.has(k) && !creds.config[k]) out[k] = v;
+    if (/^[a-z][a-zA-Z0-9]{0,31}$/.test(k) && k !== SIGNED_IN.key && typeof v === "string" && v.length <= 200 && !secretNames.has(k) && !creds.config[k]) out[k] = v;
   }
   return out;
 }
@@ -78,6 +78,8 @@ export async function connectTokenService(def: ServiceDef, form: URLSearchParams
     await rpc?.close();
   }
   await upsertAccount(serviceRecord(def, label, creds, who, "", existing));
+  // A label that was signed in before keeps no cached access token from that sign-in.
+  clearOAuthTokens(label);
   await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}` }).catch(() => undefined);
   return label;
 }
@@ -178,8 +180,9 @@ export async function clearPendingConnect(def: ServiceDef, label: string): Promi
 }
 
 /** URL of an oauth service's authorise screen for `label`; `target` is the owner's OAuthAuth.connectTarget choice. */
-export async function oauthStartUrl(def: ServiceDef, label: string, admin: string, reconnect: boolean, target?: string): Promise<string> {
-  if (!isOAuthService(def)) throw new Error(`${def.name} is connected with a token on /connect.`);
+export async function oauthStartUrl(service: ServiceDef, label: string, admin: string, reconnect: boolean, target?: string): Promise<string> {
+  const def = oauthDefFor(service);
+  if (!def) throw new Error(`${service.name} is connected with a token on /connect.`);
   if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}.`);
   const existing = await assertLabelFree(label, def.id as AccountProvider);
   if (existing && !reconnect) throw new Error(`"${label}" is already connected. Use Reconnect on its card, or pick another label.`);
@@ -193,8 +196,9 @@ export async function oauthStartUrl(def: ServiceDef, label: string, admin: strin
 }
 
 /** Handle an oauth service's redirect: verify state, exchange the code, record config and identity, store. Returns the label. */
-export async function oauthCallback(def: ServiceDef, params: URLSearchParams, admin: string): Promise<string> {
-  if (!isOAuthService(def)) throw new Error(`${def.name} has no sign-in callback.`);
+export async function oauthCallback(service: ServiceDef, params: URLSearchParams, admin: string): Promise<string> {
+  const def = oauthDefFor(service);
+  if (!def) throw new Error(`${service.name} has no sign-in callback.`);
   const st = await verifyProviderState(params.get("state") ?? "", def.id).catch(() => {
     throw new Error("Invalid or expired state; start again from /connect.");
   });
@@ -224,7 +228,9 @@ export async function oauthCallback(def: ServiceDef, params: URLSearchParams, ad
     return fail(`${def.name} did not accept the new authorisation: ${e instanceof Error ? e.message : String(e)}.`);
   }
   if (tokens.scope) who = { ...who, scopes: tokens.scope.split(/[\s,]+/).filter(Boolean) };
-  const config = { ...creds.config, ...(st.target ? { target: st.target } : {}), ...reconnectConfig(def, tokens) };
+  const config: Record<string, string> = { ...creds.config, ...(st.target ? { target: st.target } : {}), ...reconnectConfig(def, tokens) };
+  // A token service's sign-in (ServiceDef.signIn): the account is used through that sign-in from now on.
+  if (!isOAuthService(service)) config[SIGNED_IN.key] = SIGNED_IN.value;
   // Without a refresh token (allowNoRefreshToken) the access token itself is kept, encrypted with the account.
   const secrets: Record<string, string> = refreshToken ? {} : { accessToken: tokens.access_token };
   await upsertAccount(serviceRecord(def, st.label, { secrets, config }, who, refreshToken, existing));
@@ -242,7 +248,7 @@ function reconnectConfig(def: OAuthService, t: { refresh_token?: string; expires
 
 /** Live check for status and /connect: the credential still works (an oauth grant refreshes). */
 export async function checkServiceAccount(account: Account): Promise<{ expiresInSec?: number }> {
-  const def = requireService(account.provider ?? "");
+  const def = defForAccount(requireService(account.provider ?? ""), account);
   let expiresInSec: number | undefined;
   if (isOAuthService(def)) expiresInSec = (await refreshOAuthToken(def as OAuthService, account)).expiresInSec;
 
@@ -257,8 +263,9 @@ export async function checkServiceAccount(account: Account): Promise<{ expiresIn
 
 /** Revoke at disconnect, where the service can. Resolves true when the service confirmed. */
 export async function revokeServiceAccount(account: Account): Promise<boolean> {
-  const def = serviceById(account.provider);
-  if (!def) return false;
+  const service = serviceById(account.provider);
+  if (!service) return false;
+  const def = defForAccount(service, account);
   clearOAuthTokens(account.label);
   if (isOAuthService(def)) return account.refresh_token ? revokeOAuthToken(def, account.refresh_token) : false;
   if (!def.revoke) return false;
