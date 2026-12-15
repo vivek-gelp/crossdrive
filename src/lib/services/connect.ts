@@ -18,7 +18,7 @@ import { apiFor, apiForAccount, credsOf } from "./context";
 import { redact } from "./http";
 import { serviceById } from "./index";
 import { rpcFor } from "./rpc";
-import { clearOAuthTokens, defForAccount, exchangeCode, isOAuthService, oauthAuthorizeUrl, oauthDefFor, refreshOAuthToken, revokeOAuthToken, SIGNED_IN, type OAuthService } from "./oauth";
+import { clearOAuthTokens, defForAccount, exchangeCode, isOAuthService, oauthAuthorizeUrl, oauthDefFor, refreshOAuthToken, revokeGrant, signInView, SIGNED_IN, type OAuthService } from "./oauth";
 import type { AdminDetails, ServiceCreds, ServiceDef, ServiceIdentity, TokenAuth } from "./types";
 
 export function requireService(id: string): ServiceDef {
@@ -59,8 +59,37 @@ function serviceRecord(def: ServiceDef, label: string, creds: ServiceCreds, who:
   return { ...base, mail: "off", ...(Object.keys(creds.secrets).length ? { secrets: creds.secrets } : {}), service: { config, identity: who.identity, ...(who.detail ? { detail: who.detail } : {}) } };
 }
 
+/** What a connect tells the owner beyond "connected" (a level put back to read only). */
+export interface ConnectNote {
+  notice?: string;
+}
+
+/**
+ * ServiceDef.workspaceKey: a reconnect must reach the same workspace (else this throws the reason), and one that may
+ * widen what the label sees or does (sign-in or token, credential kind, identity, or a workspace it cannot confirm)
+ * puts the label back to read only. Returns the record to store and, when the level was reset, the owner's notice.
+ */
+function guardWorkspace(def: ServiceDef, existing: Account | undefined, record: Account): { record: Account; notice?: string } {
+  const key = def.workspaceKey;
+  if (!key || !existing) return { record };
+  const before = existing.service?.config ?? {};
+  const after = record.service?.config ?? {};
+  if (before[key] && after[key] && before[key] !== after[key]) {
+    const now = record.service?.detail ?? after[key];
+    const was = existing.service?.detail ?? before[key];
+    throw new Error(`This reaches the ${def.name} workspace "${now}", but "${record.label}" is "${was}". Connect it under its own label instead.`);
+  }
+  const how = (c: Record<string, string>) => `${c[SIGNED_IN.key] ?? "token"}|${c.credentialKind ?? ""}`;
+  const unchanged = Boolean(before[key] && after[key]) && how(before) === how(after) && existing.service?.identity === record.service?.identity;
+  if (unchanged || !record.mode || record.mode === "read") return { record };
+  return {
+    record: { ...record, mode: "read" },
+    notice: `"${record.label}" is back to Read only, because the new connection may see or do more than the old one. Set its level again when you are ready.`,
+  };
+}
+
 /** Connect (or, with reconnect, replace the credential of) a token-service label. Returns the label. */
-export async function connectTokenService(def: ServiceDef, form: URLSearchParams, admin: string): Promise<string> {
+export async function connectTokenService(def: ServiceDef, form: URLSearchParams, admin: string, note?: ConnectNote): Promise<string> {
   if (def.auth.kind !== "token") throw new Error(`${def.name} is connected through its sign-in screen, not with a token.`);
   const label = (form.get("label") ?? "").trim().toLowerCase();
   if (!isValidLabel(label)) throw new Error(`The label must match ${LABEL_RE.source}: lower-case letters, digits and hyphens, starting with a letter.`);
@@ -77,10 +106,15 @@ export async function connectTokenService(def: ServiceDef, form: URLSearchParams
   } finally {
     await rpc?.close();
   }
-  await upsertAccount(serviceRecord(def, label, creds, who, "", existing));
+  const guarded = guardWorkspace(def, existing, serviceRecord(def, label, creds, who, "", existing));
+  // Switching a signed-in label to a pasted token: end the sign-in's grant too, where the service can.
+  const wasSignedIn = existing && existing.service?.config?.[SIGNED_IN.key] === SIGNED_IN.value ? signInView(def) : undefined;
+  if (wasSignedIn && existing) await revokeGrant(wasSignedIn, { refreshToken: existing.refresh_token || undefined, accessToken: existing.secrets?.accessToken, label }).catch(() => false);
+  await upsertAccount(guarded.record);
   // A label that was signed in before keeps no cached access token from that sign-in.
   clearOAuthTokens(label);
-  await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}` }).catch(() => undefined);
+  await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}${guarded.notice ? " level=read" : ""}` }).catch(() => undefined);
+  if (note && guarded.notice) note.notice = guarded.notice;
   return label;
 }
 
@@ -196,7 +230,7 @@ export async function oauthStartUrl(service: ServiceDef, label: string, admin: s
 }
 
 /** Handle an oauth service's redirect: verify state, exchange the code, record config and identity, store. Returns the label. */
-export async function oauthCallback(service: ServiceDef, params: URLSearchParams, admin: string): Promise<string> {
+export async function oauthCallback(service: ServiceDef, params: URLSearchParams, admin: string, note?: ConnectNote): Promise<string> {
   const def = oauthDefFor(service);
   if (!def) throw new Error(`${service.name} has no sign-in callback.`);
   const st = await verifyProviderState(params.get("state") ?? "", def.id).catch(() => {
@@ -212,7 +246,7 @@ export async function oauthCallback(service: ServiceDef, params: URLSearchParams
   if (!tokens.refresh_token && !def.auth.allowNoRefreshToken) throw new Error(`${def.name} returned no refresh token.`);
   const refreshToken = tokens.refresh_token ?? "";
   const fail = async (msg: string): Promise<never> => {
-    if (refreshToken) await revokeOAuthToken(def, refreshToken).catch(() => false);
+    await revokeGrant(def, { refreshToken: refreshToken || undefined, accessToken: tokens.access_token }).catch(() => false);
     throw new Error(redact(`${msg} Nothing was connected.`, [refreshToken, tokens.access_token].filter(Boolean)));
   };
   const creds: ServiceCreds = { secrets: {}, config: {}, accessToken: tokens.access_token };
@@ -233,9 +267,16 @@ export async function oauthCallback(service: ServiceDef, params: URLSearchParams
   if (!isOAuthService(service)) config[SIGNED_IN.key] = SIGNED_IN.value;
   // Without a refresh token (allowNoRefreshToken) the access token itself is kept, encrypted with the account.
   const secrets: Record<string, string> = refreshToken ? {} : { accessToken: tokens.access_token };
-  await upsertAccount(serviceRecord(def, st.label, { secrets, config }, who, refreshToken, existing));
-  await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: st.label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}` }).catch(() => undefined);
+  let guarded: { record: Account; notice?: string };
+  try {
+    guarded = guardWorkspace(service, existing, serviceRecord(def, st.label, { secrets, config }, who, refreshToken, existing));
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+  await upsertAccount(guarded.record);
+  await appendAudit({ tool: existing ? "admin_reconnect" : "admin_connect", account: st.label, actor: admin, service: def.id, target: who.identity, note: `provider=${def.id}${guarded.notice ? " level=read" : ""}` }).catch(() => undefined);
   clearOAuthTokens(st.label);
+  if (note && guarded.notice) note.notice = guarded.notice;
   return st.label;
 }
 
@@ -267,7 +308,7 @@ export async function revokeServiceAccount(account: Account): Promise<boolean> {
   if (!service) return false;
   const def = defForAccount(service, account);
   clearOAuthTokens(account.label);
-  if (isOAuthService(def)) return account.refresh_token ? revokeOAuthToken(def, account.refresh_token) : false;
+  if (isOAuthService(def)) return revokeGrant(def, { refreshToken: account.refresh_token || undefined, accessToken: account.secrets?.accessToken, label: account.label }).catch(() => false);
   if (!def.revoke) return false;
   // The revoke call itself may need a write method (DELETE of a token grant is the service's revoke endpoint, not data).
   const rpc = rpcFor(def, credsOf(account), "revoke", accountSecretValues(account));

@@ -151,6 +151,14 @@ function kitChoices(raiseTo: "approve" | "write" | undefined): Choice[] {
   ];
 }
 
+/** The account card's line on how a label was connected, and so what it can see. */
+function connectedWithText(how: NonNullable<AccountStatus["connectedWith"]>, name: string): string {
+  if (how === "sign-in") return `Signed in with ${name}: sees only the pages picked on ${name}'s screen`;
+  if (how === "personal") return "Personal access token: sees everything you can see in this workspace and acts as you";
+  if (how === "integration") return "Integration secret: sees only the pages shared with the integration";
+  return "Connected with a pasted secret or token";
+}
+
 function kitHint(svc: ServiceDef | undefined, mode: string): string {
   const levels = svc?.levels;
   if (mode === "write") {
@@ -390,7 +398,7 @@ function AccountCard({
           <p className="acct-who">{who}</p>
           {supabase && a.email && <p className="acct-meta">Authorised by {a.email}</p>}
           {supabase && <p className="acct-meta">{a.supabaseAuth === "access-token" ? "Signed in with a personal access token" : "Signed in with OAuth"}</p>}
-          {a.connectedWith && <p className="acct-meta">{a.connectedWith === "sign-in" ? `Signed in with ${svc?.name ?? a.provider}` : "Connected with a pasted secret or token"}</p>}
+          {a.connectedWith && <p className="acct-meta">{connectedWithText(a.connectedWith, svc?.name ?? a.provider)}</p>}
         </div>
         <Status word={health.word} tone={health.tone} />
       </header>
@@ -489,12 +497,12 @@ function AccountCard({
               </div>
             </details>
           </>
-        ) : svc?.kind === "token" && svc.signIn && a.connectedWith === "sign-in" ? (
+        ) : svc?.kind === "token" && svc.signIn && a.connectedWith === "sign-in" && signInReady ? (
           <>
-            <a className="btn" href={`${svc.signIn.startPath}?label=${encodeURIComponent(a.label)}&reconnect=1`}>
+            <a className="btn" href={`${svc.signIn.startPath}?label=${encodeURIComponent(a.label)}&reconnect=1`} title={a.detail ? `On ${svc.name}'s screen, pick ${a.detail} again` : undefined}>
               Reconnect
             </a>
-            <details className="danger reconnect" open={!a.token.ok || undefined}>
+            <details className="danger reconnect">
               <summary className="btn">Use a token instead…</summary>
               <div className="reconnect-body">
                 <TokenForm s={svc} csrf={csrf} reconnectLabel={a.label} />
@@ -503,8 +511,8 @@ function AccountCard({
           </>
         ) : svc?.kind === "token" ? (
           <>
-            <details className="danger reconnect">
-              <summary className="btn">Replace token…</summary>
+            <details className="danger reconnect" open={(a.connectedWith === "sign-in" && !a.token.ok) || undefined}>
+              <summary className="btn">{a.connectedWith === "sign-in" ? "Use a token instead…" : "Replace token…"}</summary>
               <div className="reconnect-body">
                 <TokenForm s={svc} csrf={csrf} reconnectLabel={a.label} />
               </div>
@@ -546,7 +554,9 @@ function AccountCard({
                 ? "Projects are not touched. Supabase has no revoke call for access tokens: delete the token under Account, Access tokens once no other label uses it."
                 : "Projects are not touched."
               : kit
-                ? `Nothing in ${svc?.name ?? a.provider} is touched. If ${svc?.name ?? "the service"} has no revoke call, also delete the token there.`
+                ? a.connectedWith === "sign-in"
+                  ? `Nothing in ${svc?.name ?? a.provider} is touched. The sign-in is ended at ${svc?.name ?? "the service"} where it allows that; you can also remove the connection in that workspace's settings.`
+                  : `Nothing in ${svc?.name ?? a.provider} is touched. If ${svc?.name ?? "the service"} has no revoke call, also delete the token there.`
                 : "Files and mail are not touched."
           }
         />
@@ -750,8 +760,8 @@ function SupabaseTokenForm({ csrf, reconnectLabel, patLabels, primary }: { csrf:
   );
 }
 
-function RedirectForm({ s, primary, prefill, suggestions, submit }: { s: ServiceDef; primary: boolean; prefill: { label?: string; email?: string }; suggestions: string[]; submit?: string }) {
-  const fid = `connect-${s.id}`;
+function RedirectForm({ s, primary, prefill, suggestions, submit, idPrefix }: { s: ServiceDef; primary: boolean; prefill: { label?: string; email?: string }; suggestions: string[]; submit?: string; idPrefix?: string }) {
+  const fid = idPrefix ?? `connect-${s.id}`;
   const short = s.id === "google" ? "Google" : s.id === "microsoft" ? "Microsoft" : s.id === "dropbox" ? "Dropbox" : s.id === "supabase" ? "Supabase" : s.name;
   return (
     <form method="get" action={s.startPath} className="connect-form">
@@ -928,16 +938,18 @@ function ServiceCard({
             setup.signIn?.ready ? (
               <>
                 <h5>Sign in with {s.name} (any workspace you belong to)</h5>
-                <p className="service-note">You pick the workspace and the pages it may see on {s.name}&apos;s own screen. One label per workspace.</p>
-                <RedirectForm s={{ ...s, startPath: s.signIn.startPath, extra: "none" }} primary={primary} prefill={prefill} suggestions={suggestions} submit={`Sign in with ${s.name}`} />
-                <h5>Or with an integration secret or personal access token</h5>
+                <p className="service-note">The label sees only the pages you pick on {s.name}&apos;s own screen. One label per workspace.</p>
+                <RedirectForm s={{ ...s, startPath: s.signIn.startPath, extra: "none" }} primary prefill={prefill} suggestions={suggestions} submit={`Sign in with ${s.name}`} idPrefix={`connect-${s.id}-signin`} />
+                <h5>Or paste an integration secret or personal access token</h5>
                 <TokenForm s={s} csrf={csrf} />
               </>
             ) : (
               <>
                 <TokenForm s={s} csrf={csrf} primary={primary} />
                 <h5>Sign in with {s.name} (not set up on this server)</h5>
-                <p className="service-note">Lets you connect workspaces you belong to but do not own, without creating anything in them.</p>
+                <p className="service-note">
+                  Lets you connect workspaces you belong to but do not own, without creating anything in them. Set up once per server: a public connection in {s.name} with the redirect URI ending in <code>{s.signIn.startPath.replace(/\/start$/, "/callback")}</code>.
+                </p>
                 <NeedsSetup s={s} setup={{ ready: false, missing: setup.signIn?.missing ?? [] }} />
               </>
             )

@@ -286,18 +286,18 @@ describe("/connect view", () => {
     expect(offCard).not.toContain('action="/connect/service/notion/start"');
     expect(text(offCard)).toContain("Ready to connect");
 
-    const on = render({ setups: allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", CROSSDRIVE_NOTION_CLIENT_ID: "x", CROSSDRIVE_NOTION_CLIENT_SECRET: "y" }) });
+    const on = render({ setups: allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", VAULT_NOTION_CLIENT_ID: "x", VAULT_NOTION_CLIENT_SECRET: "y" }) });
     const onCard = card(on);
     expect(onCard).toContain('action="/connect/service/notion/start"');
     expect(onCard.indexOf('action="/connect/service/notion/start"')).toBeLessThan(onCard.indexOf('action="/connect/service/notion"'));
     expect(text(onCard)).toContain("Sign in with Notion (any workspace you belong to)");
-    expect(text(onCard)).toContain("Or with an integration secret or personal access token");
+    expect(text(onCard)).toContain("Or paste an integration secret or personal access token");
     expect(text(onCard)).not.toContain("not set up on this server");
   });
 
   it("Notion account cards say how each label was connected and offer the other way", () => {
     const ws = (label: string, connectedWith: "sign-in" | "token", detail: string): AccountStatus => ({ ...account(label, "Crossdrive"), provider: "notion", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "Crossdrive", detail, connectedWith });
-    const setups = allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", CROSSDRIVE_NOTION_CLIENT_ID: "x", CROSSDRIVE_NOTION_CLIENT_SECRET: "y" });
+    const setups = allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", VAULT_NOTION_CLIENT_ID: "x", VAULT_NOTION_CLIENT_SECRET: "y" });
     const html = render({ accounts: [ws("client-co", "sign-in", "Client Co"), ws("work", "token", "Acme HQ")], setups });
     const t = text(html);
     expect(t).toContain("Crossdrive (Client Co)");
@@ -311,5 +311,19 @@ describe("/connect view", () => {
     expect(t).toContain("Sign in with Notion instead");
     const noSignIn = render({ accounts: [ws("work", "token", "Acme HQ")] });
     expect(text(noSignIn)).not.toContain("Sign in with Notion instead");
+  });
+
+  it("Notion: each form field has its own id, a personal access token says what it reaches, and Reconnect needs the sign-in set up", () => {
+    const setups = allServiceSetups({ GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "GOCSPX-abcdef", VAULT_NOTION_CLIENT_ID: "x", VAULT_NOTION_CLIENT_SECRET: "y" });
+    const on = render({ setups });
+    const ids = [...on.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    expect(on).toContain('id="connect-notion-signin-label"');
+    const pat: AccountStatus = { ...account("client-pat", "Alice Example"), provider: "notion", mode: "read", mail: "off", mailGranted: false, gmail: false, identity: "Alice Example", connectedWith: "personal" };
+    expect(text(render({ accounts: [pat], setups }))).toContain("Personal access token: sees everything you can see in this workspace and acts as you");
+    const signedIn: AccountStatus = { ...pat, label: "client-co", identity: "Crossdrive", detail: "Client Co", connectedWith: "sign-in" };
+    const off = render({ accounts: [signedIn] });
+    expect(off).not.toContain("/connect/service/notion/start?label=client-co");
+    expect(text(off)).toContain("Use a token instead…");
   });
 });

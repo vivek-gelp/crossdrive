@@ -120,6 +120,8 @@ export interface OAuthAuth extends ConnectGuide {
   revokeUrl?: string;
   /** Body of the revoke call: "form" (default, `token` and `token_type_hint`) or "json" (`{"token": ...}`, Intuit). */
   revokeBody?: "form" | "json";
+  /** Which token the revoke endpoint takes: the refresh token (default) or a current access token (Notion). */
+  revokeToken?: "refresh" | "access";
   scopes: string[];
   /** Default " ". */
   scopeSeparator?: string;
@@ -383,6 +385,13 @@ export interface ServiceDef<Id extends string = string> {
    * checked and revoked that way. Its client id and secret are optional: without them only the token form shows.
    */
   signIn?: OAuthAuth;
+  /**
+   * Config key naming the one workspace a label is tied to (Notion: "workspaceId", reported by verify or onConnect).
+   * With it, a reconnect that reaches a different workspace is refused, and one that changes how the label reaches it
+   * (sign-in or token, `config.credentialKind`, the identity) or cannot confirm the workspace puts the label back to
+   * read only, because the new credential may see or do more than the old one.
+   */
+  workspaceKey?: string;
   /** Base URL relative API paths resolve against (https). */
   apiBase: string | ((config: Record<string, string>) => string);
   /** Every host the guarded fetch may reach (https only). */

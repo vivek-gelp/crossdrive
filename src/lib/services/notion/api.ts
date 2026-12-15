@@ -21,6 +21,7 @@ export const SHARE_STEPS =
 export const CONNECTIONS_URL = "https://app.notion.com/developers/connections";
 export const NOTION_OAUTH_AUTHORIZE = "https://api.notion.com/v1/oauth/authorize";
 export const NOTION_OAUTH_TOKEN = "https://api.notion.com/v1/oauth/token";
+export const NOTION_OAUTH_REVOKE = "https://api.notion.com/v1/oauth/revoke";
 
 export type Obj = Record<string, unknown>;
 

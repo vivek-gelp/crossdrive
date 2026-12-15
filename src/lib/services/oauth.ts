@@ -151,14 +151,30 @@ export async function exchangeCode(def: OAuthService, code: string, verifier: st
 
 /** Revoke a refresh token where the service has a revoke endpoint. Resolves true when it confirms. */
 export async function revokeOAuthToken(def: OAuthService, refreshToken: string): Promise<boolean> {
+  return revokeTokenAt(def, refreshToken, "refresh_token");
+}
+
+/**
+ * Revoke a grant with the token the service's endpoint takes (OAuthAuth.revokeToken): the refresh token, or an access
+ * token (fetched with the refresh token when none is given). Resolves true when the service confirms.
+ */
+export async function revokeGrant(def: OAuthService, t: { refreshToken?: string; accessToken?: string; label?: string }): Promise<boolean> {
+  if (!def.auth.revokeUrl) return false;
+  if (def.auth.revokeToken !== "access") return t.refreshToken ? revokeTokenAt(def, t.refreshToken, "refresh_token") : false;
+  const access = t.accessToken ?? (t.label ? (await refreshOAuthToken(def, { label: t.label })).token : "");
+  return access ? revokeTokenAt(def, access, "access_token") : false;
+}
+
+async function revokeTokenAt(def: OAuthService, token: string, hint: "refresh_token" | "access_token"): Promise<boolean> {
   if (!def.auth.revokeUrl) return false;
   const { clientId, clientSecret } = requireClient(def);
   const basic = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
   const json = def.auth.revokeBody === "json";
+  const extra = def.auth.tokenHeaders ?? {};
   const res = await currentProviderFetch()(def.auth.revokeUrl, {
     method: "POST",
-    headers: json ? { "Content-Type": "application/json", Accept: "application/json", Authorization: basic } : { "Content-Type": "application/x-www-form-urlencoded", Authorization: basic },
-    body: json ? JSON.stringify({ token: refreshToken }) : new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token" }),
+    headers: json ? { ...extra, "Content-Type": "application/json", Accept: "application/json", Authorization: basic } : { ...extra, "Content-Type": "application/x-www-form-urlencoded", Authorization: basic },
+    body: json ? JSON.stringify({ token }) : new URLSearchParams({ token, token_type_hint: hint }),
     redirect: "manual",
     signal: AbortSignal.timeout(30_000),
   });
@@ -198,7 +214,9 @@ async function doRefresh(def: OAuthService, label: string): Promise<{ token: str
     const token = account.secrets?.accessToken ?? "";
     const by = account.service?.config?.reconnectBy;
     const left = by ? Date.parse(by) - Date.now() : NaN;
-    if (!token || !(left > 60_000)) throw new Error(reconnectMessage(def, label, by));
+    // A token with no recorded expiry (a service that does not track reconnects, e.g. Notion's non-expiring tokens) is used as is.
+    const expired = by ? !(left > 60_000) : Boolean(def.auth.trackReconnect);
+    if (!token || expired) throw new Error(reconnectMessage(def, label, by));
     const renew = def.auth.refreshAccessToken;
     const issued = Date.parse(account.service?.config?.tokenIssuedAt ?? "");
     if (renew && Number.isFinite(issued) && Date.now() - issued >= renew.minAgeMs) {
@@ -207,15 +225,17 @@ async function doRefresh(def: OAuthService, label: string): Promise<{ token: str
         const now = Date.now();
         const config = { tokenIssuedAt: new Date(now).toISOString(), ...(t.expires_in ? { reconnectBy: new Date(now + t.expires_in * 1000).toISOString() } : {}) };
         await replaceServiceAccessToken(label, token, { accessToken: t.access_token, config });
-        const exp = t.expires_in ? now + t.expires_in * 1000 : Date.parse(by!);
+        const exp = t.expires_in ? now + t.expires_in * 1000 : by ? Date.parse(by) : now + 3_600_000;
         cache.set(label, { token: t.access_token, exp });
         return { token: t.access_token, expiresInSec: Math.floor((exp - now) / 1000) };
       } catch {
         // Keep the current token while it is still valid; the next use tries again.
       }
     }
-    cache.set(label, { token, exp: Date.parse(by!) });
-    return { token, expiresInSec: Math.floor(left / 1000) };
+    // Without a recorded expiry the token is cached for an hour and checked again after that.
+    const exp = by ? Date.parse(by) : Date.now() + 3_600_000;
+    cache.set(label, { token, exp });
+    return { token, expiresInSec: Math.floor((exp - Date.now()) / 1000) };
   }
   const candidates = [...new Set([stored, unsaved.get(label)].filter((x): x is string => !!x))];
   let t: OAuthTokens | undefined;

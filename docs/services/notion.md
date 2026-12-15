@@ -44,7 +44,7 @@ fake of Notion's OAuth token endpoint.
 5. Paste the secret into the Notion card on `/connect` with a label such as `work` or `client-a`.
 
 Crossdrive checks the secret with `GET /v1/users/me` and records the integration's name and the workspace name. The
-label starts **read only**; press **Read and write** on its card to allow the write tools. **Replace token…** rotates
+label starts **read only**; press **Can act directly** (or **Ask me first**) on its card to allow the write tools. **Replace token…** rotates
 the secret. Disconnecting deletes the stored secret; Notion has no call that revokes an internal secret, so also
 delete or rotate it in the Developer portal.
 
@@ -82,9 +82,19 @@ workspace and pages there. It needs a public connection, set up once per server:
 The Notion card then shows **Sign in with Notion** above the token form. For each workspace: enter a label, press the
 button, choose the workspace at the top of Notion's screen and the pages to share, and allow. Crossdrive stores the
 refresh token encrypted, records the workspace name and id, and renews the access token itself (Notion issues a new
-refresh token each time; Crossdrive saves it at once). **Reconnect** on the card signs in again; **Use a token
-instead…** switches the label to a pasted token, and a token label can switch to the sign-in the same way. Notion has
-no revoke call: after disconnecting, remove the connection under **Settings, Connections** in that workspace.
+refresh token each time; Crossdrive saves it at once). **Reconnect** on the card signs in again (pick
+the same workspace on Notion's screen); **Use a token instead…** switches the label to a pasted token, and a token label
+can switch to the sign-in the same way. Disconnecting, or switching to a token, ends the sign-in at Notion
+(`POST /v1/oauth/revoke`); if that call fails, remove the connection under **Settings, Connections** in that workspace.
+Older public connections issue a non-expiring access token and no refresh token; Crossdrive keeps that token instead.
+
+### Changing how a label connects
+
+A label stays tied to its workspace. If a reconnect or a new token reaches a different workspace, Crossdrive refuses
+it and changes nothing; connect that workspace under its own label. If the new credential may reach more than the old
+one (switching between sign-in, integration secret and personal access token, a different Notion identity, or a token
+whose workspace Notion does not report), the label goes back to **Read only** and `/connect` says so. Renewing a
+personal access token therefore also resets the level; set it again on the card.
 
 Notion's documents disagree on whether a public connection must pass Notion's review before people outside your own
 workspace can use it. If the sign-in screen refuses another workspace, use a personal access token there.

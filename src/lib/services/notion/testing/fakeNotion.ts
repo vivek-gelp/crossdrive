@@ -22,6 +22,7 @@ export const NOTION_TOKEN = fakeToken("_", "ntn", "fakeIntegrationSecretForTests
 export const NOTION_PAT = fakeToken("-", "pat", "fakePersonalAccessTokenForTests0123456789");
 export const NOTION_OAUTH_CLIENT = { id: "notion-client-0001", secret: fakeToken("_", "secret", "fakeOAuthClientSecretForTests0123456789") };
 export const NOTION_REDIRECT = "https://crossdrive.example.com/connect/service/notion/callback";
+export const ACME_WORKSPACE = { id: "e0000000-0000-4000-8000-0000000000e1", name: "Acme HQ" };
 export const CLIENT_WORKSPACE = { id: "c0000000-0000-4000-8000-0000000000c1", name: "Client Co" };
 export const ID = {
   bot: "b0000000-0000-4000-8000-000000000001",
@@ -67,8 +68,12 @@ export interface FakeNotion {
   oauth: {
     /** A code the authorise screen would hand back for `workspace` (default Client Co). */
     issueCode(workspace?: { id: string; name: string }): string;
-    /** Refresh tokens currently valid. */
-    refreshTokens: Set<string>;
+    /** Refresh tokens currently valid, each with the workspace it reaches. */
+    refreshTokens: Map<string, { id: string; name: string }>;
+    /** When true, the next code exchange returns no refresh token (Notion's older, non-expiring public tokens). */
+    noRefreshToken: boolean;
+    /** Access tokens revoked through POST /v1/oauth/revoke. */
+    revoked: string[];
     /** Token-endpoint calls, in order. */
     calls: FakeRequest[];
   };
@@ -105,7 +110,7 @@ export function fakeNotion(): FakeNotion {
   const users: Obj[] = [
     { object: "user", id: ID.alice, type: "person", name: "Alice Example", person: { email: "alice@example.com" } },
     { object: "user", id: ID.bob, type: "person", name: "Bob Example", person: {} },
-    { object: "user", id: ID.bot, type: "bot", name: "Crossdrive", bot: { owner: { type: "workspace", workspace: true }, workspace_id: "w1", workspace_name: "Acme HQ" } },
+    { object: "user", id: ID.bot, type: "bot", name: "Crossdrive", bot: { owner: { type: "workspace", workspace: true }, workspace_id: ACME_WORKSPACE.id, workspace_name: ACME_WORKSPACE.name } },
   ];
   let seq = 0;
   const newId = () => {
@@ -250,7 +255,9 @@ export function fakeNotion(): FakeNotion {
   }
 
   const codes = new Map<string, { id: string; name: string }>();
-  const refreshTokens = new Set<string>();
+  const refreshTokens = new Map<string, { id: string; name: string }>();
+  const revoked: string[] = [];
+  const oauthState = { noRefreshToken: false };
   const oauthCalls: FakeRequest[] = [];
   const tokenWorkspace = new Map<string, { id: string; name: string }>();
   let issued = 0;
@@ -272,10 +279,8 @@ export function fakeNotion(): FakeNotion {
       codes.delete(String(b.code));
     } else if (b.grant_type === "refresh_token") {
       const rt = String(b.refresh_token);
-      if (refreshTokens.has(rt)) {
-        refreshTokens.delete(rt);
-        workspace = CLIENT_WORKSPACE;
-      }
+      workspace = refreshTokens.get(rt);
+      refreshTokens.delete(rt);
     } else return oerr(400, "unsupported_grant_type", "Unsupported grant_type.");
     if (!workspace) return oerr(400, "invalid_grant", "Invalid code or refresh token.");
     issued += 1;
@@ -283,12 +288,31 @@ export function fakeNotion(): FakeNotion {
     const refresh = fakeToken("_", "nrt", `fakeSignInRefreshToken${issued}ForTests0123456789`);
     tokens.add(access);
     tokenWorkspace.set(access, workspace);
-    refreshTokens.add(refresh);
-    return json(200, { access_token: access, token_type: "bearer", refresh_token: refresh, bot_id: ID.bot, workspace_id: workspace.id, workspace_name: workspace.name, workspace_icon: null, owner: { type: "user", user: { object: "user", id: ID.alice } }, duplicated_template_id: null });
+    const withRefresh = !(b.grant_type === "authorization_code" && oauthState.noRefreshToken);
+    if (withRefresh) refreshTokens.set(refresh, workspace);
+    return json(200, { access_token: access, token_type: "bearer", ...(withRefresh ? { refresh_token: refresh } : {}), bot_id: ID.bot, workspace_id: workspace.id, workspace_name: workspace.name, workspace_icon: null, owner: { type: "user", user: { object: "user", id: ID.alice } }, duplicated_template_id: null });
+  }
+
+  /** POST /v1/oauth/revoke: JSON {token} (an access token), HTTP Basic client auth, Notion-Version. */
+  function revokeEndpoint(req: FakeRequest): Response {
+    oauthCalls.push(req);
+    const basic = `Basic ${Buffer.from(`${NOTION_OAUTH_CLIENT.id}:${NOTION_OAUTH_CLIENT.secret}`).toString("base64")}`;
+    if (req.method !== "POST" || !req.body || !String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(400, { error: "invalid_request", error_description: "body failed validation." });
+    if (req.headers["notion-version"] !== "2026-03-11") return err(400, "missing_version", "Notion-Version header failed validation.");
+    if (req.auth !== basic) return json(401, { error: "invalid_client", error_description: "Client authentication failed." });
+    const t = String(req.body.token ?? "");
+    const ws = tokenWorkspace.get(t);
+    if (!ws || !tokens.has(t)) return json(400, { error: "invalid_grant", error_description: "Unknown token." });
+    // Revoking the connection ends its access token and every refresh token for that workspace.
+    tokens.delete(t);
+    for (const [rt, w] of refreshTokens) if (w === ws) refreshTokens.delete(rt);
+    revoked.push(t);
+    return json(200, { request_id: "r0000000-0000-4000-8000-000000000001" });
   }
 
   function handle(req: FakeRequest): Response {
     if (req.path === "/v1/oauth/token") return tokenEndpoint(req);
+    if (req.path === "/v1/oauth/revoke") return revokeEndpoint(req);
     if (!req.auth?.startsWith("Bearer ") || !tokens.has(req.auth.slice(7))) return err(401, "unauthorized", "API token is invalid.");
     if (req.headers["notion-version"] !== "2026-03-11") return err(400, "missing_version", "Notion-Version header failed validation.");
     const { method, path } = req;
@@ -297,6 +321,8 @@ export function fakeNotion(): FakeNotion {
     let m: RegExpExecArray | null;
 
     if (method === "GET" && path === "/v1/users/me") {
+      // A personal access token acts as its owner, so it answers as that person (no bot, no workspace).
+      if (req.auth.slice(7) === NOTION_PAT) return json(200, users[0]);
       const ws = tokenWorkspace.get(req.auth.slice(7));
       return json(200, ws ? { ...users[2], bot: { ...((users[2]!.bot ?? {}) as Obj), workspace_id: ws.id, workspace_name: ws.name } } : users[2]);
     }
@@ -426,7 +452,7 @@ export function fakeNotion(): FakeNotion {
     blocks,
     dataSources,
     comments,
-    writes: () => requests.filter((r) => r.method !== "GET" && r.method !== "HEAD" && r.path !== "/v1/oauth/token" && !isDeclaredReadOnlyPost(notion, r.method, r.url)),
+    writes: () => requests.filter((r) => r.method !== "GET" && r.method !== "HEAD" && !r.path.startsWith("/v1/oauth/") && !isDeclaredReadOnlyPost(notion, r.method, r.url)),
     oauth: {
       issueCode(workspace = CLIENT_WORKSPACE) {
         const code = `code-${codes.size + 1}-${issued}`;
@@ -434,6 +460,13 @@ export function fakeNotion(): FakeNotion {
         return code;
       },
       refreshTokens,
+      get noRefreshToken() {
+        return oauthState.noRefreshToken;
+      },
+      set noRefreshToken(v: boolean) {
+        oauthState.noRefreshToken = v;
+      },
+      revoked,
       calls: oauthCalls,
     },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {

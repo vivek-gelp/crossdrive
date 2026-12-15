@@ -15,8 +15,14 @@
   Each account remembers how it was connected (`config.connectedWith = "sign-in"`), and tools, the health check and
   disconnect follow that. `OAuthAuth` gains `tokenBody: "json"` and `tokenHeaders` for token endpoints that are not
   form-encoded (Notion), and a sign-in with no scopes sends no `scope` parameter. Token-endpoint errors in Notion's
-  `{object: "error", code, message}` shape are passed on in Notion's words. `status` reports `connectedWith` for such
-  services.
+  `{object: "error", code, message}` shape are passed on in Notion's words. `status` reports `connectedWith` (`sign-in`,
+  `integration`, `personal` or `token`) for such services.
+- **Kit: a label can be tied to one workspace** (`ServiceDef.workspaceKey`; Notion uses `workspaceId`). A reconnect
+  that reaches another workspace is refused with nothing changed, and one that may widen what the label reaches
+  (sign-in vs token, `config.credentialKind`, a new identity, or an unconfirmed workspace) puts the label back to read
+  only, with a notice on `/connect`. `OAuthAuth.revokeToken: "access"` revokes with an access token (Notion's
+  `/v1/oauth/revoke`), `tokenHeaders` are sent on revoke calls too, and an `allowNoRefreshToken` service without
+  `trackReconnect` keeps a token that has no expiry.
 
 - **Licence change: Crossdrive is now fair-code.** From the next release, Crossdrive is source-available under the
   [Megagrid Sustainable Use License](../LICENSE.md) instead of MIT (`LICENSE` is now `LICENSE.md`; `package.json`

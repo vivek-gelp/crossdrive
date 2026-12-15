@@ -6,7 +6,7 @@
  * See docs/services/notion.md.
  */
 import { defineService } from "../types";
-import { CONNECTIONS_URL, NOTION_API, NOTION_OAUTH_AUTHORIZE, NOTION_OAUTH_TOKEN, NOTION_VERSION, SHARE_STEPS, type Obj } from "./api";
+import { CONNECTIONS_URL, NOTION_API, NOTION_OAUTH_AUTHORIZE, NOTION_OAUTH_REVOKE, NOTION_OAUTH_TOKEN, NOTION_VERSION, SHARE_STEPS, type Obj } from "./api";
 import { NOTION_READ_TOOLS } from "./tools-read";
 import { NOTION_WRITE_TOOLS } from "./tools-write";
 
@@ -38,7 +38,7 @@ export const notion = defineService({
       "On its Configuration tab, tick only the capabilities below, save, then copy the token (the Internal integration secret) and paste it here.",
       `Important: a new integration sees no pages at all. ${SHARE_STEPS} Anything not shared answers "not found".`,
       "One label per workspace: create one integration in each workspace (work, personal, each client) and connect each under its own label.",
-      "Not an owner of the workspace (a client's)? Create a personal access token there instead (Developer portal, Personal access tokens; it lasts up to a year), or use Sign in with Notion.",
+      "Not an owner of the workspace (a client's)? Create a personal access token there instead (Developer portal, Personal access tokens; it lasts up to a year). It sees everything you can see and acts as you.",
     ],
     readPermissions: ["Read content", "Read comments (for notion_comments)", "User information without email addresses (for notion_users and names of people)"],
     writePermissions: ["Insert content (create pages and rows, add text)", "Update content (properties, trash and restore)", "Insert comments"],
@@ -54,6 +54,12 @@ export const notion = defineService({
     clientAuth: "basic",
     tokenBody: "json",
     tokenHeaders: { "Notion-Version": NOTION_VERSION },
+    // POST /v1/oauth/revoke takes an access token (JSON body, HTTP Basic, Notion-Version), so disconnect ends the grant.
+    revokeUrl: NOTION_OAUTH_REVOKE,
+    revokeBody: "json",
+    revokeToken: "access",
+    // Notion's older public connections issued a non-expiring access token and no refresh token: keep that token.
+    allowNoRefreshToken: true,
     authorizeParams: { owner: "user" },
     env: { clientId: "NOTION_CLIENT_ID", clientSecret: "NOTION_CLIENT_SECRET" },
     createUrl: CONNECTIONS_URL,
@@ -71,6 +77,8 @@ export const notion = defineService({
       return /^[0-9a-f-]{32,36}$/i.test(id) ? { workspaceId: id } : {};
     },
   },
+  // A label is one workspace: a reconnect may not move it to another, and a change of credential resets its level.
+  workspaceKey: "workspaceId",
   apiBase: NOTION_API,
   apiHosts: ["api.notion.com"],
   readOnlyPosts: [{ path: "/v1/search" }, { path: /^\/v1\/data_sources\/[0-9a-f-]{32,36}\/query$/ }],
@@ -79,14 +87,18 @@ export const notion = defineService({
     const me = await api.get<Obj>("/users/me");
     const bot = (me.bot ?? {}) as Obj;
     if (me.object !== "user") throw new Error("Notion returned no user for this secret");
-    return { identity: String(me.name ?? "Notion integration"), ...(bot.workspace_name ? { detail: String(bot.workspace_name) } : {}) };
+    // An integration or a sign-in answers as its bot (with the workspace); a personal access token may answer as you.
+    const config: Record<string, string> = { credentialKind: me.type === "person" ? "person" : "bot" };
+    const ws = typeof bot.workspace_id === "string" ? bot.workspace_id : "";
+    if (/^[0-9a-f-]{32,36}$/i.test(ws)) config.workspaceId = ws;
+    return { identity: String(me.name ?? "Notion integration"), ...(bot.workspace_name ? { detail: String(bot.workspace_name) } : {}), config };
   },
   levels: {
-    read: "Searches and reads the pages and databases shared with the integration, their comments and the member list.",
-    write: "Also creates pages and database rows, adds text to pages, updates properties, comments, and moves pages to Notion's trash (restorable). Never deletes permanently, edits existing blocks or changes database schemas.",
+    read: "Searches and reads the pages and databases this label can see (shared with its integration or sign-in, or everything you can see with a personal access token), their comments and the member list.",
+    write: "Also creates pages and database rows, adds text to pages, updates properties, comments, and moves pages to Notion's trash (restorable for 30 days). Never deletes permanently, edits existing blocks or changes database schemas. With a personal access token, pages and comments appear as written by you.",
   },
   instructions:
-    "Each label is one Notion workspace and sees only what was shared with its integration (a 404 usually means not shared). notion_search finds pages and databases by title; databases are queried by data source id (notion_database shows the schema, notion_query the rows); notion_page_content reads a page as text. notion_page_trash is Notion's restorable trash; notion_page_restore undoes it.",
+    "Each label is one Notion workspace. A label connected with an integration or Sign in with Notion sees only the pages shared with it (a 404 usually means not shared); one connected with a personal access token sees what its owner sees, and notion_users is not available to it. notion_search finds pages and databases by title; databases are queried by data source id (notion_database shows the schema, notion_query the rows); notion_page_content reads a page as text. notion_page_trash is Notion's restorable trash; notion_page_restore undoes it.",
   docs: "services/notion.md",
   tools: [...NOTION_READ_TOOLS, ...NOTION_WRITE_TOOLS],
 });
