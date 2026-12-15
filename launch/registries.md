@@ -1,5 +1,18 @@
 # Registry submissions
 
+**Status on 14 December 2026** (see `launch/plan.md` for the current ranked plan):
+
+- Listed: Glama (page still shows the MIT licence; claim it to refresh). mcpservers.org per the README badge (not re-checked).
+- awesome-mcp-servers: pull request #19322 open since 12 November 2026; updated line in
+  `launch/awesome-mcp-servers-update.md`.
+- Official MCP Registry: now possible. Remote servers may use URL template variables, so `server.json` in the
+  repository root lists `https://{deployment_host}/api/mcp`. Publish with `mcp-publisher login github` and
+  `mcp-publisher publish` after `mcp-publisher validate`.
+- The licence is now fair-code (from the release after 1.11.0). Wherever the text below says MIT, use
+  "source-available (Megagrid Sustainable Use License, fair-code)", and take descriptions from `launch/short-blurbs.md`.
+
+The rest of this file is the 10 November 2026 research and is kept for its notes on each directory.
+
 Verified on 2026-11-10 against the primary pages named in each section. Nothing here has been submitted.
 
 Crossdrive is self-hosted: every user deploys their own instance, there is no shared public endpoint, and nothing is published
