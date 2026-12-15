@@ -9,7 +9,7 @@ tested against live accounts**; the tests run against fakes of each API.
 |---|---|---|---|---|
 | GitHub | Code | Personal access token (fine-grained or classic) | Issues, comments, reviews, labels, branches, multi-file commits, pull requests; with options: merge, commit to the default branch, releases, run Actions | [github.md](github.md) |
 | Slack | Work tools | App token (user or bot) per workspace | Post, schedule, react | [slack.md](slack.md) |
-| Notion | Work tools | Internal integration secret | Pages, rows, text, properties, comments, Notion trash | [notion.md](notion.md) |
+| Notion | Work tools | Integration secret, personal access token, or Sign in with Notion (optional OAuth) | Pages, rows, text, properties, comments, Notion trash | [notion.md](notion.md) |
 | Linear | Work tools | Personal API key | Issues, comments, project updates | [linear.md](linear.md) |
 | Jira & Confluence | Work tools | Site, account e-mail and API token | Issues, comments, transitions, pages | [atlassian.md](atlassian.md) |
 | HubSpot | Work tools | Private app token per portal | Records, notes, tasks, associations | [hubspot.md](hubspot.md) |

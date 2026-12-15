@@ -264,12 +264,12 @@ describe("HubSpot write tools", () => {
   });
 
   it("update moves a deal within its current pipeline and audits property names only", async () => {
-    const r = await call("hubspot_record_update", { account: W, objectType: "deals", id: "301", stage: "Closed won", properties: { amount: 7500, closedate: "2026-12-15" } });
+    const r = await call("hubspot_record_update", { account: W, objectType: "deals", id: "301", stage: "Closed won", properties: { amount: 7500, closedate: "2031-03-07" } });
     expect(r.json?.did).toMatch(/Update deal 301 \("Engine order"\): amount, closedate; stage -> Closed won \(Sales Pipeline\)/);
     expect(hsf.records.get("deals")!.get("301")!.properties).toMatchObject({ dealstage: "closedwon", pipeline: "default", amount: "7500" });
     const audit = await readAudit(5);
     expect(audit[0]).toMatchObject({ tool: "hubspot_record_update", target: "deals/301", summary: 'updated deal "Engine order": amount, closedate, pipeline, dealstage' });
-    expect(JSON.stringify(audit)).not.toMatch(/7500|2026-12-15/);
+    expect(JSON.stringify(audit)).not.toMatch(/7500|2031-03-07/);
     expect((await call("hubspot_record_update", { account: W, objectType: "deals", id: "301" })).text).toMatch(/Nothing to change/);
     expect((await call("hubspot_record_update", { account: W, objectType: "deals", id: "999", properties: { amount: 1 } })).text).toMatch(/no deal with id 999/);
   });

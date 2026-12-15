@@ -1,6 +1,8 @@
 import { allowedEmails, env, envName, googleClient, googleClientIdProblem, googleClientSecretProblem, resolveBaseUrl, type EnvSource } from "./config";
 import { checkSupabaseToken, supabasePat } from "./providers/supabase-auth";
 import { checkServiceAccount } from "./services/connect";
+import { serviceById } from "./services/index";
+import { SIGNED_IN } from "./services/oauth";
 import { checkProviderToken } from "./providers/tokens";
 import {
   accountMail,
@@ -24,8 +26,15 @@ import {
 import { storageNotices } from "./storage-info";
 import { supabaseConfig, supabaseConfigProblem } from "./store-supabase";
 
-/** Per-account health for the `status` tool, /connect and /setup. Never returns tokens or secrets. */
+/** How a label of a service with a sign-in was connected (config.credentialKind comes from the service's verify). */
+function connectedWith(config: Record<string, string> | undefined): "sign-in" | "integration" | "personal" | "token" {
+  if (config?.[SIGNED_IN.key] === SIGNED_IN.value) return "sign-in";
+  if (config?.credentialKind === "person") return "personal";
+  if (config?.credentialKind === "bot") return "integration";
+  return "token";
+}
 
+/** Per-account health for the `status` tool, /connect and /setup. Never returns tokens or secrets. */
 export interface TokenHealth {
   ok: boolean;
   error?: string;
@@ -58,6 +67,8 @@ export interface AccountStatus {
   organization?: { slug: string; name: string };
   /** Supabase only: how the label signs in: OAuth (one authorisation per Supabase user) or a personal access token. */
   supabaseAuth?: "oauth" | "access-token";
+  /** Kit services with two ways in (Notion): whether this label was signed in or connected with a pasted token. */
+  connectedWith?: "sign-in" | "integration" | "personal" | "token";
   /** Kit services only: who the credential acts as and the workspace/org, as verify() reported at connect time. */
   identity?: string;
   detail?: string;
@@ -205,6 +216,7 @@ export async function accountStatus(label?: string): Promise<{ accounts: Account
         storage,
         ...(a.supabaseOrg ? { organization: { slug: a.supabaseOrg.slug, name: a.supabaseOrg.name } } : {}),
         ...(accountProvider(a) === "supabase" ? { supabaseAuth: supabasePat(a) ? ("access-token" as const) : ("oauth" as const) } : {}),
+        ...(serviceById(a.provider)?.signIn ? { connectedWith: connectedWith(a.service?.config) } : {}),
         ...(a.service?.identity ? { identity: a.service.identity } : {}),
         ...(a.service?.detail ? { detail: a.service.detail } : {}),
         ...(a.group ? { group: a.group } : {}),

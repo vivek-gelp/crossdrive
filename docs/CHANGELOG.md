@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
+  now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the
+  field now accepts tokens without the `ntn_`/`secret_` prefix; sees everything you can see, no page sharing), or
+  **Sign in with Notion** (new, optional: a public connection set up once per server with
+  `CROSSDRIVE_NOTION_CLIENT_ID` / `CROSSDRIVE_NOTION_CLIENT_SECRET` and the redirect URI
+  `<CROSSDRIVE_BASE_URL>/connect/service/notion/callback`). New labels start read only whichever way. The Notion card
+  on `/connect` shows the sign-in first when it is set up, and each account card says how the label was connected,
+  with **Reconnect** / **Use a token instead…** or **Replace token…** / **Sign in with Notion instead**. See
+  `docs/services/notion.md`.
+- **Kit: a token service can offer a sign-in as a second way to connect** (`ServiceDef.signIn`, an `OAuthAuth`).
+  Each account remembers how it was connected (`config.connectedWith = "sign-in"`), and tools, the health check and
+  disconnect follow that. `OAuthAuth` gains `tokenBody: "json"` and `tokenHeaders` for token endpoints that are not
+  form-encoded (Notion), and a sign-in with no scopes sends no `scope` parameter. Token-endpoint errors in Notion's
+  `{object: "error", code, message}` shape are passed on in Notion's words. `status` reports `connectedWith` (`sign-in`,
+  `integration`, `personal` or `token`) for such services.
+- **Kit: a label can be tied to one workspace** (`ServiceDef.workspaceKey`; Notion uses `workspaceId`). A reconnect
+  that reaches another workspace is refused with nothing changed, and one that may widen what the label reaches
+  (sign-in vs token, `config.credentialKind`, a new identity, or an unconfirmed workspace) puts the label back to read
+  only, with a notice on `/connect`. `OAuthAuth.revokeToken: "access"` revokes with an access token (Notion's
+  `/v1/oauth/revoke`), `tokenHeaders` are sent on revoke calls too, and an `allowNoRefreshToken` service without
+  `trackReconnect` keeps a token that has no expiry.
+
 - **Licence change: Crossdrive is now fair-code.** From the next release, Crossdrive is source-available under the
   [Megagrid Sustainable Use License](../LICENSE.md) instead of MIT (`LICENSE` is now `LICENSE.md`; `package.json`
   says `SEE LICENSE IN LICENSE.md`). Using, self-hosting and modifying it stays free, also inside a company for

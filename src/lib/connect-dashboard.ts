@@ -57,6 +57,11 @@ export interface ServiceDef {
   warning?: string;
   /** Variables the server needs before Connect can work (display names). */
   envVars: { name: string; value: (src: EnvSource) => string | undefined }[];
+  /**
+   * Token kit services with a second way in (KitServiceDef.signIn, Notion): the GET route of the service's own
+   * sign-in and the variables only that sign-in needs. The token form works without them.
+   */
+  signIn?: { startPath: string; envVars: { name: string; value: (src: EnvSource) => string | undefined }[] };
   guide: string;
 }
 
@@ -146,8 +151,10 @@ export function kitEntry(k: KitServiceDef): ServiceDef {
     const flag = { name: `${envName(a.enableEnv)}=1`, value: (src: EnvSource) => (env(a.enableEnv, src)?.trim() === "1" ? "1" : undefined) };
     return { ...base, kind: "redirect", startPath: a.startPath, extra: "none", envVars: [flag] };
   }
+  const signIn = k.signIn ? { signIn: { startPath: `/connect/service/${k.id}/start`, envVars: [prefixed(k.signIn.env.clientId), prefixed(k.signIn.env.clientSecret)] } } : {};
   return {
     ...base,
+    ...signIn,
     kind: "token",
     startPath: `/connect/service/${k.id}`,
     extra: "none",
@@ -184,10 +191,16 @@ export interface ServiceSetup {
   missing: string[];
   /** Set but unusable (for example placeholder text), in words. */
   problem?: string;
+  /** Services with a second way in (ServiceDef.signIn): whether that sign-in is set up. `ready` is the token form's. */
+  signIn?: { ready: boolean; missing: string[] };
 }
 
 export function serviceSetup(s: ServiceDef, src: EnvSource = process.env): ServiceSetup {
   const missing = s.envVars.filter((v) => !v.value(src)?.trim()).map((v) => v.name);
+  if (s.signIn) {
+    const m = s.signIn.envVars.filter((v) => !v.value(src)?.trim()).map((v) => v.name);
+    return { ready: missing.length === 0, missing, signIn: { ready: m.length === 0, missing: m } };
+  }
   if (missing.length) return { ready: false, missing };
   if (s.id === "google") {
     const problem = googleClientProblem(src);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { baseUrl, env } from "@/lib/config";
 import { checkCsrf, cookieValue } from "@/lib/csrf";
 import { ADMIN_COOKIE, adminEmail } from "@/lib/http";
-import { connectTokenService, requireService } from "@/lib/services/connect";
+import { connectTokenService, requireService, type ConnectNote } from "@/lib/services/connect";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,8 +29,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (csrfError) return back(`error=${encodeURIComponent(csrfError)}`);
   try {
     const def = requireService((await params).id);
-    const label = await connectTokenService(def, form, admin);
-    return back(`connected=${encodeURIComponent(label)}`);
+    const note: ConnectNote = {};
+    const label = await connectTokenService(def, form, admin, note);
+    return back(`connected=${encodeURIComponent(label)}${note.notice ? `&notice=${encodeURIComponent(note.notice)}` : ""}`);
   } catch (e) {
     return back(`error=${encodeURIComponent(e instanceof Error ? e.message : String(e))}`);
   }

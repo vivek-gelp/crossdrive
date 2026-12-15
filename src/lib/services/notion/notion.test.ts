@@ -120,7 +120,7 @@ describe("Notion requests", () => {
     setProviderFetch(fake.fetch);
     fake.tokens.add(NOTION_TOKEN);
     const r404 = await call("notion_page", { account: "client-a", page: ID.unshared });
-    expect(r404.text).toMatch(/404.*not shared with the integration.*Connections, \+ Add connection/);
+    expect(r404.text).toMatch(/404.*cannot see.*Connections, \+ Add connection/);
   });
 
   it("the read-only client may POST only to search and data source queries", async () => {

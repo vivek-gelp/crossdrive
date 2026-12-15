@@ -965,6 +965,12 @@ body:has(.page-wide) .site-footer {
   font-size: 1.02rem;
 }
 
+.service h5 {
+  margin: 18px 0 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 .service-count {
   margin-left: auto;
   font-size: 0.82rem;

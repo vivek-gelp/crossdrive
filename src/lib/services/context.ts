@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import type { Account } from "../store";
 import { ServiceApi } from "./http";
-import { isOAuthService, oauthAccessToken } from "./oauth";
+import { defForAccount, isOAuthService, oauthAccessToken } from "./oauth";
 import type { ServiceCreds, ServiceDef } from "./types";
 
 export function credsOf(account: Pick<Account, "secrets" | "service">): ServiceCreds {
@@ -88,7 +88,9 @@ export function apiFor(def: ServiceDef, creds: ServiceCreds, opts: ApiOpts): Ser
 }
 
 /** The guarded client for a connected account. */
-export function apiForAccount(def: ServiceDef, account: Account, opts: Omit<ApiOpts, "accessToken">): ServiceApi {
+export function apiForAccount(service: ServiceDef, account: Account, opts: Omit<ApiOpts, "accessToken">): ServiceApi {
+  // A token service's label that was signed in (ServiceDef.signIn) is called with that sign-in's access token.
+  const def = defForAccount(service, account);
   const creds = credsOf(account);
   return apiFor(def, creds, {
     ...opts,

@@ -21,6 +21,26 @@ export function isOAuthService(def: ServiceDef): def is OAuthService {
   return def.auth.kind === "oauth";
 }
 
+/** A token service's second way in (ServiceDef.signIn) as an oauth service with the same id, name and API. */
+export function signInView(def: ServiceDef): OAuthService | undefined {
+  return def.signIn && def.auth.kind === "token" ? { ...def, auth: def.signIn } : undefined;
+}
+
+/** The oauth service behind /connect/service/<id>/start and /callback: the service itself, or its sign-in. */
+export function oauthDefFor(def: ServiceDef): OAuthService | undefined {
+  return isOAuthService(def) ? def : signInView(def);
+}
+
+/** Marks, in the account's config, a label of a token service that was connected through its sign-in. */
+export const SIGNED_IN = { key: "connectedWith", value: "sign-in" } as const;
+
+/** How a stored account is used: through its sign-in when it was connected that way, else as the service itself. */
+export function defForAccount(def: ServiceDef, account: { service?: { config?: Record<string, string> } }): ServiceDef {
+  const view = signInView(def);
+  if (!view) return def;
+  return account.service?.config?.[SIGNED_IN.key] === SIGNED_IN.value ? view : def;
+}
+
 export function oauthEnvNames(def: OAuthService): string[] {
   return [envName(def.auth.env.clientId), envName(def.auth.env.clientSecret)];
 }
@@ -50,7 +70,9 @@ export function oauthRedirectUri(def: ServiceDef): string {
 
 export function oauthAuthorizeUrl(def: OAuthService, state: string, challenge: string): string {
   const { clientId } = requireClient(def);
-  const q = new URLSearchParams({ client_id: clientId, redirect_uri: oauthRedirectUri(def), response_type: "code", state, scope: def.auth.scopes.join(def.auth.scopeSeparator ?? " "), ...def.auth.authorizeParams });
+  // A sign-in without scopes (Notion: capabilities are set on the connection) sends no scope parameter at all.
+  const scope: Record<string, string> = def.auth.scopes.length ? { scope: def.auth.scopes.join(def.auth.scopeSeparator ?? " ") } : {};
+  const q = new URLSearchParams({ client_id: clientId, redirect_uri: oauthRedirectUri(def), response_type: "code", state, ...scope, ...def.auth.authorizeParams });
   if (def.auth.pkce) {
     q.set("code_challenge", challenge);
     q.set("code_challenge_method", "S256");
@@ -60,11 +82,12 @@ export function oauthAuthorizeUrl(def: OAuthService, state: string, challenge: s
 
 export type OAuthTokens = OAuthTokenSet;
 
-/** The service's own words from a token-endpoint error body (RFC 6749, or Meta's `error.message` / `error_message`). */
+/** The service's own words from a token-endpoint error body (RFC 6749, Meta's `error.message` / `error_message`, or Notion's `{object: "error", code, message}`). */
 function errorWords(j: unknown): string {
-  const o = (j ?? {}) as { error?: unknown; error_description?: unknown; error_message?: unknown };
+  const o = (j ?? {}) as { error?: unknown; error_description?: unknown; error_message?: unknown; object?: unknown; code?: unknown; message?: unknown };
   const nested = o.error && typeof o.error === "object" ? (o.error as { message?: unknown }).message : undefined;
-  return [o.error, o.error_description, o.error_message, nested].filter((x): x is string => typeof x === "string").join(": ").slice(0, 300);
+  const notion = o.object === "error" ? [o.code, o.message] : [];
+  return [o.error, o.error_description, o.error_message, nested, ...notion].filter((x): x is string => typeof x === "string").join(": ").slice(0, 300);
 }
 
 /** The guarded GET the token hooks use: https, the token endpoint's host only, secrets redacted. */
@@ -97,14 +120,12 @@ export function oauthCall(def: OAuthService): OAuthCall {
 
 async function tokenRequest(def: OAuthService, body: Record<string, string>, what: string): Promise<OAuthTokens> {
   const { clientId, clientSecret } = requireClient(def);
-  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
-  const form = new URLSearchParams(body);
+  const json = def.auth.tokenBody === "json";
+  const headers: Record<string, string> = { ...def.auth.tokenHeaders, "Content-Type": json ? "application/json" : "application/x-www-form-urlencoded", Accept: "application/json" };
+  const fields: Record<string, string> = { ...body };
   if (def.auth.clientAuth === "basic") headers.Authorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
-  else {
-    form.set("client_id", clientId);
-    form.set("client_secret", clientSecret);
-  }
-  const res = await currentProviderFetch()(def.auth.tokenUrl, { method: "POST", headers, body: form, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+  else Object.assign(fields, { client_id: clientId, client_secret: clientSecret });
+  const res = await currentProviderFetch()(def.auth.tokenUrl, { method: "POST", headers, body: json ? JSON.stringify(fields) : new URLSearchParams(fields), redirect: "manual", signal: AbortSignal.timeout(30_000) });
   if (!res.ok) {
     let detail = "";
     try {
@@ -130,14 +151,30 @@ export async function exchangeCode(def: OAuthService, code: string, verifier: st
 
 /** Revoke a refresh token where the service has a revoke endpoint. Resolves true when it confirms. */
 export async function revokeOAuthToken(def: OAuthService, refreshToken: string): Promise<boolean> {
+  return revokeTokenAt(def, refreshToken, "refresh_token");
+}
+
+/**
+ * Revoke a grant with the token the service's endpoint takes (OAuthAuth.revokeToken): the refresh token, or an access
+ * token (fetched with the refresh token when none is given). Resolves true when the service confirms.
+ */
+export async function revokeGrant(def: OAuthService, t: { refreshToken?: string; accessToken?: string; label?: string }): Promise<boolean> {
+  if (!def.auth.revokeUrl) return false;
+  if (def.auth.revokeToken !== "access") return t.refreshToken ? revokeTokenAt(def, t.refreshToken, "refresh_token") : false;
+  const access = t.accessToken ?? (t.label ? (await refreshOAuthToken(def, { label: t.label })).token : "");
+  return access ? revokeTokenAt(def, access, "access_token") : false;
+}
+
+async function revokeTokenAt(def: OAuthService, token: string, hint: "refresh_token" | "access_token"): Promise<boolean> {
   if (!def.auth.revokeUrl) return false;
   const { clientId, clientSecret } = requireClient(def);
   const basic = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
   const json = def.auth.revokeBody === "json";
+  const extra = def.auth.tokenHeaders ?? {};
   const res = await currentProviderFetch()(def.auth.revokeUrl, {
     method: "POST",
-    headers: json ? { "Content-Type": "application/json", Accept: "application/json", Authorization: basic } : { "Content-Type": "application/x-www-form-urlencoded", Authorization: basic },
-    body: json ? JSON.stringify({ token: refreshToken }) : new URLSearchParams({ token: refreshToken, token_type_hint: "refresh_token" }),
+    headers: json ? { ...extra, "Content-Type": "application/json", Accept: "application/json", Authorization: basic } : { ...extra, "Content-Type": "application/x-www-form-urlencoded", Authorization: basic },
+    body: json ? JSON.stringify({ token }) : new URLSearchParams({ token, token_type_hint: hint }),
     redirect: "manual",
     signal: AbortSignal.timeout(30_000),
   });
@@ -177,7 +214,9 @@ async function doRefresh(def: OAuthService, label: string): Promise<{ token: str
     const token = account.secrets?.accessToken ?? "";
     const by = account.service?.config?.reconnectBy;
     const left = by ? Date.parse(by) - Date.now() : NaN;
-    if (!token || !(left > 60_000)) throw new Error(reconnectMessage(def, label, by));
+    // A token with no recorded expiry (a service that does not track reconnects, e.g. Notion's non-expiring tokens) is used as is.
+    const expired = by ? !(left > 60_000) : Boolean(def.auth.trackReconnect);
+    if (!token || expired) throw new Error(reconnectMessage(def, label, by));
     const renew = def.auth.refreshAccessToken;
     const issued = Date.parse(account.service?.config?.tokenIssuedAt ?? "");
     if (renew && Number.isFinite(issued) && Date.now() - issued >= renew.minAgeMs) {
@@ -186,15 +225,17 @@ async function doRefresh(def: OAuthService, label: string): Promise<{ token: str
         const now = Date.now();
         const config = { tokenIssuedAt: new Date(now).toISOString(), ...(t.expires_in ? { reconnectBy: new Date(now + t.expires_in * 1000).toISOString() } : {}) };
         await replaceServiceAccessToken(label, token, { accessToken: t.access_token, config });
-        const exp = t.expires_in ? now + t.expires_in * 1000 : Date.parse(by!);
+        const exp = t.expires_in ? now + t.expires_in * 1000 : by ? Date.parse(by) : now + 3_600_000;
         cache.set(label, { token: t.access_token, exp });
         return { token: t.access_token, expiresInSec: Math.floor((exp - now) / 1000) };
       } catch {
         // Keep the current token while it is still valid; the next use tries again.
       }
     }
-    cache.set(label, { token, exp: Date.parse(by!) });
-    return { token, expiresInSec: Math.floor(left / 1000) };
+    // Without a recorded expiry the token is cached for an hour and checked again after that.
+    const exp = by ? Date.parse(by) : Date.now() + 3_600_000;
+    cache.set(label, { token, exp });
+    return { token, expiresInSec: Math.floor((exp - Date.now()) / 1000) };
   }
   const candidates = [...new Set([stored, unsaved.get(label)].filter((x): x is string => !!x))];
   let t: OAuthTokens | undefined;
