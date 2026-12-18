@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SERVICES } from "@/lib/services/index";
 import { SERVICE_CATEGORIES, type ServiceDef } from "@/lib/services/types";
+import { signupEnabled } from "@/lib/signup";
 import { operator, OperatorStatement } from "./operator";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,38 @@ function servicesByCategory(): { category: string; services: ServiceDef[] }[] {
 }
 
 const hasWrites = (s: ServiceDef) => s.tools.some((t) => t.level === "write");
+
+/** Shown only while the launch news sign-up (CROSSDRIVE_SIGNUP=on) is on for this instance. */
+function NewsPrivacy({ op }: { op: ReturnType<typeof operator> }) {
+  return (
+    <>
+      <h2 id="news">Product news sign-up</h2>
+      <p>
+        The home page of this instance has an optional form to get Crossdrive news. If you use it, the operator keeps:
+      </p>
+      <ul>
+        <li>your e-mail address, encrypted at rest;</li>
+        <li>the wording and version of the consent you gave, and when you gave it;</li>
+        <li>optionally, a short campaign name from the link you followed (for example a newsletter or a social network).</li>
+      </ul>
+      <p>
+        Your IP address is not stored: to slow down abuse, only a keyed hash of it is kept with a count for the current
+        hour. No tracking pixels are used, and the list is not sold or shared.
+      </p>
+      <p>
+        <strong>Why:</strong> to send Crossdrive release notes, security fixes and occasional product updates.{" "}
+        <strong>Legal basis:</strong> your consent, which you can withdraw at any time.{" "}
+        <strong>Retention:</strong> until you unsubscribe. After that your address is removed and only an anonymised
+        record (a keyed hash of the address and the dates) is kept, so you are not added again without fresh consent.
+      </p>
+      <p>
+        <strong>Unsubscribe:</strong> use the unsubscribe link in any message, or contact the operator
+        {op.contact ? <> at {op.contact}</> : <> (see above)</>} to have your address removed or to ask what is held about
+        you.
+      </p>
+    </>
+  );
+}
 
 export default function Privacy() {
   const op = operator();
@@ -224,6 +257,8 @@ export default function Privacy() {
           on the platform&apos;s apps page, which takes effect at once.
         </li>
       </ol>
+
+      {signupEnabled() && <NewsPrivacy op={op} />}
 
       <h2>Retention</h2>
       <p>

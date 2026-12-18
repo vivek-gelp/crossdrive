@@ -75,6 +75,7 @@ async function schedulePost(account: string, sendAt: string, text = "Launch post
 }
 
 beforeEach(async () => {
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
   process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
   process.env.VAULT_JWT_SECRET = Buffer.alloc(32, 7).toString("base64");
   process.env.VAULT_BASE_URL = BASE;
@@ -90,6 +91,7 @@ beforeEach(async () => {
   tools = collect((s) => registerServiceTools(s, { full: true, services: ["slack", "telegram"] }));
 });
 afterEach(() => {
+  delete process.env.VAULT_ALLOWED_EMAILS;
   setProviderFetch(undefined);
   setProviderSleep(undefined);
   setStore(undefined);
@@ -180,6 +182,33 @@ describe("the dispatcher route", () => {
     expect(r.failed.map((f) => f.id)).toEqual([q.approvalId]);
     expect(posts()).toBe(0);
     expect((await listOutbox("direct"))[0]).toMatchObject({ state: "failed" });
+  });
+
+  it("an item pre-approved on a write-level account goes back to the owner when the level is lowered to approve", async () => {
+    const at = inMinutes(3);
+    const q = await schedulePost("direct", at);
+    await upsertAccount(acct("direct", "approve"));
+    const r = await dispatchDue({ now: new Date(Date.parse(at) + 1000) });
+    expect(r.sent).toEqual([]);
+    expect(posts()).toBe(0);
+    const row = (await listOutbox("direct"))[0]!;
+    expect(row).toMatchObject({ id: q.approvalId, state: "pending" });
+    expect(row.sendAt).toBeUndefined();
+    expect((await readAudit(5)).map((e) => e.tool)).toContain("outbox_held");
+    // A later tick does nothing more; the owner's approval sends it once.
+    await dispatchDue({ now: new Date(Date.parse(at) + 60_000) });
+    expect(posts()).toBe(0);
+    await approveItem("direct", q.approvalId as string, OWNER);
+    expect(posts()).toBe(1);
+  });
+
+  it("an item the owner approved for its time is still sent on an approve-level account, also when the owner is the requester", async () => {
+    const at = inMinutes(30);
+    const q = await schedulePost("acme", at);
+    await approveItem("acme", q.approvalId as string, "agent@example.com");
+    const r = await dispatchDue({ now: new Date(Date.parse(at) + 1000) });
+    expect(r.sent.map((s) => s.id)).toEqual([q.approvalId]);
+    expect(posts()).toBe(1);
   });
 
   it("the oldest due item goes first", async () => {

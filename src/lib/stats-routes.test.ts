@@ -20,6 +20,7 @@ const { StatsView } = await import("../../app/stats/view");
 
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
   for (const k of ["VAULT_JWT_SECRET", "VAULT_BASE_URL", "CRON_SECRET", "BLOB_READ_WRITE_TOKEN"]) saved[k] = process.env[k];
   process.env.VAULT_JWT_SECRET = Buffer.alloc(32, 9).toString("base64");
   process.env.VAULT_BASE_URL = "http://crossdrive.test";
@@ -29,6 +30,7 @@ beforeEach(() => {
   setStore(undefined);
 });
 afterEach(() => {
+  delete process.env.VAULT_ALLOWED_EMAILS;
   for (const [k, v] of Object.entries(saved)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -86,6 +88,15 @@ describe("/stats page", () => {
 });
 
 describe("/api/stats/compact", () => {
+  it("does not exist without CRON_SECRET", async () => {
+    expect((await COMPACT(new Request("http://crossdrive.test/api/stats/compact"))).status).toBe(404);
+  });
+  it("refuses a wrong bearer of any length", async () => {
+    process.env.CRON_SECRET = "cron-secret-value";
+    for (const auth of ["Bearer cron-secret-valuX", "Bearer x", "cron-secret-value"]) {
+      expect((await COMPACT(new Request("http://crossdrive.test/api/stats/compact", { headers: { authorization: auth } }))).status).toBe(401);
+    }
+  });
   it("requires the cron bearer when CRON_SECRET is set", async () => {
     process.env.CRON_SECRET = "cron-secret-value";
     expect((await COMPACT(new Request("http://crossdrive.test/api/stats/compact"))).status).toBe(401);

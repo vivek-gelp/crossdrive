@@ -26,7 +26,10 @@ monthly fee: Crossdrive keeps the queue, and a small timer you already run (n8n,
    first. Before each send it re-reads the account (a label that is gone, belongs to another service or is back at
    Read only fails the item, nothing is sent), runs `plan()` again and then sends. The audit entry names who approved
    it (the owner, or the requester on a "Can act directly" account), who asked for it, the approval id and the
-   planned time.
+   planned time. An item that was scheduled on a "Can act directly" account without your approval is only sent while
+   the account is still at that level: if you lowered it to "Ask me first" since, the tick sends nothing and moves the
+   item back to **waiting for you** (without its time, with a note saying why; `held` in the tick's answer, audited as
+   `outbox_held`). Approve sends it then; reject drops it. Items you approved yourself for their time are sent as before.
 6. Without `sendAt` everything behaves exactly as before. `dryRun=true` with `sendAt` only previews.
 
 **Precision:** a post goes out on the first tick at or after its time. With a 5-minute timer that is up to about 5

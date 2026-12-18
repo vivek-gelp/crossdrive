@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { googleClientProblem, jwtEnv } from "./config";
+import { googleClientProblem, isAllowedEmail, jwtEnv } from "./config";
 import { issueAdminSession, verifyAdminSession, TTL } from "./jwt";
 import { OAuthError } from "./oauth";
 
@@ -51,7 +51,8 @@ export async function adminEmail(): Promise<string | null> {
   const token = jar.get(ADMIN_COOKIE)?.value;
   if (!token) return null;
   try {
-    return (await verifyAdminSession(jwtEnv(), token)).email;
+    const email = (await verifyAdminSession(jwtEnv(), token)).email;
+    return isAllowedEmail(email) ? email : null;
   } catch {
     return null;
   }
@@ -61,6 +62,23 @@ export async function adminCookieHeader(email: string): Promise<string> {
   const token = await issueAdminSession(jwtEnv(), { email });
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   return `${ADMIN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TTL.admin}${secure}`;
+}
+
+/** Set-Cookie value that ends the admin session (same attributes as adminCookieHeader). */
+export function clearAdminCookieHeader(): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+/**
+ * Connect start routes are top-level GET links that issue a signed state and send the browser to a provider. A link on
+ * another site would carry the Lax admin cookie, so a request marked `Sec-Fetch-Site: cross-site` goes back to
+ * /connect without starting anything (same-origin, none and a missing header pass).
+ */
+export function crossSiteStart(req: Request): NextResponse | null {
+  if ((req.headers.get("sec-fetch-site") ?? "").trim().toLowerCase() !== "cross-site") return null;
+  const msg = "That link came from another site. Start the connection again from this page.";
+  return NextResponse.redirect(new URL(`/connect?error=${encodeURIComponent(msg)}`, new URL(req.url).origin), { status: 303, headers: { "Cache-Control": "no-store" } });
 }
 
 export function htmlError(status: number, message: string): NextResponse {

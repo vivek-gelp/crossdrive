@@ -30,12 +30,14 @@ const BASE = "https://vault.example.com";
 let saved: { secret?: string; base?: string };
 
 beforeEach(() => {
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
   saved = { secret: process.env.VAULT_JWT_SECRET, base: process.env.VAULT_BASE_URL };
   process.env.VAULT_JWT_SECRET = randomBytes(32).toString("base64");
   process.env.VAULT_BASE_URL = BASE;
   setStore(undefined); // a fresh in-memory store (with create-if-absent) for the single-use markers
 });
 afterEach(() => {
+  delete process.env.VAULT_ALLOWED_EMAILS;
   if (saved.secret === undefined) delete process.env.VAULT_JWT_SECRET;
   else process.env.VAULT_JWT_SECRET = saved.secret;
   if (saved.base === undefined) delete process.env.VAULT_BASE_URL;

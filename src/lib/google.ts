@@ -136,8 +136,13 @@ export async function verifyGoogleIdToken(idToken: string): Promise<{ email: str
     issuer: ["https://accounts.google.com", "accounts.google.com"],
     audience: clientId,
   });
+  return emailFromIdTokenPayload(payload);
+}
+
+/** The lower-cased email of a verified ID token payload; Google must say `email_verified: true`. */
+export function emailFromIdTokenPayload(payload: Record<string, unknown>): { email: string; sub: string } {
   const email = typeof payload.email === "string" ? payload.email.toLowerCase() : undefined;
-  if (!email || payload.email_verified === false) throw new Error("Google ID token has no verified email");
+  if (!email || payload.email_verified !== true) throw new Error("Google ID token has no verified email");
   return { email, sub: String(payload.sub) };
 }
 

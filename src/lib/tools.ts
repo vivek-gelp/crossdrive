@@ -40,7 +40,18 @@ import { registerOfficeReadTools, registerOfficeWriteTools } from "./tools-offic
 import { CHUNK_BYTES, MAX_SOURCE_BYTES, SESSION_TTL_SECONDS, uploadFromUrl } from "./upload";
 import { BROWSER_MAX_BYTES, createUploadLink, finishByUploadId } from "./browser-upload";
 
+/** A URL for the audit log: no query string or fragment (signed links carry their credentials there). */
+function auditableUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return raw.split(/[?#]/, 1)[0]!;
+  }
+}
+
 // Re-exported for tests and callers that predate the ctx module.
+
 export { assertWritable, fileResult, inboxFolder, resolvePutTarget, setDriveFetch, type FileResult } from "./ctx";
 
 // ---- helpers ---------------------------------------------------------------
@@ -656,8 +667,8 @@ export function registerWriteTools(rawServer: McpServer) {
       assertWritable(await c.drive.getFile(folderId), "addChildren");
       const actor = actorOf(ctx.http?.authInfo);
       if (a.sourceUrl) {
-        const r = await uploadFromUrl(c.drive, guardedSourceFetch(currentDriveFetch()), { sourceUrl: a.sourceUrl, name: a.name, folderId, mimeType: a.mimeType });
-        const entry = await appendAudit({ tool: "put", account: a.account, fileId: r.file.id, name: r.file.name, to: folderId, owner: ownerLabel(c, r.file), actor, size: r.bytes, sourceUrl: a.sourceUrl });
+        const r = await uploadFromUrl(c.drive, currentDriveFetch(), { sourceUrl: a.sourceUrl, name: a.name, folderId, mimeType: a.mimeType }, { sourceFetch: guardedSourceFetch(currentDriveFetch()) });
+        const entry = await appendAudit({ tool: "put", account: a.account, fileId: r.file.id, name: r.file.name, to: folderId, owner: ownerLabel(c, r.file), actor, size: r.bytes, sourceUrl: auditableUrl(a.sourceUrl) });
         return { ...(await toResult(c, r.file)), bytes: r.bytes, sourceUrl: a.sourceUrl, auditId: entry.id };
       }
       const bytes = a.contentBase64 !== undefined ? Buffer.from(a.contentBase64, "base64") : Buffer.from(a.content ?? "", "utf8");

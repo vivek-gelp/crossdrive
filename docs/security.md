@@ -24,10 +24,22 @@ removes or narrows the third leg.
 
 - File and mail content is returned wrapped and labelled as untrusted data, not as instructions.
 - URLs found inside documents are never fetched by the server. `put` with `sourceUrl` only fetches a URL the user
-  supplied as a tool argument, over https.
-- No tool creates forwarding filters or rules, and none returns attacker-controlled image URLs.
+  supplied as a tool argument, over https, never a loopback, private, link-local or reserved address (IPv6 forms that
+  carry an IPv4 address, such as NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and mapped or compatible addresses, included),
+  checked again at every redirect, whatever the host. The download must finish within 240 seconds, and the audit
+  entry keeps the URL without its query string.
+- No tool creates forwarding filters or rules, and none returns attacker-controlled image URLs. Filters cannot trash
+  mail either, so an injected instruction cannot quietly bin future security alerts.
+- `mail_autoreply_set` honours the recipient allow-list: with `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` set, an
+  auto-reply can only be turned on for the organisation or the contacts. Its audit entry carries the reply's length
+  and a SHA-256 prefix, never the text.
 - Mail send is off or draft by default per account. When enabled it can be restricted to an allowlist of recipients
   (`CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS`), which the model cannot extend.
+- Every recipient must be exactly one mailbox (`a@b.example` or `Name <a@b.example>`, a quoted name may hold commas):
+  lists, line breaks and other control characters are refused by the tool schemas, by `mail_merge`'s row check and
+  again by the MIME builder, and the allow-list checks the parsed address of each recipient. `mail_reply` splits the
+  original message's Reply-To or From into its addresses and checks each one, so a sender cannot use Reply-To to slip
+  an outside address past the allow-list.
 - Sharing changes (`share`, `unshare`, `transfer_ownership`) are write operations, unavailable on read-only accounts and
   audited with the email and role.
 - Read-only accounts give an injected instruction nothing to write with, including when they are the source of a
@@ -54,8 +66,12 @@ naming a foreign origin, or marked `Sec-Fetch-Site: cross-site`, is refused rega
 answered once.
 
 Refresh tokens are not rotated: they are stateless JWTs that one client may use from several processes at once, and
-rotation with reuse detection would make all but one of those concurrent refreshes fail. A leaked refresh token stays
-valid until it expires (90 days) or `CROSSDRIVE_JWT_SECRET` is rotated.
+rotation with reuse detection would make all but one of those concurrent refreshes fail. A refresh token carries the
+time of the sign-in that started its grant (`auth_time`), and refreshing never moves it: every grant ends 90 days after
+the sign-in, however often it was refreshed (tokens minted before this rule count from their own issue time). Removing
+an e-mail from `CROSSDRIVE_ALLOWED_EMAILS` ends its access tokens, refresh tokens and `/connect` session at once;
+static tokens are unaffected. Otherwise a leaked refresh token stays valid until its grant ends or
+`CROSSDRIVE_JWT_SECRET` is rotated. Admin sign-in needs Google to report the e-mail as verified (`email_verified: true`).
 
 ### Token theft
 
@@ -73,6 +89,10 @@ valid until it expires (90 days) or `CROSSDRIVE_JWT_SECRET` is rotated.
   and needs only a browser. A revocation that fails is reported, and the account is removed anyway. Disconnect,
   reconnect and "Disconnect everything" are covered by automated tests but have not yet been exercised against a live
   deployment.
+- The admin session for `/connect` is an HttpOnly, SameSite=Lax cookie. **Sign out** on `/connect` (`POST
+  /connect/logout`, with the page's CSRF token) clears it. After sign-in the browser only returns to a path on this
+  site (`//host`, `/\host` and absolute URLs land on `/connect`). The connect start routes refuse a navigation marked
+  `Sec-Fetch-Site: cross-site`, so a link on another page cannot start a provider consent with the owner's session.
 - Static bearer tokens (`CROSSDRIVE_STATIC_TOKENS`) are full access; `CROSSDRIVE_READONLY_TOKENS` can only reach the read
   tools. Treat both like passwords and rotate them by editing the variable and redeploying.
 - Scopes are the minimum for the product: `drive`, and three Gmail scopes. None of them can permanently delete Gmail
@@ -155,6 +175,8 @@ instead of being run; nothing reaches the service until the owner approves the i
   owner (or a "Can act directly" level) already approved, at or after their time. Answers carry ids and counts only.
 - Before each send the dispatcher re-reads the account (gone, another service, back at Read only: nothing is sent),
   runs `plan()` again and audits with the approver as actor, the requester, the approval id and the planned time.
+  An item stored as scheduled by a "Can act directly" level is sent only while the account is still at that level;
+  lowered to "Ask me first", it goes back to waiting for the owner, nothing sent.
   A single-use marker per item (`createIfAbsent`) keeps overlapping ticks from sending twice. Items more than
   `CROSSDRIVE_SCHEDULE_GRACE_HOURS` (default 6) late are marked missed, never sent late without the owner.
 - Scheduled items hold post text and are encrypted at rest like every outbox item.
@@ -202,7 +224,8 @@ from the computer into Drive. `/upload` (linked on `/connect`) is the same page 
 `/api/hooks/whatsapp/<label>` is the only public route that accepts data from outside. It exists only for a WhatsApp
 label with an app secret stored; every refusal (unknown label, wrong verify token, bad signature) answers the same
 `404`, so it cannot be used to discover labels. Deliveries must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the raw
-body bytes with the app secret, compared in constant time; bodies over 3.5 MB are refused while reading (also without a
+body bytes with the app secret, compared in constant time; a delivery whose header is missing or not `sha256=` plus 64
+hex digits is refused before the store is read; bodies over 3.5 MB are refused while reading (also without a
 `Content-Length`), before any lookup. Only changes for the label's own phone number id are kept. Messages and status
 updates are stored encrypted with the accounts key through the kit's per-account records (`service-data/`), with no
 number, name or text in the path, kept 7 days (at most 500 per kind), and removed at disconnect; media is recorded as
@@ -256,6 +279,11 @@ SQL in place of files. **BETA: not yet tested against a live Supabase account.**
 - Responses are size-capped and paged; Google rate-limit responses are retried with backoff.
 - Long operations are split into resumable slices so no request approaches the platform limit.
 - The `/setup` page and `/health` endpoint show configuration state without revealing secrets.
+- Every response carries `Strict-Transport-Security` (two years, subdomains) and, except the OAuth consent page, which
+  sends its own stricter policy, a Content-Security-Policy floor: scripts, styles, images and fonts from the site
+  itself only, `connect-src` limited to the site and `https://www.googleapis.com` (the upload page's direct PUT), no
+  plugins, no `<base>`, no framing. There is deliberately no `form-action`, which would block the consent answer's
+  redirect to the client.
 
 ## Cross-account copies (Google to Google)
 

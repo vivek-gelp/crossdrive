@@ -1183,6 +1183,12 @@ export function AdminView(p: AdminViewProps) {
         <p className="lede">
           Signed in as <b>{email}</b> to manage this instance.
         </p>
+        <form method="post" action="/connect/logout" className="inline-form">
+          <input type="hidden" name="csrf" value={csrf} />
+          <button type="submit" className="btn">
+            Sign out
+          </button>
+        </form>
       </header>
 
       {p.connected && (

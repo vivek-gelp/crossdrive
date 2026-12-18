@@ -6,6 +6,7 @@
  * code before any Google call, never only through tool annotations.
  */
 import { env } from "./config";
+import { parseMailbox } from "./mime";
 import { accountMail, accountMode, getAccount, type Account } from "./store";
 
 /** Structural on purpose: labels are free-form strings. */
@@ -64,15 +65,17 @@ export function allowedRecipients(): string[] {
     .filter(Boolean);
 }
 
-/** Bare lower-cased address of `Name <a@b>` or `a@b`. */
+/** Bare lower-cased address of one mailbox (`Name <a@b>` or `a@b`); for anything else the trimmed input, lower-cased (never allowed). */
 export function bareAddress(addr: string): string {
-  const m = /<([^<>]+)>\s*$/.exec(addr);
-  return (m ? m[1]! : addr).trim().toLowerCase();
+  return (parseMailbox(addr)?.address ?? addr).trim().toLowerCase();
 }
 
+/** True when `addr` is exactly one mailbox and (with an allow-list) its parsed address is on it. */
 export function recipientAllowed(addr: string, allow: string[]): boolean {
+  const mb = parseMailbox(addr);
+  if (!mb) return false;
   if (allow.length === 0) return true;
-  const a = bareAddress(addr);
+  const a = mb.address.toLowerCase();
   const domain = a.slice(a.lastIndexOf("@"));
   return allow.some((x) => (x.startsWith("@") ? domain === x : a === x));
 }

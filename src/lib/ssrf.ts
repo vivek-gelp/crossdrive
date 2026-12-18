@@ -41,14 +41,43 @@ function v4Blocked(ip: string): boolean {
   );
 }
 
+/** The eight 16-bit groups of an IPv6 address (`::`, a trailing dotted IPv4 and a zone id allowed), or null. */
+function v6Groups(ip: string): number[] | null {
+  let x = ip.toLowerCase().replace(/%.*$/, "");
+  const dotted = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(x);
+  if (dotted) {
+    const p = dotted[2]!.split(".").map(Number);
+    if (p.some((n) => !Number.isInteger(n) || n > 255)) return null;
+    x = `${dotted[1]}${((p[0]! << 8) | p[1]!).toString(16)}:${((p[2]! << 8) | p[3]!).toString(16)}`;
+  }
+  const halves = x.split("::");
+  if (halves.length > 2) return null;
+  const part = (s: string) => (s ? s.split(":") : []);
+  const head = part(halves[0]!);
+  const tail = halves.length === 2 ? part(halves[1]!) : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  if (fill < 0 || (halves.length === 1 && head.length !== 8)) return null;
+  const all = [...head, ...Array<string>(fill).fill("0"), ...tail];
+  if (all.length !== 8 || all.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return all.map((g) => parseInt(g, 16));
+}
+
+const embeddedV4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
 function v6Blocked(ip: string): boolean {
-  const x = ip.toLowerCase();
-  if (x === "::" || x === "::1") return true;
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(x);
-  if (mapped) return v4Blocked(mapped[1]!);
-  if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(x)) return true; // mapped v4 in hex form
-  const first = parseInt(x.split(":")[0] || "0", 16);
-  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
+  const g = v6Groups(ip);
+  if (!g) return true;
+  const [a, b] = g as [number, number];
+  const zeroTo = (n: number) => g.slice(0, n).every((v) => v === 0);
+  // ::/96 (unspecified, loopback, IPv4-compatible): never a public destination.
+  if (zeroTo(6)) return true;
+  // ::ffff:0:0/96 (IPv4-mapped, in any spelling): as the IPv4 address it carries.
+  if (zeroTo(5) && g[5] === 0xffff) return v4Blocked(embeddedV4(g[6]!, g[7]!));
+  // 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64) reach any IPv4 address through a translator; 2002::/16 (6to4) and
+  // 2001::/32 (Teredo) embed one. 100::/64 discard, 2001:db8::/32 documentation.
+  if (a === 0x64 && b === 0xff9b) return true;
+  if (a === 0x2002 || (a === 0x2001 && b === 0) || (a === 0x2001 && b === 0xdb8) || (a === 0x100 && zeroTo(4))) return true;
+  return (a & 0xfe00) === 0xfc00 || (a & 0xffc0) === 0xfe80 || (a & 0xff00) === 0xff00;
 }
 
 /** True for addresses a server-side fetch must never reach. */
@@ -90,19 +119,13 @@ export async function assertPublicHttpsUrl(raw: string | URL): Promise<URL> {
   return url;
 }
 
-function isGoogleApi(url: URL): boolean {
-  return url.protocol === "https:" && (url.hostname === "www.googleapis.com" || url.hostname.endsWith(".googleapis.com"));
-}
-
 /**
- * Wrap `fetchImpl` for uploadFromUrl: requests to Google APIs (the upload
- * session) pass through; any other request is the source download and is
- * checked hop by hop with manual redirects.
+ * Wrap `fetchImpl` for the source download of uploadFromUrl: every hop is checked, with manual redirects. Only the
+ * source goes through it (whatever its host, googleapis.com included); the upload session uses the plain fetch.
  */
 export function guardedSourceFetch(fetchImpl: typeof fetch): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const first = new URL(input instanceof Request ? input.url : String(input));
-    if (isGoogleApi(first)) return fetchImpl(input, init);
     let url = await assertPublicHttpsUrl(first);
     for (let hop = 0; ; hop++) {
       const res = await fetchImpl(url, { ...init, redirect: "manual" });

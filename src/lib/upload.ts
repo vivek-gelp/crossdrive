@@ -17,6 +17,8 @@ export const MULTIPART_LIMIT = 5 * 1024 * 1024;
 export const MAX_SOURCE_BYTES = 200 * 1024 * 1024;
 /** Google keeps a resumable session for about a week. */
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+/** `put sourceUrl` gives up on a source that has not been fully streamed by then (well inside the route's maxDuration). */
+export const SOURCE_TIMEOUT_MS = 240_000;
 
 export interface UploadMeta {
   name: string;
@@ -158,7 +160,17 @@ export interface UrlUploadResult {
 }
 
 /** Fetch an https URL and stream it into a new Drive file without buffering more than one chunk. */
-export async function uploadFromUrl(drive: DriveClient, fetchImpl: FetchLike, a: UrlUploadArgs, opts: { maxBytes?: number; chunkBytes?: number } = {}): Promise<UrlUploadResult> {
+/**
+ * Stream `a.sourceUrl` into a resumable session. `fetchImpl` talks to Drive (the session); `opts.sourceFetch` (the
+ * SSRF-guarded fetch in production, default `fetchImpl`) only downloads the source. The whole transfer must finish
+ * within `opts.timeoutMs` (default SOURCE_TIMEOUT_MS), else the source is aborted and no file is created.
+ */
+export async function uploadFromUrl(
+  drive: DriveClient,
+  fetchImpl: FetchLike,
+  a: UrlUploadArgs,
+  opts: { maxBytes?: number; chunkBytes?: number; sourceFetch?: FetchLike; timeoutMs?: number } = {},
+): Promise<UrlUploadResult> {
   let url: URL;
   try {
     url = new URL(a.sourceUrl);
@@ -167,7 +179,30 @@ export async function uploadFromUrl(drive: DriveClient, fetchImpl: FetchLike, a:
   }
   if (url.protocol !== "https:") throw new Error("sourceUrl must use https");
   const maxBytes = opts.maxBytes ?? MAX_SOURCE_BYTES;
-  const res = await fetchImpl(url, { redirect: "follow" });
+  const timeoutMs = opts.timeoutMs ?? SOURCE_TIMEOUT_MS;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new Error("source timeout")), timeoutMs);
+  try {
+    return await fromSource(drive, fetchImpl, opts.sourceFetch ?? fetchImpl, url, a, maxBytes, opts.chunkBytes, abort.signal);
+  } catch (e) {
+    if (abort.signal.aborted) throw new Error(`sourceUrl did not finish within ${Math.round(timeoutMs / 1000)} s; nothing was saved. Use a faster source, or upload_begin for large files.`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fromSource(
+  drive: DriveClient,
+  fetchImpl: FetchLike,
+  sourceFetch: FetchLike,
+  url: URL,
+  a: UrlUploadArgs,
+  maxBytes: number,
+  chunkBytes: number | undefined,
+  signal: AbortSignal,
+): Promise<UrlUploadResult> {
+  const res = await sourceFetch(url, { redirect: "follow", signal });
   if (!res.ok) throw new Error(`sourceUrl answered ${res.status}`);
   if (!res.body) throw new Error("sourceUrl returned no body");
   const lengthHeader = res.headers.get("content-length");
@@ -182,6 +217,6 @@ export async function uploadFromUrl(drive: DriveClient, fetchImpl: FetchLike, a:
       yield c;
     }
   })();
-  const file = await putToSession(fetchImpl, uploadUrl, counted, { size, chunkBytes: opts.chunkBytes, maxBytes });
+  const file = await putToSession(fetchImpl, uploadUrl, counted, { size, chunkBytes, maxBytes });
   return { file, bytes, contentType };
 }

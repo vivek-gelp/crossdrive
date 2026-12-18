@@ -12,7 +12,7 @@ export interface JwtEnv {
   issuer: string;
 }
 
-export type TokenUse = "client" | "code" | "access" | "refresh" | "state" | "admin" | "consent" | "upload";
+export type TokenUse = "client" | "code" | "access" | "refresh" | "state" | "admin" | "consent" | "upload" | "unsub";
 
 export const TTL = {
   client: 10 * 365 * 24 * 3600,
@@ -23,10 +23,13 @@ export const TTL = {
   admin: 60 * 60,
   consent: 10 * 60,
   upload: 30 * 60,
+  unsub: 5 * 365 * 24 * 3600,
 } as const satisfies Record<TokenUse, number>;
 
 interface IssueOpts {
   now?: number;
+  /** Expire no later than this (seconds); the kind's TTL still applies when it is earlier. */
+  notAfter?: number;
 }
 
 /** Kinds that carry a random `jti`, so a single-use marker can be keyed by it (see once.ts). */
@@ -46,7 +49,7 @@ async function issue(env: JwtEnv, use: TokenUse, claims: Record<string, unknown>
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(env.issuer)
     .setIssuedAt(now)
-    .setExpirationTime(now + TTL[use])
+    .setExpirationTime(Math.min(now + TTL[use], opts?.notAfter ?? Infinity))
     .sign(keyOf(env));
 }
 
@@ -110,12 +113,13 @@ export function verifyAccessToken(env: JwtEnv, token: string) {
   return verify<SessionClaims>(env, "access", token);
 }
 
-export function issueRefreshToken(env: JwtEnv, c: { email: string; client_id: string; scope: string }, opts?: IssueOpts) {
+/** `auth_time`: when the owner signed in for this grant; refreshing never moves it, so the grant ends 90 days after it. */
+export function issueRefreshToken(env: JwtEnv, c: { email: string; client_id: string; scope: string; auth_time?: number }, opts?: IssueOpts) {
   return issue(env, "refresh", c, opts);
 }
 
 export function verifyRefreshToken(env: JwtEnv, token: string) {
-  return verify<SessionClaims>(env, "refresh", token);
+  return verify<SessionClaims & { auth_time?: number }>(env, "refresh", token);
 }
 
 // ---- Google round-trip state + admin session -------------------------------
@@ -195,6 +199,17 @@ export function issueUploadToken(env: JwtEnv, c: UploadLinkClaims, opts?: IssueO
 /** `graceSeconds` accepts an expired link that long past its expiry (only for an upload already under way). */
 export function verifyUploadToken(env: JwtEnv, token: string, opts: { graceSeconds?: number } = {}) {
   return verify<JWTPayload & UploadLinkClaims>(env, "upload", token, opts.graceSeconds ?? 0);
+}
+
+// ---- unsubscribe link (launch news sign-up; /unsubscribe?t=<token>) -------
+
+/** `sub` is the subscriber row's key hash (signup.ts), never the address itself. Long-lived: it sits in sent mail. */
+export function issueUnsubToken(env: JwtEnv, rowHash: string, opts?: IssueOpts) {
+  return issue(env, "unsub", { sub: rowHash }, opts);
+}
+
+export function verifyUnsubToken(env: JwtEnv, token: string) {
+  return verify<JWTPayload & { sub: string }>(env, "unsub", token);
 }
 
 // ---- PKCE ------------------------------------------------------------------
