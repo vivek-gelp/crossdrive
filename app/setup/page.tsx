@@ -295,6 +295,13 @@ export default async function SetupPage() {
           </ul>
         </section>
       )}
+      <p className="muted">
+        Want release and security news for Crossdrive? Sign up at{" "}
+        <a href="https://crossdrive.shiroienergy.com/#news" rel="noopener">
+          https://crossdrive.shiroienergy.com/#news
+        </a>
+        .
+      </p>
       <p className="page-links">
         <Link href="/">Home</Link> · <a href="/connect">Connect</a> · <a href="/health">Health</a>
       </p>

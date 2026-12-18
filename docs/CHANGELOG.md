@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Launch news sign-up (optional, off by default).** `CROSSDRIVE_SIGNUP=on` adds a "Get Crossdrive news" form to the
+  home page: email plus an unticked consent box, a honeypot, same-origin check, 5 attempts per client per hour and 500
+  new sign-ups a day (IP addresses only as an HMAC). One encrypted row per address under `signup/`; the same answer
+  whether or not an address is already listed. `/unsubscribe?t=<token>` (new JWT use `unsub`) asks for confirmation
+  on GET and supports RFC 8058 one-click POST; unsubscribing drops the address and keeps an anonymised suppression
+  row. The owner sees counts on `/signups` and downloads active subscribers with their unsubscribe links from
+  `/signups/export` (CSV, formula cells neutralised). The privacy page describes it while it is on. Refused on the
+  in-memory store. `/setup` links to the news sign-up of the official instance (a plain link; nothing is sent). See
+  `docs/signup.md`.
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the
   field now accepts tokens without the `ntn_`/`secret_` prefix; sees everything you can see, no page sharing), or

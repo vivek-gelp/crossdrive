@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { baseUrl } from "@/lib/config";
+import { signupEnabled } from "@/lib/signup";
+import { NewsSignup } from "./news-signup";
 import { HERO_SENTENCE, HERO_STATIC, HERO_STEP, HERO_WORDS, HOME_SERVICES as SERVICES } from "@/lib/home";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +39,7 @@ const CANNOT = [
   "Change anything without an audit entry",
 ];
 
-export default function Home() {
+export default function Home({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const endpoint = `${baseUrl()}/api/mcp`;
   return (
     <div className="stack" style={{ gap: 40 }}>
@@ -208,6 +210,8 @@ export default function Home() {
           </span>
         </div>
       </section>
+
+      {signupEnabled() && <NewsSignup searchParams={searchParams} />}
     </div>
   );
 }
