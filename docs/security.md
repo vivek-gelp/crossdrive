@@ -25,7 +25,11 @@ removes or narrows the third leg.
 - File and mail content is returned wrapped and labelled as untrusted data, not as instructions.
 - URLs found inside documents are never fetched by the server. `put` with `sourceUrl` only fetches a URL the user
   supplied as a tool argument, over https.
-- No tool creates forwarding filters or rules, and none returns attacker-controlled image URLs.
+- No tool creates forwarding filters or rules, and none returns attacker-controlled image URLs. Filters cannot trash
+  mail either, so an injected instruction cannot quietly bin future security alerts.
+- `mail_autoreply_set` honours the recipient allow-list: with `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` set, an
+  auto-reply can only be turned on for the organisation or the contacts. Its audit entry carries the reply's length
+  and a SHA-256 prefix, never the text.
 - Mail send is off or draft by default per account. When enabled it can be restricted to an allowlist of recipients
   (`CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS`), which the model cannot extend.
 - Every recipient must be exactly one mailbox (`a@b.example` or `Name <a@b.example>`, a quoted name may hold commas):

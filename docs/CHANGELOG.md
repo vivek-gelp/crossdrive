@@ -11,6 +11,11 @@
   check, the allow-list and the MIME builder, which throws rather than pass an unparsed address through.
 - **`mail_reply` checks every Reply-To address.** The original message's Reply-To (or From) is split into its
   addresses, each is checked against the mail mode and the allow-list, and only clean addresses reach the message.
+- **`mail_filter_create` has no `trash` action any more.** A filter that bins future mail let an injected client hide
+  security alerts; archive, labels, mark read and star remain. Existing filters are listed as before.
+- **`mail_autoreply_set` honours the recipient allow-list.** With `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` set, turning an
+  auto-reply on needs `restrictToDomain` or `restrictToContacts` (Outlook: `restrictToDomain`). The audit entry now
+  records the reply's length and a SHA-256 prefix (never the text).
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the
