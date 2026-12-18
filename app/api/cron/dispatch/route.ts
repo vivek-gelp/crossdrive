@@ -54,6 +54,7 @@ async function tick(req: Request) {
         sent: r.sent.map((s) => ({ approvalId: s.id, account: s.label, tool: s.tool, auditId: s.auditId })),
         failed: r.failed.map((f) => ({ approvalId: f.id, account: f.label, tool: f.tool })),
         missed: r.missed.map((m) => ({ approvalId: m.id, account: m.label, tool: m.tool })),
+        held: r.held.map((h) => ({ approvalId: h.id, account: h.label, tool: h.tool })),
         skipped: r.skipped,
         remaining: r.remaining,
         mail: {

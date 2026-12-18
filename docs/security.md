@@ -168,6 +168,8 @@ instead of being run; nothing reaches the service until the owner approves the i
   owner (or a "Can act directly" level) already approved, at or after their time. Answers carry ids and counts only.
 - Before each send the dispatcher re-reads the account (gone, another service, back at Read only: nothing is sent),
   runs `plan()` again and audits with the approver as actor, the requester, the approval id and the planned time.
+  An item stored as scheduled by a "Can act directly" level is sent only while the account is still at that level;
+  lowered to "Ask me first", it goes back to waiting for the owner, nothing sent.
   A single-use marker per item (`createIfAbsent`) keeps overlapping ticks from sending twice. Items more than
   `CROSSDRIVE_SCHEDULE_GRACE_HOURS` (default 6) late are marked missed, never sent late without the owner.
 - Scheduled items hold post text and are encrypted at rest like every outbox item.

@@ -23,6 +23,10 @@
   cookie.
 - **Connect start routes refuse cross-site navigation.** `/connect/start`, the Microsoft, Dropbox, Supabase and kit
   service start routes send a request marked `Sec-Fetch-Site: cross-site` back to `/connect` without starting a consent.
+- **Scheduled kit items follow a later level change.** An item scheduled on a "Can act directly" account (approved by
+  its requester, not by the owner) still went out after the owner lowered the account to "Ask me first". The
+  dispatcher now moves such an item back to waiting for the owner instead (`held` in the tick's answer, audit entry
+  `outbox_held`); items the owner approved on `/outbox` are sent as before.
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the

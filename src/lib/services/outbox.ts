@@ -80,6 +80,8 @@ export interface OutboxItem {
   /** Scheduled items: who approved it for its time (the owner, or the requester on a "Can act directly" account) and when. */
   approvedBy?: string;
   approvedAt?: string;
+  /** true: scheduled on a "Can act directly" account without the owner, sent only while the account stays there; false: the owner approved it. */
+  preApproved?: boolean;
   /** Missed items: when Crossdrive gave up sending it at its time, and why. */
   missedAt?: string;
   missedWhy?: string;
@@ -290,7 +292,7 @@ export async function enqueue(q: QueueInput, now = new Date()): Promise<Queued> 
     createdAt: now.toISOString(),
     expiresAt: new Date(Math.floor(expires / 1000) * 1000).toISOString(),
     ...(q.sendAt ? { sendAt: q.sendAt.at, sendAtGiven: q.sendAt.given } : {}),
-    ...(q.preApproved ? { approvedBy: q.requestedBy, approvedAt: now.toISOString() } : {}),
+    ...(q.preApproved ? { approvedBy: q.requestedBy, approvedAt: now.toISOString(), preApproved: true } : {}),
   };
   const bytes = Buffer.byteLength(JSON.stringify(item));
   if (bytes > OUTBOX_MAX_ITEM_BYTES) {
@@ -445,7 +447,7 @@ async function scheduleApproved(row: OutboxIndex, item: OutboxItem, admin: strin
     const plan = await planWrite(t.def, t.tool, t.account, t.args);
     const { error: _e, triedAt: _t, triedBy: _b, ...rest } = item;
     void [_e, _t, _b];
-    const scheduled: OutboxItem = { ...rest, summary: plan.summary.slice(0, 1000), ...(plan.details ? { details: plan.details } : {}), approvedBy: admin, approvedAt: now.toISOString() };
+    const scheduled: OutboxItem = { ...rest, summary: plan.summary.slice(0, 1000), ...(plan.details ? { details: plan.details } : {}), approvedBy: admin, approvedAt: now.toISOString(), preApproved: false };
     await writeRow(scheduled, "scheduled", row.path);
     const entry = await appendAudit({ tool: "outbox_scheduled", account: item.label, actor: admin, service: item.service, target: item.tool, summary: `approved for ${describeSendAt({ at: item.sendAt!, given: item.sendAtGiven })}; nothing was sent yet`, approvalId: item.id, requestedBy: item.requestedBy, scheduledFor: item.sendAt! });
     return { id: item.id, label: item.label, tool: item.tool, summary: plan.summary, auditId: entry.id, scheduledFor: item.sendAt! };
@@ -531,7 +533,7 @@ export interface OutboxEntry {
 
 const DECIDED: Record<string, OutboxState> = { outbox_reject: "rejected", outbox_cancel: "cancelled", outbox_expired: "expired" };
 /** Bookkeeping entries the overview does not list as decisions (the row itself is listed). */
-const NOT_DECISIONS = new Set(["outbox_scheduled", "outbox_missed"]);
+const NOT_DECISIONS = new Set(["outbox_scheduled", "outbox_missed", "outbox_held"]);
 
 /**
  * The outbox tool's view: rows still in the store (pending, failed, unknown, scheduled, missed; expired ones reported
@@ -579,10 +581,37 @@ export async function outboxOverview(opts: { account?: string; recent?: number }
 
 // ---- the dispatcher -----------------------------------------------------------------
 
+/** Scheduled by the requester on a write-level account, not approved by the owner on /outbox. Older rows have no flag. */
+function selfApproved(item: OutboxItem): boolean {
+  if (item.preApproved !== undefined) return item.preApproved;
+  return item.approvedBy !== undefined && item.approvedBy === item.requestedBy && item.approvedAt === item.createdAt;
+}
+
+/**
+ * A self-approved item whose account was lowered to "Ask me first" since: nothing is sent, and the item goes back to
+ * pending without its time, so the owner approves (sends now) or rejects it on /outbox. The dispatch claim is
+ * released for that decision. True when it was held. A read-only or gone account is left to sendClaimed (failed).
+ */
+async function heldForOwner(row: OutboxIndex, item: OutboxItem): Promise<boolean> {
+  const account = await getAccount(item.label, { fresh: true }).catch(() => undefined);
+  if (!account || accountProvider(account) !== item.service || accountMode(account) !== "approve") return false;
+  const { sendAt, sendAtGiven: _g, approvedBy: _b, approvedAt: _a, preApproved: _p, ...rest } = item;
+  void [_g, _b, _a, _p];
+  const now = Date.now();
+  const why = `Scheduled for ${describeSendAt({ at: sendAt! })} while ${item.label} could act directly; it is now set to "Ask me first", so it was not sent. Approve to send it now, or reject it.`;
+  const held: OutboxItem = { ...rest, expiresAt: new Date(Math.floor((now + OUTBOX_TTL_MS) / 1000) * 1000).toISOString(), error: why, triedAt: new Date(now).toISOString(), triedBy: "crossdrive" };
+  await writeRow(held, "pending", row.path);
+  await release(item.id);
+  await appendAudit({ tool: "outbox_held", account: item.label, actor: "crossdrive", service: item.service, target: item.tool, summary: "held for the owner's approval: the account was lowered to Ask me first; nothing was sent", approvalId: item.id, scheduledFor: sendAt! });
+  return true;
+}
+
 export interface DispatchResult {
   sent: { id: string; label: string; tool: string; auditId: string }[];
   failed: { id: string; label: string; tool: string; error: string }[];
   missed: { id: string; label: string; tool: string }[];
+  /** Scheduled without the owner on a "Can act directly" account that is no longer there: moved back to pending. */
+  held: { id: string; label: string; tool: string }[];
   /** Claimed by another tick, or already gone. */
   skipped: number;
   /** Due items left for the next tick (the time budget ran out). */
@@ -600,7 +629,7 @@ export async function dispatchDue(opts: { now?: Date; budgetMs?: number; clock?:
   const started = clock();
   const budget = opts.budgetMs ?? TICK_BUDGET_MS;
   const graceMs = scheduleGraceMs();
-  const result: DispatchResult = { sent: [], failed: [], missed: [], skipped: 0, remaining: 0 };
+  const result: DispatchResult = { sent: [], failed: [], missed: [], held: [], skipped: 0, remaining: 0 };
   const rows = await listOutbox();
   const late = rows.filter((r) => isLate(r, now, graceMs));
   const after = await sweepMissed(late, now, graceMs);
@@ -623,6 +652,10 @@ export async function dispatchDue(opts: { now?: Date; budgetMs?: number; clock?:
     if (!item) {
       await release(r.id);
       result.skipped++;
+      continue;
+    }
+    if (selfApproved(item) && (await heldForOwner(r, item))) {
+      result.held.push({ id: r.id, label: r.label, tool: r.tool });
       continue;
     }
     try {
