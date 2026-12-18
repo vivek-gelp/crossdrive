@@ -275,6 +275,11 @@ SQL in place of files. **BETA: not yet tested against a live Supabase account.**
 - Responses are size-capped and paged; Google rate-limit responses are retried with backoff.
 - Long operations are split into resumable slices so no request approaches the platform limit.
 - The `/setup` page and `/health` endpoint show configuration state without revealing secrets.
+- Every response carries `Strict-Transport-Security` (two years, subdomains) and, except the OAuth consent page, which
+  sends its own stricter policy, a Content-Security-Policy floor: scripts, styles, images and fonts from the site
+  itself only, `connect-src` limited to the site and `https://www.googleapis.com` (the upload page's direct PUT), no
+  plugins, no `<base>`, no framing. There is deliberately no `form-action`, which would block the consent answer's
+  redirect to the client.
 
 ## Cross-account copies (Google to Google)
 

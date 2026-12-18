@@ -34,6 +34,10 @@
   tokens carry the original sign-in time (`auth_time`), so a grant ends 90 days after the sign-in instead of sliding
   with every refresh; tokens issued before this release count from their issue time. Google sign-in needs
   `email_verified: true` (a missing claim no longer passes).
+- **HSTS and a Content-Security-Policy floor on every page.** `Strict-Transport-Security: max-age=63072000;
+  includeSubDomains`, and a CSP that allows only the site's own scripts, styles, images and fonts and connections to
+  the site and `www.googleapis.com` (browser uploads). The OAuth consent page keeps its own stricter CSP.
+- **Dependencies:** `pnpm.overrides` pin `cross-spawn` to `^7.1.1` and `minimatch` to `^11.0.10`; `pnpm audit` is clean.
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the
