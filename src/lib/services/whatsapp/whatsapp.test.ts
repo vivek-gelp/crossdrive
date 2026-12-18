@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { z } from "zod";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { disconnectAccount } from "../../accounts";
 import { readAudit } from "../../audit";
 import { setProviderFetch, setProviderSleep } from "../../providers/env";
@@ -369,6 +369,23 @@ describe("webhook", () => {
     expect(w.open).toBe(true);
     expect(wa.requests).toHaveLength(0);
     expect(signatureValid(raw, sign(raw).toUpperCase().replace("SHA256", "sha256"), APP_SECRET)).toBe(true);
+  });
+
+  it("refuses a missing or malformed signature header with 404 before looking up the account", async () => {
+    const raw = delivery({ messages: [text("wamid.webhook0000009", "Hi")] });
+    const store = getStore();
+    const reads = vi.spyOn(store, "read");
+    const lists = vi.spyOn(store, "listPaths");
+    try {
+      for (const sig of [null, "sha256=abc", "sha1=" + "0".repeat(40), "sha256=" + "g".repeat(64), "sha256=" + "0".repeat(65), "sha256=" + "0".repeat(63)]) {
+        expect((await post("acme", raw, sig)).status, String(sig)).toBe(404);
+      }
+      expect(reads).not.toHaveBeenCalled();
+      expect(lists).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+      lists.mockRestore();
+    }
   });
 
   it("checks the signature over the raw bytes, not a re-encoded string", async () => {

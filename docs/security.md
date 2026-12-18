@@ -224,7 +224,8 @@ from the computer into Drive. `/upload` (linked on `/connect`) is the same page 
 `/api/hooks/whatsapp/<label>` is the only public route that accepts data from outside. It exists only for a WhatsApp
 label with an app secret stored; every refusal (unknown label, wrong verify token, bad signature) answers the same
 `404`, so it cannot be used to discover labels. Deliveries must carry `X-Hub-Signature-256`, an HMAC-SHA256 of the raw
-body bytes with the app secret, compared in constant time; bodies over 3.5 MB are refused while reading (also without a
+body bytes with the app secret, compared in constant time; a delivery whose header is missing or not `sha256=` plus 64
+hex digits is refused before the store is read; bodies over 3.5 MB are refused while reading (also without a
 `Content-Length`), before any lookup. Only changes for the label's own phone number id are kept. Messages and status
 updates are stored encrypted with the accounts key through the kit's per-account records (`service-data/`), with no
 number, name or text in the path, kept 7 days (at most 500 per kind), and removed at disconnect; media is recorded as
