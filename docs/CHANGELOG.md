@@ -46,6 +46,8 @@
   does), the whole download must finish within 240 s, and the audit entry drops the URL's query string and fragment.
 - **WhatsApp webhook: signature format checked first.** A delivery without a well-formed `X-Hub-Signature-256`
   (`sha256=` and 64 hex digits) gets the usual 404 before any store lookup.
+- **CI actions pinned to commit SHAs** (`actions/checkout`, `pnpm/action-setup`, `actions/setup-node`, with the
+  version in a comment), so a moved tag cannot change what runs.
 - **Dependencies:** `pnpm.overrides` pin `cross-spawn` to `^7.1.1` and `minimatch` to `^11.0.10`; `pnpm audit` is clean.
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
