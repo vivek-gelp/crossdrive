@@ -24,7 +24,10 @@ removes or narrows the third leg.
 
 - File and mail content is returned wrapped and labelled as untrusted data, not as instructions.
 - URLs found inside documents are never fetched by the server. `put` with `sourceUrl` only fetches a URL the user
-  supplied as a tool argument, over https.
+  supplied as a tool argument, over https, never a loopback, private, link-local or reserved address (IPv6 forms that
+  carry an IPv4 address, such as NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and mapped or compatible addresses, included),
+  checked again at every redirect, whatever the host. The download must finish within 240 seconds, and the audit
+  entry keeps the URL without its query string.
 - No tool creates forwarding filters or rules, and none returns attacker-controlled image URLs. Filters cannot trash
   mail either, so an injected instruction cannot quietly bin future security alerts.
 - `mail_autoreply_set` honours the recipient allow-list: with `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` set, an

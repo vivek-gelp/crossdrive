@@ -40,6 +40,10 @@
 - **The visit counter has a daily cap.** At most about 20,000 views are recorded per UTC day (claimed in slots of 100
   with createIfAbsent, removed at compaction); past it views are silently not counted, so junk traffic cannot fill
   the store.
+- **`put sourceUrl` hardening.** The SSRF guard also refuses NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4
+  (`2002::/16`), Teredo, documentation and IPv4-compatible or mapped IPv6 addresses in any spelling (`::7f00:1`,
+  `::ffff:127.0.0.1`). A source on a `googleapis.com` host no longer skips the redirect checks (only the upload session
+  does), the whole download must finish within 240 s, and the audit entry drops the URL's query string and fragment.
 - **Dependencies:** `pnpm.overrides` pin `cross-spawn` to `^7.1.1` and `minimatch` to `^11.0.10`; `pnpm audit` is clean.
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
