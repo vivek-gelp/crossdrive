@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@mtcute/node": "0.32.8",
     "@vercel/blob": "^2.9.0",
     "jose": "^6.2.18",
