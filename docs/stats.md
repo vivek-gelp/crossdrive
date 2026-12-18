@@ -83,7 +83,7 @@ Each counted view writes one empty row `stats/events/<day>/<id>~<page>~<token>~<
 Thirty minutes after UTC midnight a day is closed; compaction then folds its events, in a fixed order, into
 `stats/days/<day>.json`, created only if absent, and deletes the events afterwards. Two overlapping compactions see the
 same closed set and the first create wins, so nothing is counted twice or lost. Compaction runs when `/stats` is
-opened and from a daily Vercel cron (`/api/stats/compact`, 00:47 UTC; when `CRON_SECRET` is set it accepts only
+opened and from a daily Vercel cron (`/api/stats/compact`, 00:47 UTC; it exists only when `CRON_SECRET` is set, and then accepts only
 Vercel's cron call). It also deletes aggregates older than 400 days. These rows are Crossdrive's own bookkeeping, not
 your files.
 

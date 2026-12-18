@@ -13,6 +13,7 @@
  * call time. On Vercel Blob every tick would use metered operations, so, like visit stats, scheduling is offered only
  * when the store is Supabase (or memory, in tests and local runs).
  */
+import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { docsUrl } from "../brand";
 import { env } from "../config";
@@ -39,6 +40,13 @@ export function scheduleGraceMs(src: Record<string, string | undefined> = proces
 export function cronSecret(src: Record<string, string | undefined> = process.env): string | undefined {
   const s = src.CRON_SECRET?.trim();
   return s ? s : undefined;
+}
+
+/** `Authorization: Bearer <CRON_SECRET>`, compared in constant time. */
+export function cronAuthorised(req: Request, secret: string): boolean {
+  const got = Buffer.from(req.headers.get("authorization") ?? "");
+  const want = Buffer.from(`Bearer ${secret}`);
+  return got.length === want.length && timingSafeEqual(got, want);
 }
 
 export function storeSupportsScheduling(kind: StoreKind): boolean {
