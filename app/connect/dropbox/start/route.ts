@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminEmail, htmlError } from "@/lib/http";
+import { adminEmail, crossSiteStart, htmlError } from "@/lib/http";
 import { connectStartUrl } from "@/lib/providers/connect";
 import { loadAccounts } from "@/lib/store";
 
@@ -14,6 +14,8 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
  * An existing label is only replaced when reconnect=1 (the card's Reconnect button).
  */
 export async function GET(req: Request) {
+  const crossSite = crossSiteStart(req);
+  if (crossSite) return crossSite;
   const url = new URL(req.url);
   const label = (url.searchParams.get("label") ?? "").trim().toLowerCase();
   const reconnect = url.searchParams.get("reconnect") === "1";

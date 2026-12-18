@@ -63,6 +63,23 @@ export async function adminCookieHeader(email: string): Promise<string> {
   return `${ADMIN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TTL.admin}${secure}`;
 }
 
+/** Set-Cookie value that ends the admin session (same attributes as adminCookieHeader). */
+export function clearAdminCookieHeader(): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+/**
+ * Connect start routes are top-level GET links that issue a signed state and send the browser to a provider. A link on
+ * another site would carry the Lax admin cookie, so a request marked `Sec-Fetch-Site: cross-site` goes back to
+ * /connect without starting anything (same-origin, none and a missing header pass).
+ */
+export function crossSiteStart(req: Request): NextResponse | null {
+  if ((req.headers.get("sec-fetch-site") ?? "").trim().toLowerCase() !== "cross-site") return null;
+  const msg = "That link came from another site. Start the connection again from this page.";
+  return NextResponse.redirect(new URL(`/connect?error=${encodeURIComponent(msg)}`, new URL(req.url).origin), { status: 303, headers: { "Cache-Control": "no-store" } });
+}
+
 export function htmlError(status: number, message: string): NextResponse {
   const safe = message.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
   return new NextResponse(

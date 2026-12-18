@@ -7,6 +7,7 @@ import { ALREADY_ANSWERED, CONSENT_HEADERS, issuePendingConsent, renderConsentPa
 import { verifyClientId } from "@/lib/jwt";
 import { redirectWithParams, SCOPE_FULL } from "@/lib/oauth";
 import { onceKey, redeemOnce } from "@/lib/once";
+import { safeNext } from "@/lib/safe-next";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,8 +76,7 @@ export async function GET(req: Request) {
     return new NextResponse(renderConsentPage(pending, token), { status: 200, headers: { ...CONSENT_HEADERS, "Set-Cookie": cookie } });
   }
   if (state.purpose === "admin") {
-    const next = state.next && state.next.startsWith("/") ? state.next : "/connect";
-    return NextResponse.redirect(new URL(next, url.origin), {
+    return NextResponse.redirect(new URL(safeNext(state.next, url.origin), url.origin), {
       status: 302,
       headers: { "Set-Cookie": await adminCookieHeader(email), "Cache-Control": "no-store" },
     });

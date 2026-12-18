@@ -16,6 +16,13 @@
 - **`mail_autoreply_set` honours the recipient allow-list.** With `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` set, turning an
   auto-reply on needs `restrictToDomain` or `restrictToContacts` (Outlook: `restrictToDomain`). The audit entry now
   records the reply's length and a SHA-256 prefix (never the text).
+- **No open redirect after admin sign-in.** `/connect/login` and the Google callback followed any `next` starting with
+  `/`, so `//evil.example` or `/\evil.example` sent the freshly signed-in owner off-site. `next` must now be a path on
+  this origin (`safeNext`), else the owner lands on `/connect`.
+- **Sign out.** `/connect` has a **Sign out** button (`POST /connect/logout`, CSRF-checked) that clears the admin
+  cookie.
+- **Connect start routes refuse cross-site navigation.** `/connect/start`, the Microsoft, Dropbox, Supabase and kit
+  service start routes send a request marked `Sec-Fetch-Site: cross-site` back to `/connect` without starting a consent.
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the

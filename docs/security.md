@@ -82,6 +82,10 @@ valid until it expires (90 days) or `CROSSDRIVE_JWT_SECRET` is rotated.
   and needs only a browser. A revocation that fails is reported, and the account is removed anyway. Disconnect,
   reconnect and "Disconnect everything" are covered by automated tests but have not yet been exercised against a live
   deployment.
+- The admin session for `/connect` is an HttpOnly, SameSite=Lax cookie. **Sign out** on `/connect` (`POST
+  /connect/logout`, with the page's CSRF token) clears it. After sign-in the browser only returns to a path on this
+  site (`//host`, `/\host` and absolute URLs land on `/connect`). The connect start routes refuse a navigation marked
+  `Sec-Fetch-Site: cross-site`, so a link on another page cannot start a provider consent with the owner's session.
 - Static bearer tokens (`CROSSDRIVE_STATIC_TOKENS`) are full access; `CROSSDRIVE_READONLY_TOKENS` can only reach the read
   tools. Treat both like passwords and rotate them by editing the variable and redeploying.
 - Scopes are the minimum for the product: `drive`, and three Gmail scopes. None of them can permanently delete Gmail

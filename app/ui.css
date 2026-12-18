@@ -743,6 +743,10 @@ body:has(.page-wide) .site-footer {
   margin: 0;
 }
 
+.page-head .inline-form {
+  margin-top: 0.75em;
+}
+
 .page-links {
   color: var(--text-muted);
   font-size: 0.9rem;
