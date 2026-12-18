@@ -52,6 +52,47 @@ export function recordFailuresHere(): number {
   return failuresHere;
 }
 
+/** At most this many events are recorded per UTC day; past it views are silently not counted (junk traffic cannot grow the store). */
+export const DAILY_EVENT_CAP = 20_000;
+/** Each instance claims the day's capacity in slots of this many views (`stats/events/<day>/quota-<n>`, createIfAbsent). */
+export const QUOTA_SLOT = 100;
+
+interface QuotaHere {
+  day: string;
+  used: number;
+  nextSlot: number;
+  capped: boolean;
+}
+const quotaHere = new WeakMap<TextStore, QuotaHere>();
+
+/**
+ * True when one more event may be written today. Costs one createIfAbsent per QUOTA_SLOT views of this instance (more
+ * when other instances took the next slots first); the markers sit in the day's events folder, so compaction removes
+ * them with the day and they never parse as events. Instances overshoot by less than one slot each.
+ */
+export async function claimEventQuota(store: TextStore, day: string, cap = DAILY_EVENT_CAP, fresh = false): Promise<boolean> {
+  let q = fresh ? undefined : quotaHere.get(store);
+  if (!q || q.day !== day) {
+    q = { day, used: 0, nextSlot: 0, capped: false };
+    quotaHere.set(store, q);
+  }
+  if (q.capped) return false;
+  if (q.used % QUOTA_SLOT === 0) {
+    const slots = Math.ceil(cap / QUOTA_SLOT);
+    let got = false;
+    while (q.nextSlot < slots && !got) {
+      got = await createOnce(store, `${EVENTS_PREFIX}${day}/quota-${String(q.nextSlot).padStart(5, "0")}`, "");
+      q.nextSlot++;
+    }
+    if (!got) {
+      q.capped = true;
+      return false;
+    }
+  }
+  q.used++;
+  return true;
+}
+
 export async function writeEvent(e: Omit<StatsEvent, "id">, now = new Date(), store: TextStore = getStore()): Promise<void> {
   const day = utcDay(now);
   await store.write(eventPath(day, { id: newEventId(now), ...e }), "");
@@ -130,7 +171,7 @@ export async function compactStats(opts: { now?: Date; store?: TextStore; maxDel
     budget -= batch.length;
     result.pendingDeletes += paths.length - batch.length;
     await inWaves(batch, (p) => store.remove!(p));
-    result.deletedEvents += batch.length;
+    result.deletedEvents += batch.filter((p) => parseEventPath(p)).length;
   }
 
   if (store.remove) {
