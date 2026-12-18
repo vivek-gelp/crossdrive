@@ -63,8 +63,12 @@ naming a foreign origin, or marked `Sec-Fetch-Site: cross-site`, is refused rega
 answered once.
 
 Refresh tokens are not rotated: they are stateless JWTs that one client may use from several processes at once, and
-rotation with reuse detection would make all but one of those concurrent refreshes fail. A leaked refresh token stays
-valid until it expires (90 days) or `CROSSDRIVE_JWT_SECRET` is rotated.
+rotation with reuse detection would make all but one of those concurrent refreshes fail. A refresh token carries the
+time of the sign-in that started its grant (`auth_time`), and refreshing never moves it: every grant ends 90 days after
+the sign-in, however often it was refreshed (tokens minted before this rule count from their own issue time). Removing
+an e-mail from `CROSSDRIVE_ALLOWED_EMAILS` ends its access tokens, refresh tokens and `/connect` session at once;
+static tokens are unaffected. Otherwise a leaked refresh token stays valid until its grant ends or
+`CROSSDRIVE_JWT_SECRET` is rotated. Admin sign-in needs Google to report the e-mail as verified (`email_verified: true`).
 
 ### Token theft
 

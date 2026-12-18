@@ -29,6 +29,11 @@
   `outbox_held`); items the owner approved on `/outbox` are sent as before.
 - **`/api/stats/compact` exists only with `CRON_SECRET`** (404 otherwise, like the dispatcher) and compares the bearer in
   constant time (shared `cronAuthorised`). Without it, compaction still runs when `/stats` is opened.
+- **Sessions follow the allow-list and a hard 90-day limit.** Removing an e-mail from `CROSSDRIVE_ALLOWED_EMAILS` now
+  ends its MCP access tokens, refresh tokens and `/connect` session at once (static tokens keep working). Refresh
+  tokens carry the original sign-in time (`auth_time`), so a grant ends 90 days after the sign-in instead of sliding
+  with every refresh; tokens issued before this release count from their issue time. Google sign-in needs
+  `email_verified: true` (a missing claim no longer passes).
 
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the

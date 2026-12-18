@@ -75,6 +75,7 @@ async function schedulePost(account: string, sendAt: string, text = "Launch post
 }
 
 beforeEach(async () => {
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
   process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
   process.env.VAULT_JWT_SECRET = Buffer.alloc(32, 7).toString("base64");
   process.env.VAULT_BASE_URL = BASE;
@@ -90,6 +91,7 @@ beforeEach(async () => {
   tools = collect((s) => registerServiceTools(s, { full: true, services: ["slack", "telegram"] }));
 });
 afterEach(() => {
+  delete process.env.VAULT_ALLOWED_EMAILS;
   setProviderFetch(undefined);
   setProviderSleep(undefined);
   setStore(undefined);

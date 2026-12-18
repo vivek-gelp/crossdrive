@@ -142,6 +142,7 @@ describe("/connect view", () => {
 
 describe("/connect/action group and /outbox by company", () => {
   beforeEach(async () => {
+    process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
     process.env.VAULT_JWT_SECRET = Buffer.alloc(32, 9).toString("base64");
     process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
     process.env.VAULT_BASE_URL = BASE;
@@ -149,7 +150,10 @@ describe("/connect/action group and /outbox by company", () => {
     setStore(memoryStore());
     await upsertAccount({ label: "acme-chat", email: "x", refresh_token: "", connectedAt: "2026-11-01T00:00:00Z", scopes: ["slack"], provider: "slack", mode: "approve", mail: "off", secrets: { token: SLACK_USER_TOKEN }, service: { config: {}, identity: "alice" } } as Account);
   });
-  afterEach(() => setStore(undefined));
+  afterEach(() => {
+    setStore(undefined);
+    delete process.env.VAULT_ALLOWED_EMAILS;
+  });
 
   async function signIn(): Promise<string> {
     const session = await issueAdminSession(jwtEnv(), { email: "owner@example.com" });

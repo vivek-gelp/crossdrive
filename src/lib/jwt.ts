@@ -27,6 +27,8 @@ export const TTL = {
 
 interface IssueOpts {
   now?: number;
+  /** Expire no later than this (seconds); the kind's TTL still applies when it is earlier. */
+  notAfter?: number;
 }
 
 /** Kinds that carry a random `jti`, so a single-use marker can be keyed by it (see once.ts). */
@@ -46,7 +48,7 @@ async function issue(env: JwtEnv, use: TokenUse, claims: Record<string, unknown>
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(env.issuer)
     .setIssuedAt(now)
-    .setExpirationTime(now + TTL[use])
+    .setExpirationTime(Math.min(now + TTL[use], opts?.notAfter ?? Infinity))
     .sign(keyOf(env));
 }
 
@@ -110,12 +112,13 @@ export function verifyAccessToken(env: JwtEnv, token: string) {
   return verify<SessionClaims>(env, "access", token);
 }
 
-export function issueRefreshToken(env: JwtEnv, c: { email: string; client_id: string; scope: string }, opts?: IssueOpts) {
+/** `auth_time`: when the owner signed in for this grant; refreshing never moves it, so the grant ends 90 days after it. */
+export function issueRefreshToken(env: JwtEnv, c: { email: string; client_id: string; scope: string; auth_time?: number }, opts?: IssueOpts) {
   return issue(env, "refresh", c, opts);
 }
 
 export function verifyRefreshToken(env: JwtEnv, token: string) {
-  return verify<SessionClaims>(env, "refresh", token);
+  return verify<SessionClaims & { auth_time?: number }>(env, "refresh", token);
 }
 
 // ---- Google round-trip state + admin session -------------------------------

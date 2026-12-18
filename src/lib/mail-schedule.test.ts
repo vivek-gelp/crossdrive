@@ -68,6 +68,7 @@ const at = (m: number) => inMin(m).toISOString().replace(/\.\d{3}Z$/, "Z");
 const SECRET_BODY = "Quarterly numbers are attached, confidential body text.";
 
 beforeEach(() => {
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
   resetAccounts();
   process.env.CRON_SECRET = "test-cron-secret";
   process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
@@ -95,6 +96,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete process.env.VAULT_ALLOWED_EMAILS;
   setMailFetch(undefined);
   setProviderFetch(undefined);
   setStore(undefined);

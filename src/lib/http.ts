@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { googleClientProblem, jwtEnv } from "./config";
+import { googleClientProblem, isAllowedEmail, jwtEnv } from "./config";
 import { issueAdminSession, verifyAdminSession, TTL } from "./jwt";
 import { OAuthError } from "./oauth";
 
@@ -51,7 +51,8 @@ export async function adminEmail(): Promise<string | null> {
   const token = jar.get(ADMIN_COOKIE)?.value;
   if (!token) return null;
   try {
-    return (await verifyAdminSession(jwtEnv(), token)).email;
+    const email = (await verifyAdminSession(jwtEnv(), token)).email;
+    return isAllowedEmail(email) ? email : null;
   } catch {
     return null;
   }
