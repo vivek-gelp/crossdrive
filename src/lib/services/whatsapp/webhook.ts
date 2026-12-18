@@ -171,14 +171,19 @@ export async function ingest(label: string, phoneNumberId: string, payload: unkn
   return counts;
 }
 
+const SIGNATURE_RE = /^sha256=[0-9a-f]{64}$/i;
+
 export async function handleDelivery(req: Request, label: string): Promise<Response> {
   try {
     const len = Number(req.headers.get("content-length") ?? "0");
     if (len > MAX_BODY_BYTES) return plain(413, "Too large");
     const raw = await readCapped(req, MAX_BODY_BYTES);
     if (!raw) return plain(413, "Too large");
+    // Meta always signs: an absent or malformed signature is refused before the store is touched.
+    const signature = req.headers.get("x-hub-signature-256");
+    if (!signature || !SIGNATURE_RE.test(signature)) return plain(404, "Not found");
     const hook = await hookAccount(label);
-    if (!hook || !signatureValid(raw, req.headers.get("x-hub-signature-256"), hook.appSecret)) return plain(404, "Not found");
+    if (!hook || !signatureValid(raw, signature, hook.appSecret)) return plain(404, "Not found");
     let payload: unknown;
     try {
       payload = JSON.parse(new TextDecoder().decode(raw));

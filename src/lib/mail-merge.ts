@@ -20,7 +20,7 @@ import { env } from "./config";
 import { prepareMergeTemplate, type AttachTemplateSpec, type MergeTemplate } from "./docgen";
 import { compose, loadAttachments, mailAudit, mailCtxFor, mailWebLink, MAX_ATTACHMENT_BYTES, resolveSender, type AttachmentRef } from "./mail";
 import { checkSendAt, listMailSchedules, newScheduleId, scheduleDraft } from "./mail-schedule";
-import { htmlToText } from "./mime";
+import { htmlToText, parseMailbox } from "./mime";
 import { placeholderNames, renderTemplate, type Row } from "./placeholders";
 import { SCHEDULE_MAX_LEAD_MS, type SendAt } from "./services/schedule";
 import { parseA1, quoteTab, type Cell } from "./sheets";
@@ -56,8 +56,6 @@ export function mergeDailyCap(src: Record<string, string | undefined> = process.
 
 export { placeholderNames, placeholderTokens, renderTemplate, type PlaceholderToken, type Row } from "./placeholders";
 
-const EMAIL_RE = /^[^<>\s@,;]+@[^<>\s@,;]+\.[^<>\s@,;]+$/;
-const NAMED_RE = /^[^<>]*<[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>$/;
 
 // ---- sources -------------------------------------------------------------------------
 
@@ -233,7 +231,7 @@ export function isQuotaError(e: unknown): boolean {
 }
 
 function validAddress(v: string): boolean {
-  return EMAIL_RE.test(v) || NAMED_RE.test(v);
+  return parseMailbox(v) !== null;
 }
 
 function check(a: MergeArgs) {

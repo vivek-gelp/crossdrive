@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminEmail, htmlError } from "@/lib/http";
+import { adminEmail, crossSiteStart, htmlError } from "@/lib/http";
 import { supabaseConnectStartUrl } from "@/lib/providers/supabase-connect";
 import { loadAccounts } from "@/lib/store";
 
@@ -12,6 +12,8 @@ export const dynamic = "force-dynamic";
  * exactly one organisation. An existing label is only replaced when reconnect=1 (the card's Reconnect button).
  */
 export async function GET(req: Request) {
+  const crossSite = crossSiteStart(req);
+  if (crossSite) return crossSite;
   const url = new URL(req.url);
   const label = (url.searchParams.get("label") ?? "").trim().toLowerCase();
   const org = (url.searchParams.get("org") ?? "").trim();

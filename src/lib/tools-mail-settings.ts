@@ -46,8 +46,8 @@ export function registerMailSettingsWriteTools(server: McpServer) {
     {
       title: "Create mail filter",
       description:
-        "Create a Gmail filter for incoming mail. Criteria (at least one): from, to, subject, query (Gmail search syntax), hasAttachment. Actions (at least one): addLabels (existing user label names; create them first with mail_label_create), archive (skip the inbox), markRead, star, trash. " +
-        `There is no forwarding. Idempotent: an identical filter is returned with created=false. Gmail only. Needs an account that may change mail (mode write, mail draft or send). dryRun=true checks and reports the filter without creating it. Audit-logged. ${GRANT}`,
+        "Create a Gmail filter for incoming mail. Criteria (at least one): from, to, subject, query (Gmail search syntax), hasAttachment. Actions (at least one): addLabels (existing user label names; create them first with mail_label_create), archive (skip the inbox), markRead, star. " +
+        `There is no forwarding and no trash action (a filter that bins future mail is too easy to abuse). Idempotent: an identical filter is returned with created=false. Gmail only. Needs an account that may change mail (mode write, mail draft or send). dryRun=true checks and reports the filter without creating it. Audit-logged. ${GRANT}`,
       inputSchema: z.object({
         account: label,
         from: crit("Sender address, name or domain, as in Gmail's From field"),
@@ -59,7 +59,6 @@ export function registerMailSettingsWriteTools(server: McpServer) {
         archive: z.boolean().optional().describe("Skip the inbox (remove INBOX)"),
         markRead: z.boolean().optional().describe("Mark as read"),
         star: z.boolean().optional().describe("Star"),
-        trash: z.boolean().optional().describe("Move to Trash (restorable for 30 days)"),
         dryRun: dryRunArg,
       }),
       annotations: { destructiveHint: false, idempotentHint: true },
@@ -88,8 +87,8 @@ export function registerMailSettingsWriteTools(server: McpServer) {
       description:
         "Turn the out-of-office reply on (enabled=true) or off (enabled=false; the message is kept). Gmail: subject, body (plain text) and/or html, optional start/end, restrictToContacts or restrictToDomain (Workspace). " +
         "Outlook: body and/or html for everyone, externalBody/externalHtml for senders outside the organisation (default: the same), start and end together for a scheduled reply (none: until turned off), restrictToContacts (externalAudience contactsOnly) or restrictToDomain (none: no reply outside the organisation). " +
-        "Without body or html the current message is kept. HTML is sanitised. The reply is sent automatically to people who write, so this needs mail mode send. dryRun=true reports the settings without changing them. " +
-        `Audit-logged without the reply text. ${GRANT}`,
+        "Without body or html the current message is kept. HTML is sanitised. The reply is sent automatically to people who write, so this needs mail mode send; when the server has a recipient allow-list, turning it on needs restrictToDomain or restrictToContacts (Outlook: restrictToDomain). dryRun=true reports the settings without changing them. " +
+        `Audit-logged without the reply text (its length and a hash prefix only). ${GRANT}`,
       inputSchema: z.object({
         account: label,
         enabled: z.boolean().describe("true turns the auto-reply on, false off"),

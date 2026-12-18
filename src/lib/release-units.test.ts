@@ -136,6 +136,13 @@ describe("SSRF guard", () => {
       expect(isBlockedAddress(ip), ip).toBe(true);
     }
     expect(isBlockedAddress("93.184.216.34")).toBe(false);
+    // IPv6 forms that carry an IPv4 address (NAT64, 6to4, compatible, mapped in any spelling) and reserved ranges.
+    for (const ip of ["64:ff9b::7f00:1", "64:ff9b::8.8.8.8", "64:ff9b:1::1", "2002:7f00:1::1", "2002:808:808::1", "::7f00:1", "::127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:127.0.0.1", "::ffff:a00:1", "2001:db8::1", "2001::1", "fe80::1%eth0", "::"]) {
+      expect(isBlockedAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["2606:4700:4700::1111", "2001:4860:4860::8888"]) expect(isBlockedAddress(ip), ip).toBe(false);
+    await expect(assertPublicHttpsUrl("https://[::ffff:127.0.0.1]/a")).rejects.toThrow(/private, loopback/);
+    await expect(assertPublicHttpsUrl("https://[64:ff9b::a9fe:a9fe]/a")).rejects.toThrow(/private, loopback/);
     await expect(assertPublicHttpsUrl("http://files.example.com/a")).rejects.toThrow(/https/);
     await expect(assertPublicHttpsUrl("https://127.0.0.1/a")).rejects.toThrow(/private, loopback/);
     await expect(assertPublicHttpsUrl("https://[::1]/a")).rejects.toThrow(/private, loopback/);
@@ -159,6 +166,11 @@ describe("SSRF guard", () => {
     const res = await guardedSourceFetch(ok as unknown as typeof fetch)("https://files.example.com/start");
     expect(await res.text()).toBe("data");
     expect(String(ok.mock.calls[1]![0])).toBe("https://files.example.com/final");
+  });
+  it("gives a source on a googleapis.com host no pass-through: its redirects are checked too", async () => {
+    const f = vi.fn(async () => new Response(null, { status: 302, headers: { Location: "https://169.254.169.254/latest/meta-data" } }));
+    await expect(guardedSourceFetch(f as unknown as typeof fetch)("https://storage.googleapis.com/bucket/x")).rejects.toThrow(/private, loopback/);
+    expect(f).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ redirect: "manual" }));
   });
 });
 

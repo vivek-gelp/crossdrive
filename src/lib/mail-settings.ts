@@ -4,6 +4,8 @@
  * out-of-office reply (Gmail vacation responder, Outlook automatic replies) and Outlook categories for
  * mail_label_create. Gates run before any provider call; every change is audited without reply bodies.
  */
+import { createHash } from "node:crypto";
+import { allowedRecipients } from "./access";
 import { appendAudit } from "./audit";
 import { baseUrl } from "./config";
 import type { FetchLike, GmailLabel } from "./gmail";
@@ -213,7 +215,6 @@ export interface FilterArgs {
   archive?: boolean;
   markRead?: boolean;
   star?: boolean;
-  trash?: boolean;
 }
 
 function describeFilter(f: GmailFilter, names: Map<string, string>) {
@@ -263,6 +264,9 @@ export async function listFilters(s: MailSettingsCtx) {
 
 /** Normalised criteria and action for a new filter; label names must be existing user labels. */
 export async function planFilter(s: MailSettingsCtx, a: FilterArgs): Promise<{ criteria: GmailFilterCriteria; action: { addLabelIds: string[]; removeLabelIds: string[] }; labels: GmailLabel[] }> {
+  if ((a as { trash?: unknown }).trash !== undefined) {
+    throw new Error("Filters cannot move mail to Trash: a filter that bins future mail (security alerts, for example) is too easy to abuse. Use archive, addLabels, markRead or star.");
+  }
   const criteria: GmailFilterCriteria = {
     from: cleanText(a.from, "from", 500),
     to: cleanText(a.to, "to", 500),
@@ -278,14 +282,13 @@ export async function planFilter(s: MailSettingsCtx, a: FilterArgs): Promise<{ c
   for (const raw of a.addLabels ?? []) {
     const name = raw.trim();
     const hit = labels.find((l) => l.id === name) ?? labels.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    if (hit && hit.type !== "user") throw new Error(`"${name}" is a system label; use archive, markRead, star or trash instead`);
+    if (hit && hit.type !== "user") throw new Error(`"${name}" is a system label; use archive, markRead or star instead`);
     if (!hit) throw new Error(`Unknown label "${name}". Create it first with mail_label_create. User labels: ${user.map((l) => l.name).join(", ") || "(none)"}`);
     if (!addLabelIds.includes(hit.id)) addLabelIds.push(hit.id);
   }
   if (a.star) addLabelIds.push("STARRED");
-  if (a.trash) addLabelIds.push("TRASH");
   const removeLabelIds = [...(a.archive ? ["INBOX"] : []), ...(a.markRead ? ["UNREAD"] : [])];
-  if (addLabelIds.length === 0 && removeLabelIds.length === 0) throw new Error("Give at least one action: addLabels, archive, markRead, star or trash");
+  if (addLabelIds.length === 0 && removeLabelIds.length === 0) throw new Error("Give at least one action: addLabels, archive, markRead or star");
   return { criteria, action: { addLabelIds, removeLabelIds }, labels };
 }
 
@@ -427,6 +430,13 @@ export async function setAutoReply(s: MailSettingsCtx, a: AutoReplyArgs, dryRun:
   const msg = message(a.body, a.html, "body");
   const subject = a.subject === undefined ? undefined : a.subject.trim();
   if (subject && (CONTROL.test(subject) || subject.length > 998)) throw new Error("subject must be one line of at most 998 characters");
+  const supplied = [a.body, a.html, a.externalBody, a.externalHtml].filter((x): x is string => x !== undefined).join("\n");
+  const textFacts = supplied ? `textLength=${supplied.length}; textSha256=${createHash("sha256").update(supplied).digest("hex").slice(0, 12)}` : undefined;
+  const allowListed = allowedRecipients().length > 0;
+  const outsideRefusal = (how: string) =>
+    new Error(
+      `refused: this server limits mail to its allowed recipients (CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS), and an auto-reply goes to anyone who writes. Turn it on with ${how}. Nothing was changed.`,
+    );
 
   if (s.gmail) {
     if (a.externalBody !== undefined || a.externalHtml !== undefined) throw new Error("Gmail has one reply for everyone: use body/html, and restrictToContacts or restrictToDomain to limit who gets it");
@@ -440,6 +450,7 @@ export async function setAutoReply(s: MailSettingsCtx, a: AutoReplyArgs, dryRun:
       ...(a.enabled ? { ...(start !== undefined ? { startTime: String(start) } : {}), ...(end !== undefined ? { endTime: String(end) } : {}) } : { ...(cur.startTime ? { startTime: cur.startTime } : {}), ...(cur.endTime ? { endTime: cur.endTime } : {}) }),
     };
     if (a.enabled && !next.responseBodyPlainText?.trim() && !next.responseBodyHtml?.trim()) throw new Error("Give the reply text in body (or html): the account has no auto-reply message yet");
+    if (a.enabled && allowListed && !next.restrictToDomain && !next.restrictToContacts) throw outsideRefusal("restrictToDomain or restrictToContacts");
     const summary = {
       enabled: a.enabled,
       subject: next.responseSubject ?? "",
@@ -451,7 +462,7 @@ export async function setAutoReply(s: MailSettingsCtx, a: AutoReplyArgs, dryRun:
     };
     if (dryRun) return { dryRun: true, account, provider: "google", wouldSet: summary };
     await s.gmail.updateVacation(next);
-    await appendAudit({ tool: "mail_autoreply_set", account, actor, subject: summary.subject, note: autoReplyNote(summary.enabled, summary.start, summary.end, summary.restrictToContacts ? "contacts" : summary.restrictToDomain ? "domain" : "all", summary.messageChanged) });
+    await appendAudit({ tool: "mail_autoreply_set", account, actor, subject: summary.subject, note: autoReplyNote(summary.enabled, summary.start, summary.end, summary.restrictToContacts ? "contacts" : summary.restrictToDomain ? "domain" : "all", summary.messageChanged, textFacts) });
     return { account, provider: "google", set: true, ...summary };
   }
 
@@ -464,6 +475,7 @@ export async function setAutoReply(s: MailSettingsCtx, a: AutoReplyArgs, dryRun:
   const external = asHtml(ext) ?? (msg.text ? internal : (cur.externalReplyMessage ?? internal));
   const audience: OutlookAudience = a.restrictToDomain ? "none" : a.restrictToContacts ? "contactsOnly" : a.restrictToContacts === false || a.restrictToDomain === false ? "all" : (cur.externalAudience ?? "all");
   if (a.enabled && !internal.trim()) throw new Error("Give the reply text in body (or html): the account has no automatic reply message yet");
+  if (a.enabled && allowListed && audience !== "none") throw outsideRefusal("restrictToDomain (no replies outside the organisation; restrictToDomain or restrictToContacts on Gmail)");
   const next: OutlookAutoReplies = a.enabled
     ? {
         status: start !== undefined ? "scheduled" : "alwaysEnabled",
@@ -483,12 +495,12 @@ export async function setAutoReply(s: MailSettingsCtx, a: AutoReplyArgs, dryRun:
   };
   if (dryRun) return { dryRun: true, account, provider: "microsoft", wouldSet: summary };
   await s.outlook!.setAutoReplies(next);
-  await appendAudit({ tool: "mail_autoreply_set", account, actor, note: autoReplyNote(summary.enabled, summary.start, summary.end, summary.externalAudience, summary.messageChanged) });
+  await appendAudit({ tool: "mail_autoreply_set", account, actor, note: autoReplyNote(summary.enabled, summary.start, summary.end, summary.externalAudience, summary.messageChanged, textFacts) });
   return { account, provider: "microsoft", set: true, ...summary };
 }
 
-function autoReplyNote(enabled: boolean, start: string | null, end: string | null, audience: string, messageChanged: boolean): string {
-  return [`enabled=${enabled}`, ...(start ? [`start=${start}`] : []), ...(end ? [`end=${end}`] : []), `audience=${audience}`, `messageChanged=${messageChanged}`].join("; ");
+function autoReplyNote(enabled: boolean, start: string | null, end: string | null, audience: string, messageChanged: boolean, textFacts?: string): string {
+  return [`enabled=${enabled}`, ...(start ? [`start=${start}`] : []), ...(end ? [`end=${end}`] : []), `audience=${audience}`, `messageChanged=${messageChanged}`, ...(textFacts ? [textFacts] : [])].join("; ");
 }
 
 // ---- labels / categories -----------------------------------------------------------

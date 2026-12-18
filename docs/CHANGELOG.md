@@ -11,6 +11,55 @@
   `/signups/export` (CSV, formula cells neutralised). The privacy page describes it while it is on. Refused on the
   in-memory store. `/setup` links to the news sign-up of the official instance (a plain link; nothing is sent). See
   `docs/signup.md`.
+
+### Security
+
+- **Mail recipients are parsed as single mailboxes everywhere.** A recipient such as
+  `evil@x.example, <ok@allowed.example>` or one with a line break and a `Bcc:` header passed the old address check and
+  the allow-list (which looked only at the last `<...>`). One strict parser (`parseMailbox` in `mime.ts`) now backs the
+  schemas of `mail_draft`, `mail_draft_update`, `mail_send`, `mail_forward` and scheduled sends, `mail_merge`'s row
+  check, the allow-list and the MIME builder, which throws rather than pass an unparsed address through.
+- **`mail_reply` checks every Reply-To address.** The original message's Reply-To (or From) is split into its
+  addresses, each is checked against the mail mode and the allow-list, and only clean addresses reach the message.
+- **`mail_filter_create` has no `trash` action any more.** A filter that bins future mail let an injected client hide
+  security alerts; archive, labels, mark read and star remain. Existing filters are listed as before.
+- **`mail_autoreply_set` honours the recipient allow-list.** With `CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS` set, turning an
+  auto-reply on needs `restrictToDomain` or `restrictToContacts` (Outlook: `restrictToDomain`). The audit entry now
+  records the reply's length and a SHA-256 prefix (never the text).
+- **No open redirect after admin sign-in.** `/connect/login` and the Google callback followed any `next` starting with
+  `/`, so `//evil.example` or `/\evil.example` sent the freshly signed-in owner off-site. `next` must now be a path on
+  this origin (`safeNext`), else the owner lands on `/connect`.
+- **Sign out.** `/connect` has a **Sign out** button (`POST /connect/logout`, CSRF-checked) that clears the admin
+  cookie.
+- **Connect start routes refuse cross-site navigation.** `/connect/start`, the Microsoft, Dropbox, Supabase and kit
+  service start routes send a request marked `Sec-Fetch-Site: cross-site` back to `/connect` without starting a consent.
+- **Scheduled kit items follow a later level change.** An item scheduled on a "Can act directly" account (approved by
+  its requester, not by the owner) still went out after the owner lowered the account to "Ask me first". The
+  dispatcher now moves such an item back to waiting for the owner instead (`held` in the tick's answer, audit entry
+  `outbox_held`); items the owner approved on `/outbox` are sent as before.
+- **`/api/stats/compact` exists only with `CRON_SECRET`** (404 otherwise, like the dispatcher) and compares the bearer in
+  constant time (shared `cronAuthorised`). Without it, compaction still runs when `/stats` is opened.
+- **Sessions follow the allow-list and a hard 90-day limit.** Removing an e-mail from `CROSSDRIVE_ALLOWED_EMAILS` now
+  ends its MCP access tokens, refresh tokens and `/connect` session at once (static tokens keep working). Refresh
+  tokens carry the original sign-in time (`auth_time`), so a grant ends 90 days after the sign-in instead of sliding
+  with every refresh; tokens issued before this release count from their issue time. Google sign-in needs
+  `email_verified: true` (a missing claim no longer passes).
+- **HSTS and a Content-Security-Policy floor on every page.** `Strict-Transport-Security: max-age=63072000;
+  includeSubDomains`, and a CSP that allows only the site's own scripts, styles, images and fonts and connections to
+  the site and `www.googleapis.com` (browser uploads). The OAuth consent page keeps its own stricter CSP.
+- **The visit counter has a daily cap.** At most about 20,000 views are recorded per UTC day (claimed in slots of 100
+  with createIfAbsent, removed at compaction); past it views are silently not counted, so junk traffic cannot fill
+  the store.
+- **`put sourceUrl` hardening.** The SSRF guard also refuses NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4
+  (`2002::/16`), Teredo, documentation and IPv4-compatible or mapped IPv6 addresses in any spelling (`::7f00:1`,
+  `::ffff:127.0.0.1`). A source on a `googleapis.com` host no longer skips the redirect checks (only the upload session
+  does), the whole download must finish within 240 s, and the audit entry drops the URL's query string and fragment.
+- **WhatsApp webhook: signature format checked first.** A delivery without a well-formed `X-Hub-Signature-256`
+  (`sha256=` and 64 hex digits) gets the usual 404 before any store lookup.
+- **CI actions pinned to commit SHAs** (`actions/checkout`, `pnpm/action-setup`, `actions/setup-node`, with the
+  version in a comment), so a moved tag cannot change what runs.
+- **Dependencies:** `pnpm.overrides` pin `cross-spawn` to `^7.1.1` and `minimatch` to `^11.0.10`; `pnpm audit` is clean.
+
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the
   field now accepts tokens without the `ntn_`/`secret_` prefix; sees everything you can see, no page sharing), or

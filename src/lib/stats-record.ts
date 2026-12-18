@@ -4,9 +4,9 @@ import { ADMIN_COOKIE } from "./http";
 import { verifyAdminSession } from "./jwt";
 import { getStore, type TextStore } from "./store";
 import { isBot, isPrefetch, normalizeReferrer, normalizeUtm, optedOut, pageKey, utcDay, visitorToken, encodeToken } from "./stats";
-import { noteRecordFailure, statsEnabled, writeEvent } from "./stats-store";
+import { claimEventQuota, noteRecordFailure, statsEnabled, writeEvent } from "./stats-store";
 
-export type TrackOutcome = "counted" | "disabled" | "not-public" | "method" | "prefetch" | "bot" | "admin" | "failed";
+export type TrackOutcome = "counted" | "disabled" | "not-public" | "method" | "prefetch" | "bot" | "admin" | "capped" | "failed";
 
 export interface TrackRequest {
   method: string;
@@ -32,7 +32,8 @@ async function isAdmin(h: Headers): Promise<boolean> {
 }
 
 /** Decide whether a request is a counted view and, if so, write its event. Never throws. */
-export async function trackPageView(req: TrackRequest, opts: { now?: Date; store?: TextStore } = {}): Promise<TrackOutcome> {
+/** `dailyCap` and `fresh` (forget this instance's quota state) are for tests. */
+export async function trackPageView(req: TrackRequest, opts: { now?: Date; store?: TextStore; dailyCap?: number; fresh?: boolean } = {}): Promise<TrackOutcome> {
   const now = opts.now ?? new Date();
   let store: TextStore | undefined = opts.store;
   try {
@@ -53,6 +54,7 @@ export async function trackPageView(req: TrackRequest, opts: { now?: Date; store
     const secret = env("JWT_SECRET");
     const ip = clientAddress(h);
     const u = !optedOut(h) && secret && ip ? encodeToken(visitorToken(secret, utcDay(now), ip, ua)) : "";
+    if (!(await claimEventQuota(store, utcDay(now), opts.dailyCap, opts.fresh))) return "capped";
     const q = url.searchParams;
     await writeEvent(
       { page, u, ref, src: normalizeUtm(q.get("utm_source")) ?? "", med: normalizeUtm(q.get("utm_medium")) ?? "", camp: normalizeUtm(q.get("utm_campaign")) ?? "" },

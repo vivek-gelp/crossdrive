@@ -24,7 +24,8 @@ For each UTC day and page Crossdrive keeps: views, approximate unique visitors, 
 URL; "direct" when there is none; links between Crossdrive's own pages are not a source), and `utm_source`,
 `utm_medium` and `utm_campaign` when present (lower case, only `a-z 0-9 . _ -`, at most 40 characters). One day keeps
 at most 100 referrers, 50 sources, 30 mediums and 50 campaigns; anything beyond is added to "other", so junk traffic
-cannot grow it without bound. Daily figures are kept for 400 days.
+cannot grow it without bound. At most about 20,000 views are recorded per UTC day; past that, views are silently not
+counted until the next day, so a flood of requests cannot fill the store. Daily figures are kept for 400 days.
 
 ## What is never collected
 
@@ -83,11 +84,15 @@ Each counted view writes one empty row `stats/events/<day>/<id>~<page>~<token>~<
 Thirty minutes after UTC midnight a day is closed; compaction then folds its events, in a fixed order, into
 `stats/days/<day>.json`, created only if absent, and deletes the events afterwards. Two overlapping compactions see the
 same closed set and the first create wins, so nothing is counted twice or lost. Compaction runs when `/stats` is
-opened and from a daily Vercel cron (`/api/stats/compact`, 00:47 UTC; when `CRON_SECRET` is set it accepts only
+opened and from a daily Vercel cron (`/api/stats/compact`, 00:47 UTC; it exists only when `CRON_SECRET` is set, and then accepts only
 Vercel's cron call). It also deletes aggregates older than 400 days. These rows are Crossdrive's own bookkeeping, not
 your files.
 
-Store cost on Supabase: one write per counted view; opening `/stats` costs about five listings plus one read per
+The daily cap is shared by all server instances without a counter row: each instance claims the day's capacity in
+slots of 100 views, one `stats/events/<day>/quota-<n>` row each (created only if absent; once every slot is taken,
+recording stops for the day). Those rows are removed with the day's events at compaction.
+
+Store cost on Supabase: one write per counted view, plus one quota row per 100 views of an instance; opening `/stats` costs about five listings plus one read per
 stored day in the range shown (up to about 90), plus the one-off work of closing finished days.
 
 If recording fails (for example the store is unreachable) the page still loads; the failure is noted under

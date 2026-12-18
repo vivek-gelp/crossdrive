@@ -50,6 +50,11 @@ const withSupabase = allServiceSetups({
 });
 
 describe("/connect view", () => {
+  it("has a Sign out button that posts the CSRF token to /connect/logout", () => {
+    const html = render({});
+    expect(html).toMatch(/<form[^>]*action="\/connect\/logout" method="post"><input type="hidden" name="csrf" value="[^"]+"\/><button type="submit"[^>]*>Sign out<\/button><\/form>/);
+  });
+
   it("offers a kit service's extra abilities as checkboxes, ticked as stored, and tags the ones that are on", () => {
     const gh: AccountStatus = { ...account("code", ""), provider: "github", mode: "write", mail: "off", mailGranted: false, gmail: false, identity: "octocat", options: ["merge"] };
     const html = render({ accounts: [gh] });

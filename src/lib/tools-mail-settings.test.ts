@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { readAudit } from "./testing/audit";
@@ -186,8 +187,10 @@ describe("mail settings tools", () => {
       expect(audit[0]!.note).toContain('from="invoices@vendor.example"');
     });
 
-    it("trash is allowed; refuses unknown or system labels, empty criteria or actions, and any forwarding argument", async () => {
-      expect((await call(tools, "mail_filter_create", { account: "work", query: "list:spam.example", trash: true, dryRun: true })).json).toMatchObject({ wouldCreate: { actions: { trash: true } } });
+    it("no filter can trash mail; refuses unknown or system labels, empty criteria or actions, and any forwarding argument", async () => {
+      expect(Object.keys(defsOf(registerAllTools).mail_filter_create!.inputSchema.shape)).not.toContain("trash");
+      expect((await call(tools, "mail_filter_create", { account: "work", query: "list:spam.example", trash: true, dryRun: true })).text).toMatch(/cannot move mail to Trash/);
+      expect((await call(tools, "mail_filter_create", { account: "work", from: "a@b.example", addLabels: ["TRASH"] })).text).toMatch(/system label/);
       expect((await call(tools, "mail_filter_create", { account: "work", from: "a@b.example", addLabels: ["Nope"] })).text).toMatch(/Unknown label "Nope".*mail_label_create.*Northwind/);
       expect((await call(tools, "mail_filter_create", { account: "work", from: "a@b.example", addLabels: ["INBOX"] })).text).toMatch(/system label/);
       expect((await call(tools, "mail_filter_create", { account: "work", archive: true })).text).toMatch(/at least one criterion/);
@@ -238,6 +241,32 @@ describe("mail settings tools", () => {
       expect(audit[1]).toMatchObject({ subject: "Out of office" });
       expect(audit[1]!.note).toContain("enabled=true");
       expect(audit[0]!.note).toContain("enabled=false");
+    });
+
+    it("audits the reply text as a length and a hash prefix, never the text", async () => {
+      const body = "Back on 5 January.";
+      await call(tools, "mail_autoreply_set", { account: "work", enabled: true, body });
+      const sha = createHash("sha256").update(body).digest("hex").slice(0, 12);
+      const note = (await readAudit())[0]!.note as string;
+      expect(note).toContain(`textLength=${body.length}`);
+      expect(note).toContain(`textSha256=${sha}`);
+      expect(note).not.toContain("January");
+    });
+
+    it("with a recipient allow-list, the reply must stay inside the organisation or the contacts", async () => {
+      process.env.VAULT_MAIL_ALLOWED_RECIPIENTS = "@acme.example";
+      try {
+        const open = await call(tools, "mail_autoreply_set", { account: "work", enabled: true, body: "Away" });
+        expect(open.text).toMatch(/allowed recipients.*restrictToDomain or restrictToContacts/);
+        expect((await call(tools, "mail_autoreply_set", { account: "hotmail", enabled: true, body: "Away" })).text).toMatch(/allowed recipients/);
+        expect((await call(tools, "mail_autoreply_set", { account: "hotmail", enabled: true, body: "Away", restrictToContacts: true })).text).toMatch(/allowed recipients/);
+        expect(gmail.vacation.work).toEqual({ enableAutoReply: false });
+        expect((await call(tools, "mail_autoreply_set", { account: "work", enabled: true, body: "Away", restrictToDomain: true })).isError).toBe(false);
+        expect((await call(tools, "mail_autoreply_set", { account: "hotmail", enabled: true, body: "Away", restrictToDomain: true })).isError).toBe(false);
+        expect((await call(tools, "mail_autoreply_set", { account: "work", enabled: false })).isError).toBe(false);
+      } finally {
+        delete process.env.VAULT_MAIL_ALLOWED_RECIPIENTS;
+      }
     });
 
     it("Gmail: sanitises html, needs a message to turn on, refuses Outlook-only fields and bad times", async () => {

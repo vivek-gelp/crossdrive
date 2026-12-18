@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isValidLabel, jwtEnv } from "@/lib/config";
 import { googleConsentUrl } from "@/lib/google";
-import { adminEmail, googleConfigError, htmlError } from "@/lib/http";
+import { adminEmail, crossSiteStart, googleConfigError, htmlError } from "@/lib/http";
 import { issueState } from "@/lib/jwt";
 import { chainConsentOpts, chainLabels, extrasFrom } from "@/lib/reconnect-all";
 import { accountProvider, calendarGranted, contactsGranted, loadAccounts, mailSettingsGranted } from "@/lib/store";
@@ -22,6 +22,8 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
  * the browser on to each next one (see reconnect-all.ts). `calendar`, `contacts` and `mailsettings` then apply to all.
  */
 export async function GET(req: Request) {
+  const crossSite = crossSiteStart(req);
+  if (crossSite) return crossSite;
   const url = new URL(req.url);
   const label = (url.searchParams.get("label") ?? "").trim().toLowerCase();
   const reconnect = url.searchParams.get("reconnect") === "1";

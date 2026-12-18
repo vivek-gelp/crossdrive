@@ -66,12 +66,30 @@ afterEach(() => {
 const NOV29 = new Date("2026-11-29T10:00:00Z");
 
 describe("recording", () => {
-  it("records one write per counted view and nothing else", async () => {
+  it("records one write per counted view, plus one quota marker per 100 views of an instance", async () => {
     const s = new CountingStore();
     expect(await trackPageView(req("/?utm_source=Reddit&utm_campaign=Launch", { referer: "https://www.reddit.com/r/x" }), { now: NOV29, store: s })).toBe("counted");
-    expect(s.ops).toEqual({ read: 0, write: 1, list: 0, create: 0, remove: 0 });
-    const [path] = [...s.data.keys()];
+    expect(s.ops).toEqual({ read: 0, write: 1, list: 0, create: 1, remove: 0 });
+    const path = [...s.data.keys()].find((k) => !k.includes("/quota-"));
     expect(path).toMatch(/^stats\/events\/2026-11-29\/\d{8}T\d{9}Z-[0-9a-f]{8}~home~[0-9a-z]{1,4}~reddit\.com~reddit~~launch$/);
+  });
+
+  it("stops recording silently past the daily cap; compaction removes the quota markers with the day", async () => {
+    const s = new CountingStore();
+    for (let i = 0; i < 250; i++) await trackPageView(req("/"), { now: NOV29, store: s, dailyCap: 200 });
+    const events = [...s.data.keys()].filter((k) => k.startsWith(EVENTS_PREFIX) && !k.includes("/quota-"));
+    expect(events).toHaveLength(200);
+    expect(s.ops.create).toBeLessThanOrEqual(4);
+    expect(await trackPageView(req("/"), { now: NOV29, store: s, dailyCap: 200 })).toBe("capped");
+    expect([...s.data.keys()].some((k) => k.startsWith("stats/errors/"))).toBe(false);
+    // Another instance (fresh state) finds the slots taken and stops too.
+    expect(await trackPageView(req("/"), { now: NOV29, store: s, dailyCap: 200, fresh: true })).toBe("capped");
+    // The next day counts again.
+    const next = new Date(NOV29.getTime() + 86_400_000);
+    expect(await trackPageView(req("/"), { now: next, store: s, dailyCap: 200 })).toBe("counted");
+    await compactStats({ now: new Date(next.getTime() + 86_400_000), store: s });
+    expect([...s.data.keys()].filter((k) => k.startsWith(EVENTS_PREFIX))).toEqual([]);
+    expect(JSON.parse(s.data.get(`${DAYS_PREFIX}2026-11-29.json`)!).views).toBe(200);
   });
 
   it("skips non-public paths, non-GET, prefetches, bots and the admin", async () => {
@@ -115,7 +133,7 @@ describe("recording", () => {
       s.data.set(p, t);
     };
     expect(await trackPageView(req("/"), { now: NOV29, store: s })).toBe("failed");
-    expect([...s.data.keys()][0]).toMatch(/^stats\/errors\/2026-11-29\//);
+    expect([...s.data.keys()].filter((k) => !k.includes("/quota-"))[0]).toMatch(/^stats\/errors\/2026-11-29\//);
     const r = await loadStats(7, { now: NOV29, store: s });
     expect(r.health?.recordErrors30d).toBe(1);
   });
@@ -192,7 +210,7 @@ describe("compaction", () => {
     const s = new CountingStore();
     await seedEvents(s, "2026-11-28", 12);
     await compactStats({ now: NOV29, store: s, maxDeletes: 5 });
-    expect([...s.data.keys()].filter((k) => k.startsWith(EVENTS_PREFIX))).toHaveLength(7);
+    expect([...s.data.keys()].filter((k) => k.startsWith(EVENTS_PREFIX) && !k.includes("/quota-"))).toHaveLength(7);
     const r = await loadStats(7, { now: NOV29, store: s });
     expect(r.data!.daily.find((d) => d.day === "2026-11-28")?.views).toBe(12);
     expect([...s.data.keys()].filter((k) => k.startsWith(EVENTS_PREFIX))).toHaveLength(0);

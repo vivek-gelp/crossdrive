@@ -1,6 +1,6 @@
 import { OAuthError as McpOAuthError, OAuthErrorCode, type AuthInfo } from "@modelcontextprotocol/server";
 import { timingSafeEqual } from "node:crypto";
-import { baseUrl, env, jwtEnv, readonlyTokens, staticTokens } from "./config";
+import { baseUrl, env, isAllowedEmail, jwtEnv, readonlyTokens, staticTokens } from "./config";
 import {
   issueAccessToken,
   issueAuthCode,
@@ -11,6 +11,7 @@ import {
   verifyClientId,
   verifyPkce,
   verifyRefreshToken,
+  TTL,
   type ClientClaims,
 } from "./jwt";
 import { onceKey, redeemOnce } from "./once";
@@ -210,13 +211,16 @@ export interface TokenResponse {
   scope: string;
 }
 
-async function mint(email: string, client_id: string, scope: string): Promise<TokenResponse> {
+/** Access and refresh token for one grant. `authTime` is the sign-in that started it; neither token outlives it by more than 90 days. */
+async function mint(email: string, client_id: string, scope: string, authTime = Math.floor(Date.now() / 1000)): Promise<TokenResponse> {
   const env = jwtEnv();
+  const notAfter = authTime + TTL.refresh;
   const [access_token, refresh_token] = await Promise.all([
-    issueAccessToken(env, { email, client_id, scope }),
-    issueRefreshToken(env, { email, client_id, scope }),
+    issueAccessToken(env, { email, client_id, scope }, { notAfter }),
+    issueRefreshToken(env, { email, client_id, scope, auth_time: authTime }, { notAfter }),
   ]);
-  return { access_token, token_type: "Bearer", expires_in: 24 * 3600, refresh_token, scope };
+  const expires_in = Math.max(0, Math.min(24 * 3600, notAfter - Math.floor(Date.now() / 1000)));
+  return { access_token, token_type: "Bearer", expires_in, refresh_token, scope };
 }
 
 export async function handleTokenRequest(form: URLSearchParams): Promise<TokenResponse> {
@@ -250,10 +254,14 @@ export async function handleTokenRequest(form: URLSearchParams): Promise<TokenRe
       throw new OAuthError("invalid_grant", "refresh token is invalid or expired");
     }
     if (client_id && claims.client_id !== client_id) throw new OAuthError("invalid_grant", "client_id mismatch");
+    if (!isAllowedEmail(claims.email)) throw new OAuthError("invalid_grant", "this account is no longer allowed to sign in; sign in again");
+    // Tokens minted before auth_time existed count from their own issue time.
+    const authTime = typeof claims.auth_time === "number" ? claims.auth_time : claims.iat;
+    if (Math.floor(Date.now() / 1000) >= authTime + TTL.refresh) throw new OAuthError("invalid_grant", "the sign-in is older than 90 days; sign in again");
     // Refresh tokens are not rotated or single-use: they stay stateless JWTs so that several processes of one client
     // can refresh concurrently with the same token. Rotation with reuse detection would make the losers of such a race
     // fail (and, done properly, revoke the whole grant). See docs/security.md.
-    return mint(claims.email, claims.client_id, claims.scope);
+    return mint(claims.email, claims.client_id, claims.scope, authTime);
   }
   throw new OAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token");
 }
@@ -293,6 +301,8 @@ async function bearerInfo(bearer: string): Promise<AuthInfo | undefined> {
   if (!env("JWT_SECRET")) return undefined;
   try {
     const claims = await verifyAccessToken(jwtEnv(), bearer);
+    // Removing an e-mail from CROSSDRIVE_ALLOWED_EMAILS ends its sessions at once, not when the token expires.
+    if (!isAllowedEmail(claims.email)) return undefined;
     return {
       token: bearer,
       clientId: claims.client_id,

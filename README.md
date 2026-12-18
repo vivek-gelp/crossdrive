@@ -29,7 +29,7 @@ chat app, decides what the AI may do with them.
 ### New in 1.11.0
 
 - **Gmail filters.** `mail_filters`, `mail_filter_create` and `mail_filter_remove`: match on sender, recipient,
-  subject, a search query or attachments, then label, archive, mark read, star or trash. Forwarding can't be set up.
+  subject, a search query or attachments, then label, archive, mark read or star. Forwarding and trashing can't be set up.
 - **Out-of-office replies** on Gmail and Outlook: `mail_autoreply` shows the current reply, `mail_autoreply_set`
   turns it on (always or between two dates) or off.
 - **Outlook labels.** `mail_label_create` now creates Outlook categories.
@@ -278,7 +278,7 @@ several Gmail and Outlook accounts sit side by side under their labels. Sending 
 an allowlist of recipients.
 
 **Mail settings (optional grant).** With Mail settings granted for an account: Gmail filters (`mail_filters`,
-`mail_filter_create`, `mail_filter_remove`) that label, archive, mark read, star or trash incoming mail, never forward
+`mail_filter_create`, `mail_filter_remove`) that label, archive, mark read or star incoming mail, never forward or trash
 it; the out-of-office reply on Gmail and Outlook (`mail_autoreply`, `mail_autoreply_set`, with dates and who gets it);
 and Outlook categories through `mail_label_create`. Every change has a dry run and an audit entry without the reply text.
 
@@ -427,7 +427,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `mail_merge` | write | Personalised mail per Google Sheet row (`{{column}}` templates): drafts, send or schedule; dry run by default, daily cap, resumable, optional status column; `attachTemplate` attaches a document generated per row |
 | `mail_label` | write | Label, archive, trash, mark read; no permanent delete |
 | `mail_label_create` | write | Create a Gmail label, or an Outlook category with the Mail settings grant (idempotent) |
-| `mail_filters`, `mail_filter_create`, `mail_filter_remove` | read, write | List, create and remove Gmail filters (label, archive, mark read, star, trash; never forwarding); needs the account's Mail settings grant |
+| `mail_filters`, `mail_filter_create`, `mail_filter_remove` | read, write | List, create and remove Gmail filters (label, archive, mark read, star; never forwarding or trash); needs the account's Mail settings grant |
 | `mail_autoreply`, `mail_autoreply_set` | read, write | Read and set the out-of-office reply on Gmail and Outlook; setting needs mail mode `send` and the Mail settings grant |
 | `calendar_list`, `calendar_events`, `calendar_freebusy` | read | Calendars, events across accounts, busy blocks and free slots (needs the account's Calendar grant) |
 | `calendar_event_create`, `calendar_event_update`, `calendar_event_respond` | write | Create or change events, respond to invitations; `dryRun`; no delete or cancel |

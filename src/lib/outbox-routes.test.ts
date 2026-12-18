@@ -32,6 +32,7 @@ const acct = (label: string, provider: string, secrets: Record<string, string>):
   ({ label, email: "x", refresh_token: "", connectedAt: "2026-11-01T00:00:00Z", scopes: [provider], provider, mode: "approve", mail: "off", secrets, service: { config: {}, identity: "alice" } }) as Account;
 
 beforeEach(async () => {
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com,alex@example.com";
   process.env.VAULT_JWT_SECRET = Buffer.alloc(32, 9).toString("base64");
   process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
   process.env.VAULT_BASE_URL = BASE;
@@ -43,6 +44,7 @@ beforeEach(async () => {
   await upsertAccount(acct("acme", "slack", { token: SLACK_USER_TOKEN }));
 });
 afterEach(() => {
+  delete process.env.VAULT_ALLOWED_EMAILS;
   setStore(undefined);
   setProviderFetch(undefined);
   setProviderSleep(undefined);

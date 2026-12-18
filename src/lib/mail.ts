@@ -22,7 +22,7 @@ import {
   type FetchLike,
   type SendAs,
 } from "./gmail";
-import { base64Url, buildMime, cidFor, decodeBase64Url, htmlToText, plainToHtml, renderHtml, sanitizeEmailHtml, type MimeAttachment } from "./mime";
+import { base64Url, buildMime, cidFor, decodeBase64Url, htmlToText, isBareAddress, parseMailbox, plainToHtml, renderHtml, sanitizeEmailHtml, type MimeAttachment } from "./mime";
 import { isGoogleNativeMime } from "./naming";
 import { NotAFileAttachment, OutlookClient, outlookWebLink } from "./outlook";
 import { currentProviderFetch } from "./providers/env";
@@ -579,6 +579,19 @@ export interface ReplyTarget {
 }
 
 /** Recipients and subject for a reply to the newest message of `threadId`. `self` adds addresses (a send-as alias) that count as oneself. */
+/** The mailboxes of an address header, one clean entry each; entries that are not one mailbox keep only their bare address, or are dropped. */
+export function cleanMailboxes(value: string | undefined): string[] {
+  const out: string[] = [];
+  for (const entry of parseAddressList(value)) {
+    if (parseMailbox(entry)) out.push(entry);
+    else {
+      const bare = extractEmail(entry);
+      if (isBareAddress(bare)) out.push(bare);
+    }
+  }
+  return out;
+}
+
 export async function replyTarget(c: MailCtx, threadId: string, replyAll: boolean, self: string[] = []): Promise<ReplyTarget> {
   const thread = await c.client.getThread(threadId, "metadata");
   const latest = latestMessage(thread);
@@ -586,12 +599,14 @@ export async function replyTarget(c: MailCtx, threadId: string, replyAll: boolea
   const me = new Set([c.email, ...self.map((x) => x.toLowerCase())]);
   const from = header(latest.payload, "From") ?? "";
   const replyTo = header(latest.payload, "Reply-To");
-  const origTo = parseAddressList(header(latest.payload, "To"));
-  const origCc = parseAddressList(header(latest.payload, "Cc"));
+  const origTo = cleanMailboxes(header(latest.payload, "To"));
+  const origCc = cleanMailboxes(header(latest.payload, "Cc"));
   const fromMe = me.has(extractEmail(from));
 
-  // Replying to your own last message continues to the people you wrote to.
-  const to = fromMe ? origTo : [replyTo ?? from];
+  // Replying to your own last message continues to the people you wrote to. Reply-To and From are headers written by
+  // the sender: every address in them is parsed on its own (and later checked against mode and allow-list).
+  const to = fromMe ? origTo : cleanMailboxes(replyTo?.trim() ? replyTo : from);
+  if (to.length === 0) throw new Error(`The newest message of thread ${threadId} has no usable reply address. Nothing was sent.`);
   const seen = new Set<string>([...me, ...to.map(extractEmail)]);
   const cc: string[] = [];
   if (replyAll) {

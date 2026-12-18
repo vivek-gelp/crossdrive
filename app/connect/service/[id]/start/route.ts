@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminEmail } from "@/lib/http";
+import { adminEmail, crossSiteStart } from "@/lib/http";
 import { oauthStartUrl, requireService } from "@/lib/services/connect";
 
 export const runtime = "nodejs";
@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 
 /** Begin an oauth service's consent (service kit, admin only): ?label=<label>[&reconnect=1][&target=<choice>]. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const crossSite = crossSiteStart(req);
+  if (crossSite) return crossSite;
   const url = new URL(req.url);
   const id = (await params).id;
   const label = (url.searchParams.get("label") ?? "").trim().toLowerCase();

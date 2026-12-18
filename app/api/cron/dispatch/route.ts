@@ -1,10 +1,9 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { pruneUploads } from "@/lib/browser-upload";
 import { dispatchDueMail } from "@/lib/mail-schedule";
 import { cleanupStagedMedia } from "@/lib/services/media";
 import { dispatchDue } from "@/lib/services/outbox";
-import { cronSecret, recordTick, schedulingProblem, TICK_BUDGET_MS } from "@/lib/services/schedule";
+import { cronAuthorised, cronSecret, recordTick, schedulingProblem, TICK_BUDGET_MS } from "@/lib/services/schedule";
 import { getStore } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -13,12 +12,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const headers = { "Cache-Control": "no-store" };
-
-function authorised(req: Request, secret: string): boolean {
-  const got = Buffer.from(req.headers.get("authorization") ?? "");
-  const want = Buffer.from(`Bearer ${secret}`);
-  return got.length === want.length && timingSafeEqual(got, want);
-}
 
 /**
  * The scheduled-sending dispatcher (docs/scheduling.md). An outside timer (n8n, Supabase pg_cron, crontab, and the
@@ -30,7 +23,7 @@ function authorised(req: Request, secret: string): boolean {
 async function tick(req: Request) {
   const secret = cronSecret();
   if (!secret) return NextResponse.json({ error: "not found" }, { status: 404, headers });
-  if (!authorised(req, secret)) return NextResponse.json({ error: "unauthorized" }, { status: 401, headers });
+  if (!cronAuthorised(req, secret)) return NextResponse.json({ error: "unauthorized" }, { status: 401, headers });
   const problem = schedulingProblem(getStore().kind);
   if (problem) return NextResponse.json({ enabled: false, reason: problem }, { status: 503, headers });
   try {
@@ -54,6 +47,7 @@ async function tick(req: Request) {
         sent: r.sent.map((s) => ({ approvalId: s.id, account: s.label, tool: s.tool, auditId: s.auditId })),
         failed: r.failed.map((f) => ({ approvalId: f.id, account: f.label, tool: f.tool })),
         missed: r.missed.map((m) => ({ approvalId: m.id, account: m.label, tool: m.tool })),
+        held: r.held.map((h) => ({ approvalId: h.id, account: h.label, tool: h.tool })),
         skipped: r.skipped,
         remaining: r.remaining,
         mail: {

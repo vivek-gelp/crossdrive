@@ -174,6 +174,16 @@ describe("put with sourceUrl", () => {
     expect((await readAudit(5))[0]).toMatchObject({ tool: "put", account: "work", name: "2026-11-10_Acme_Web.pdf", to: "co", size: data.length, sourceUrl: "https://files.example.com/x.pdf" });
   });
 
+  it("audits the source without its query string or fragment", async () => {
+    const b = fakeDrive(SPECS, files(), { external: external(Buffer.from("x".repeat(100))) });
+    setDriveFetch(b.fetchImpl);
+    const r = await call(tools, "put", { account: "work", folderId: "co", name: "2026-11-10_Acme_Web.pdf", sourceUrl: "https://files.example.com/x.pdf?X-Amz-Signature=abc&token=s3cret#frag", allowNonStandardName: false });
+    expect(r.isError, r.text).toBe(false);
+    const entry = (await readAudit(5))[0]!;
+    expect(entry.sourceUrl).toBe("https://files.example.com/x.pdf");
+    expect(JSON.stringify(entry)).not.toContain("s3cret");
+  });
+
   it("refuses http, oversize (by Content-Length) and mixed arguments before opening a session", async () => {
     const b = fakeDrive(SPECS, files(), { external: external(Buffer.alloc(10), { length: true }) });
     setDriveFetch(b.fetchImpl);
@@ -230,6 +240,25 @@ describe("putToSession / uploadFromUrl", () => {
     const c = fakeDrive(SPECS, files(), { external: external(data, { chunk: 50_000, length: false }) });
     await expect(uploadFromUrl(new DriveClient("tok-work", c.fetchImpl), c.fetchImpl, { sourceUrl: "https://files.example.com/q.bin", name: "q.bin", folderId: "co" }, { chunkBytes: KB256, maxBytes: 100_000 })).rejects.toThrow(/exceeds 100000 bytes/);
     expect(Object.keys(c.files).some((id) => c.files[id]!.name === "q.bin")).toBe(false);
+  });
+
+  it("gives up on a source that does not finish within the time limit, before finishing the file", async () => {
+    const b = fakeDrive(SPECS, files());
+    const stalled = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname !== "files.example.com") return b.fetchImpl(input, init);
+      const signal = init?.signal;
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new Uint8Array(10));
+          signal?.addEventListener("abort", () => c.error(signal.reason));
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "Content-Type": "application/pdf" } });
+    }) as typeof fetch;
+    const drive = new DriveClient("tok-work", b.fetchImpl);
+    await expect(uploadFromUrl(drive, b.fetchImpl, { sourceUrl: "https://files.example.com/slow.bin", name: "slow.bin", folderId: "co" }, { chunkBytes: KB256, timeoutMs: 50, sourceFetch: stalled })).rejects.toThrow(/did not finish within/);
+    expect(Object.values(b.files).some((f) => f.name === "slow.bin")).toBe(false);
   });
 
   it("handles an empty body and rejects unaligned chunk sizes", async () => {
