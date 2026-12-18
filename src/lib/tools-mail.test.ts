@@ -317,6 +317,18 @@ describe("mail tools", () => {
       expect(audit.map((e) => e.tool)).toEqual(["mail_send", "mail_draft"]);
       expect(audit[0]).toMatchObject({ draftId: d.json!.draftId, subject: "Draft first", recipients: ["sam@northwind.example"] });
     });
+    it("refuses recipient lists and header injection in every address field", () => {
+      const bad = ["evil@x.com, <ok@allowed.com>", "x\r\nBcc: evil@x.com\r\nX: <ok@allowed.com>"];
+      for (const tool of ["mail_send", "mail_draft", "mail_forward"]) {
+        for (const field of ["to", "cc", "bcc"]) {
+          for (const v of bad) {
+            const args = { account: "work", messageId: "a1", to: ["ok@allowed.com"], subject: "s", body: "b", [field]: [v] };
+            expect(() => defs[tool]!.inputSchema.parse(args), `${tool}.${field}`).toThrow();
+          }
+        }
+      }
+      expect(() => defs.mail_send!.inputSchema.parse({ account: "work", to: ['"Doe, John" <j@allowed.com>'], subject: "s", body: "b" })).not.toThrow();
+    });
     it("rejects draftId mixed with message fields, and missing fields", async () => {
       expect((await call(tools, "mail_send", { account: "work", draftId: "d1", subject: "x" })).text).toMatch(/draftId alone/);
       expect((await call(tools, "mail_send", { account: "work", to: ["a@b.com"] })).text).toMatch(/to \+ subject \+ body/);
@@ -347,6 +359,24 @@ describe("mail tools", () => {
       gmail.boxes.work!.push({ id: "a4", threadId: "ta", date: T0 + 9_000_000, from: "noreply@northwind.example", replyTo: "helpdesk@northwind.example", to: [WORK], subject: "RE: Survey report", text: "ok" });
       const r = await call(tools, "mail_reply", { account: "work", threadId: "ta", body: "Hi", replyAll: false });
       expect(r.json).toMatchObject({ to: ["helpdesk@northwind.example"], subject: "RE: Survey report" });
+    });
+    it("checks every Reply-To address against the allow-list and never passes the raw header on", async () => {
+      process.env.VAULT_MAIL_ALLOWED_RECIPIENTS = "@northwind.example";
+      try {
+        gmail.boxes.work!.push({ id: "a5", threadId: "ta", date: T0 + 9_500_000, from: "sam@northwind.example", replyTo: "evil@attacker.example, <ok@northwind.example>", to: [WORK], subject: "Re: Survey report", text: "ok" });
+        const r = await call(tools, "mail_reply", { account: "work", threadId: "ta", body: "Hi", replyAll: false });
+        expect(r.isError).toBe(true);
+        expect(r.text).toMatch(/evil@attacker\.example/);
+        expect(gmail.sent).toHaveLength(0);
+      } finally {
+        delete process.env.VAULT_MAIL_ALLOWED_RECIPIENTS;
+      }
+    });
+    it("a multi-address Reply-To becomes separate clean recipients", async () => {
+      gmail.boxes.work!.push({ id: "a6", threadId: "ta", date: T0 + 9_600_000, from: "sam@northwind.example", replyTo: '"Desk, Help" <help@northwind.example>, ops@northwind.example', to: [WORK], subject: "Re: Survey report", text: "ok" });
+      const r = await call(tools, "mail_reply", { account: "work", threadId: "ta", body: "Hi", replyAll: false });
+      expect(r.isError, r.text).toBe(false);
+      expect(gmail.sent[0]!.headers.to).toBe('"Desk, Help" <help@northwind.example>, ops@northwind.example');
     });
   });
 

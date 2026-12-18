@@ -28,6 +28,11 @@ removes or narrows the third leg.
 - No tool creates forwarding filters or rules, and none returns attacker-controlled image URLs.
 - Mail send is off or draft by default per account. When enabled it can be restricted to an allowlist of recipients
   (`CROSSDRIVE_MAIL_ALLOWED_RECIPIENTS`), which the model cannot extend.
+- Every recipient must be exactly one mailbox (`a@b.example` or `Name <a@b.example>`, a quoted name may hold commas):
+  lists, line breaks and other control characters are refused by the tool schemas, by `mail_merge`'s row check and
+  again by the MIME builder, and the allow-list checks the parsed address of each recipient. `mail_reply` splits the
+  original message's Reply-To or From into its addresses and checks each one, so a sender cannot use Reply-To to slip
+  an outside address past the allow-list.
 - Sharing changes (`share`, `unshare`, `transfer_ownership`) are write operations, unavailable on read-only accounts and
   audited with the email and role.
 - Read-only accounts give an injected instruction nothing to write with, including when they are the source of a

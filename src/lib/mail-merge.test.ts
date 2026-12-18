@@ -145,6 +145,29 @@ describe("renderTemplate", () => {
 });
 
 describe("mail_merge", () => {
+  it("refuses rows whose address smuggles a list or a header", async () => {
+    office.sheets.list = {
+      tabs: [
+        {
+          sheetId: 0,
+          title: "Leads",
+          rows: [
+            ["Email", "Name"],
+            ["evil@x.example, <ann@northwind.example>", "A"],
+            ["x\r\nBcc: evil@x.example\r\nX: <bob@contoso.example>", "B"],
+            ["Evil, Inc <dan@northwind.example>", "C"],
+            ['"Doe, Jo" <jo@northwind.example>', "D"],
+          ],
+        },
+      ],
+    };
+    const r = await call("mail_merge", BASE);
+    expect(r.isError, r.text).toBe(false);
+    const problems = r.json!.problems as { row: number; problems: string[] }[];
+    expect(problems.map((p) => p.row)).toEqual([1, 2, 3]);
+    for (const p of problems) expect(p.problems[0]).toMatch(/invalid email/);
+  });
+
   it("dryRun is the default: row count, three previews, per-row problems, and nothing written", async () => {
     const r = await call("mail_merge", BASE);
     expect(r.isError, r.text).toBe(false);

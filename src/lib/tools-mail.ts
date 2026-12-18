@@ -45,11 +45,12 @@ import { inboxFolder } from "./ctx";
 import { getAccount } from "./store";
 import { namingRuleEnabled, NAMING_RULE } from "./naming";
 import { UNTRUSTED_NOTICE } from "./untrusted";
+import { isBareAddress, parseMailbox } from "./mime";
 
 const address = z
   .string()
   .trim()
-  .refine((v) => /^[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+$/.test(v) || /<[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>$/.test(v), "must be an e-mail address or Name <address>")
+  .refine((v) => parseMailbox(v) !== null, "must be one e-mail address or Name <address> (no lists, no line breaks)")
   .describe("E-mail address, optionally as Name <address>");
 const addresses = z.array(address).max(100);
 const MB = 1024 * 1024;
@@ -90,7 +91,7 @@ const attachments = z
 const fromArg = z
   .string()
   .trim()
-  .regex(/^[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+$/, "a bare e-mail address")
+  .refine(isBareAddress, "a bare e-mail address")
   .optional()
   .describe("Send from this address: the account's own or one of its verified send-as aliases (see mail_aliases); anything else is refused. Name and signature follow the address");
 const signatureArg = z.boolean().optional().describe("Append the sender's signature (default true): the one set on /connect, else Gmail's for that address");

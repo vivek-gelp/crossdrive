@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Security
+
+- **Mail recipients are parsed as single mailboxes everywhere.** A recipient such as
+  `evil@x.example, <ok@allowed.example>` or one with a line break and a `Bcc:` header passed the old address check and
+  the allow-list (which looked only at the last `<...>`). One strict parser (`parseMailbox` in `mime.ts`) now backs the
+  schemas of `mail_draft`, `mail_draft_update`, `mail_send`, `mail_forward` and scheduled sends, `mail_merge`'s row
+  check, the allow-list and the MIME builder, which throws rather than pass an unparsed address through.
+- **`mail_reply` checks every Reply-To address.** The original message's Reply-To (or From) is split into its
+  addresses, each is checked against the mail mode and the allow-list, and only clean addresses reach the message.
+
 - **Notion: connect any workspace you belong to, several at once.** Each label is still one workspace, and there are
   now three ways to connect one: an integration secret (owners only, as before), a **personal access token** (the
   field now accepts tokens without the `ntn_`/`secret_` prefix; sees everything you can see, no page sharing), or

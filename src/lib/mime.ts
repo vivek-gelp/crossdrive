@@ -53,14 +53,52 @@ export function encodeHeaderWord(value: string): string {
   return `=?UTF-8?B?${Buffer.from(value, "utf8").toString("base64")}?=`;
 }
 
-/** `Name <addr>` with the display name RFC 2047-encoded when needed; bare addresses pass through. */
+export interface Mailbox {
+  name?: string;
+  address: string;
+}
+
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const ADDR_ATOM = "[^<>\\s@,;:\"()[\\]\\\\]+";
+const ADDR_RE = new RegExp(`^${ADDR_ATOM}@${ADDR_ATOM}\\.${ADDR_ATOM}$`);
+const QUOTED_NAME_RE = /^"((?:[^"\\]|\\.)*)"$/;
+const UNQUOTED_NAME_BAD = /[<>",;\\]/;
+
+/** True for a bare `local@domain` address (no name, no list, no control characters). */
+export function isBareAddress(v: string): boolean {
+  return ADDR_RE.test(v);
+}
+
+/**
+ * Exactly one mailbox: a bare `local@domain` or `Display Name <local@domain>`, where the name is either plain (no
+ * `< > " , ; \`) or a quoted string. Lists, groups and any control character (CR/LF included) give null, so a
+ * recipient can never smuggle a second address or a header into the message.
+ */
+export function parseMailbox(value: string): Mailbox | null {
+  if (typeof value !== "string" || CONTROL_RE.test(value)) return null;
+  const v = value.trim();
+  if (ADDR_RE.test(v)) return { address: v };
+  const m = /^([^<>]*?)\s*<([^<>]+)>$/.exec(v);
+  if (!m || !ADDR_RE.test(m[2]!)) return null;
+  const rawName = m[1]!.trim();
+  if (!rawName) return { address: m[2]! };
+  const q = QUOTED_NAME_RE.exec(rawName);
+  if (q) {
+    const name = q[1]!.replace(/\\(.)/g, "$1").trim();
+    return name ? { name, address: m[2]! } : { address: m[2]! };
+  }
+  if (rawName.includes('"') || UNQUOTED_NAME_BAD.test(rawName)) return null;
+  return { name: rawName, address: m[2]! };
+}
+
+/** `Name <addr>` with the display name quoted or RFC 2047-encoded as needed. Throws unless `addr` is one mailbox. */
 export function formatAddress(addr: string): string {
-  const m = /^\s*(.*?)\s*<([^<>\s]+@[^<>\s]+)>\s*$/.exec(addr);
-  if (!m) return addr.trim();
-  const name = m[1]!;
-  if (!name) return m[2]!;
-  if (isAscii(name)) return `${name} <${m[2]}>`;
-  return `${encodeHeaderWord(name.replace(/^"|"$/g, ""))} <${m[2]}>`;
+  const mb = parseMailbox(addr);
+  if (!mb) throw new Error(`Not a single e-mail address: ${JSON.stringify(addr.slice(0, 200))}`);
+  if (!mb.name) return mb.address;
+  if (!isAscii(mb.name)) return `${encodeHeaderWord(mb.name)} <${mb.address}>`;
+  if (/[()<>[\]:;@\\,."]/.test(mb.name)) return `"${mb.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" <${mb.address}>`;
+  return `${mb.name} <${mb.address}>`;
 }
 
 /** Base64 body folded at 76 characters, as RFC 2045 requires. */
