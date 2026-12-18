@@ -37,12 +37,14 @@ beforeEach(() => {
   process.env.VAULT_ENC_KEY = Buffer.alloc(32, 3).toString("base64");
   process.env.VAULT_BASE_URL = BASE;
   process.env.VAULT_SIGNUP = "on";
+  process.env.VAULT_ALLOWED_EMAILS = "owner@example.com";
   jar.clear();
   store = persistentStore();
   setStore(store);
 });
 afterEach(() => {
   delete process.env.VAULT_SIGNUP;
+  delete process.env.VAULT_ALLOWED_EMAILS;
   setStore(undefined);
 });
 
