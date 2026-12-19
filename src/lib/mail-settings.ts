@@ -186,6 +186,7 @@ export interface MailSettingsCtx {
  */
 export async function mailSettingsCtxFor(label: string, need: "read" | "modify" | "send", opts: { gmailOnly?: boolean } = {}): Promise<MailSettingsCtx> {
   const mail = await mailCtxFor(label, need);
+  if (mail.provider === "hostinger") throw new Error(`"${label}" is a Hostinger mailbox: filters and automatic replies are set in Hostinger webmail or hPanel, not through Crossdrive.`);
   if (opts.gmailOnly && mail.provider === "microsoft") throw filtersNotOnOutlook(label);
   if (!mailSettingsGranted(mail.account)) throw mailSettingsNotGranted(label);
   if (mail.provider === "microsoft") return { mail, outlook: new OutlookSettingsClient(await providerAccessToken(mail.account), mailFetchFor("microsoft")) };
@@ -514,10 +515,10 @@ function categoryNotGranted(label: string, name: string): Error {
   );
 }
 
-/** mail_label_create: a Gmail label, or (with the Mail settings grant) an Outlook category. Idempotent by name. */
+/** mail_label_create: a Gmail label, a Hostinger folder, or (with the Mail settings grant) an Outlook category. Idempotent by name. */
 export async function createMailLabel(c: MailCtx, rawName: string, color: string | undefined, dryRun: boolean, actor: string) {
-  if (c.provider === "google") {
-    if (color) throw new Error("color applies to Outlook categories only; Gmail label colours are set in Gmail");
+  if (c.provider !== "microsoft") {
+    if (color) throw new Error(c.provider === "hostinger" ? "color applies to Outlook categories only; a Hostinger label is a folder" : "color applies to Outlook categories only; Gmail label colours are set in Gmail");
     return createLabel(c, rawName, dryRun, actor);
   }
   const name = rawName.trim().replace(/\s+/g, " ");

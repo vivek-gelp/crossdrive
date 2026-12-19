@@ -26,7 +26,8 @@ function describeAccount(a: AccountInfo): string {
   const provider = accountProvider(a);
   if (provider === "supabase") return `${a.label} (Supabase organisation${a.supabaseOrg ? ` ${a.supabaseOrg.slug}` : ""}, beta, level ${accountMode(a)})`;
   if (!isCoreProvider(provider)) return `${a.label} (${provider}, ${accountMode(a) === "write" ? "read and write" : accountMode(a) === "approve" ? "writes wait for the owner's approval" : "read only"})`;
-  if (provider !== "google") parts.push(`${PROVIDER_LABEL[provider]}, beta`);
+  if (provider === "hostinger") parts.push("Hostinger mailbox, beta, mail only");
+  else if (provider !== "google") parts.push(`${PROVIDER_LABEL[provider]}, beta`);
   if (accountMode(a) === "read") parts.push("read-only");
   const mail = accountMail(a);
   if (mail === "off" || !mailGranted(a)) parts.push("no mail");
@@ -59,6 +60,13 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
       `${others.map((a) => a.label).join(", ")} ${others.length === 1 ? "is a OneDrive or Dropbox account" : "are OneDrive or Dropbox accounts"} (beta): the Drive tools (find, list, read, put, copy, ...) refuse ${others.length === 1 ? "it" : "them"}; the mail_* tools work on Microsoft accounts with Outlook mail. ` +
         `Use cloud_list, cloud_find and cloud_read${opts.full ? ", cloud_mkdir, cloud_move, cloud_rename and cloud_trash" : ""} with label:/path on any provider` +
         (opts.full ? "; transfer copies or moves files and folder trees between any two accounts, across providers (dryRun defaults to true; follow the cursor until done=true)." : "."),
+    );
+  }
+  const hm = accounts.filter((a) => accountProvider(a) === "hostinger");
+  if (hm.length) {
+    s.push(
+      `${hm.map((a) => a.label).join(", ")} ${hm.length === 1 ? "is a Hostinger mailbox" : "are Hostinger mailboxes"} (beta): mail only, so the Drive and cloud_* tools refuse ${hm.length === 1 ? "it" : "them"}; the mail_* tools work on ${hm.length === 1 ? "it" : "them"}. ` +
+        "Message ids look like INBOX:42 (folder and number) and change when a message moves to another folder; mail_search lists one result per message and takes from:, to:, cc:, subject:, in:, is:unread, has:attachment, newer_than:Nd and plain words as one phrase; labels are folders.",
     );
   }
   const sb = accounts.filter((a) => accountProvider(a) === "supabase");
@@ -102,7 +110,7 @@ export function buildInstructions(accounts: AccountInfo[], opts: InstructionOpts
   if (mailAccounts.length) {
     s.push(
       "Mail: mail_search/mail_read/mail_labels/mail_drafts/mail_aliases read, mail_followups lists sent threads still awaiting a reply, mail_draft creates a draft (mail_draft_update replaces it, mail_draft_discard moves it to Trash), mail_send sends (a draft or a new message), mail_reply answers the newest message of a thread and mail_forward forwards a message (asDraft=true keeps either as a draft), " +
-        "mail_label archives/trashes/marks read, mail_label_create adds a Gmail label (an Outlook category with Mail settings), mail_attachment reads or saves an incoming attachment. The sender's name and signature are added (signature=false leaves the signature out); from picks a verified send-as alias. " +
+        "mail_label archives/trashes/marks read, mail_label_create adds a Gmail label (an Outlook category with Mail settings, a folder on Hostinger), mail_attachment reads or saves an incoming attachment. The sender's name and signature are added (signature=false leaves the signature out); from picks a verified send-as alias. " +
         "sendAt on mail_send/mail_reply/mail_forward schedules the mail as a real draft sent at that time (mail_scheduled lists, mail_unschedule removes a schedule and keeps the draft); mail_merge writes one message per sheet row from {{column}} templates (dryRun by default; follow resume.startRow until done; attachTemplate attaches a document generated per row from a template). " +
         "Always pass the account that should send; prefer drafts and let the user send unless told to send.",
     );

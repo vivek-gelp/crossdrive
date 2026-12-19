@@ -118,7 +118,7 @@ describe("/connect view", () => {
     expect(html).toContain("docs/setup-supabase-orgs.md");
     expect(html).not.toContain('action="/connect/microsoft/start"');
     expect(html).not.toContain('action="/connect/dropbox/start"');
-    expect(t.match(/Beta/g)?.length).toBe(3 + KIT_SERVICES.filter((s) => s.beta).length);
+    expect(t.match(/Beta/g)?.length).toBe(4 + KIT_SERVICES.filter((s) => s.beta).length);
   });
 
   it("services without write tools show no level switch, and OAuth services list their missing variables on the card", () => {
@@ -152,6 +152,41 @@ describe("/connect view", () => {
     expect(t).toContain("Stored encrypted on this server only");
     expect(t).toContain("Ready to connect");
     expect(html.indexOf('id="cat-Code"')).toBeGreaterThan(html.indexOf('id="cat-Files-mail"'));
+  });
+
+  it("Hostinger Mail: a token form posting to its own route, the token as a password field, the mailbox optional", () => {
+    const html = render({});
+    expect(html).toContain('action="/connect/hostinger"');
+    const token = /<input id="connect-hostinger-apiToken"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(token).toContain('type="password"');
+    expect(token).toMatch(/autocomplete="off"/i);
+    expect(token).toContain("required");
+    const mailbox = /<input id="connect-hostinger-mailbox"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(mailbox).toContain('type="email"');
+    expect(mailbox).not.toContain("required");
+    const t = text(html);
+    expect(t).toContain("Hostinger Mail");
+    expect(t).toContain("Agentic Mail");
+    expect(html).not.toMatch(/name="apiToken"[^>]*value="[^"]/);
+  });
+
+  it("Hostinger account card: mail switch and mailbox level, token replacement without the mailbox field, no files", () => {
+    const hm: AccountStatus = { ...account("hello", "hello@megagrid.example"), provider: "hostinger", mode: "write", mail: "draft", scopes: ["mail"], gmail: false, mailGranted: true };
+    const html = render({ accounts: [hm] });
+    const t = text(html);
+    expect(t).toContain("hello@megagrid.example");
+    expect(t).toContain("Drafts only");
+    expect(html).toMatch(/class="seg-btn seg-widen" name="value">Can send/);
+    expect(t).toContain("Replace token for hello");
+    const card = html.slice(html.indexOf('id="account-hello"'));
+    const replace = card.slice(card.indexOf("Replace token"), card.indexOf("Disconnect"));
+    expect(replace).toContain('action="/connect/hostinger"');
+    expect(replace).toContain('name="reconnect" value="1"');
+    expect(replace).toContain('name="apiToken"');
+    expect(replace).not.toContain('name="mailbox"');
+    expect(text(replace)).toContain("The mailbox and its settings stay as they are.");
+    expect(t).not.toContain("Grant mail access");
+    expect(t).toContain("Hostinger Mail 1");
   });
 
   it("kit account card: identity, level switch, token replacement form, no mail", () => {

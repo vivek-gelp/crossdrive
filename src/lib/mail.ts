@@ -1,5 +1,5 @@
 /**
- * The operations behind the mail_* tools: per-account Gmail or Outlook context with the
+ * The operations behind the mail_* tools: per-account Gmail, Outlook or Hostinger context with the
  * scope gate, message composition (Drive attachments, reply headers), reply
  * recipient logic and label changes. Tool handlers in tools-mail.ts stay thin.
  */
@@ -20,9 +20,13 @@ import {
   parseMessage,
   type AttachmentInfo,
   type FetchLike,
+  type GmailDraft,
+  type GmailMessage,
   type SendAs,
 } from "./gmail";
-import { base64Url, buildMime, cidFor, decodeBase64Url, htmlToText, isBareAddress, parseMailbox, plainToHtml, renderHtml, sanitizeEmailHtml, type MimeAttachment } from "./mime";
+import { HostingerMailClient, hostingerWebLink } from "./hostinger";
+import { hostingerDraftRefs, hostingerMailboxId, hostingerToken } from "./hostinger-account";
+import { base64Url, buildMime, cidFor, decodeBase64Url, htmlToText, isBareAddress, parseMailbox, plainToHtml, renderHtml, sanitizeEmailHtml, type MimeAttachment, type MimeInput } from "./mime";
 import { isGoogleNativeMime } from "./naming";
 import { NotAFileAttachment, OutlookClient, outlookWebLink } from "./outlook";
 import { currentProviderFetch } from "./providers/env";
@@ -47,7 +51,7 @@ const PDF_EXPORTABLE = new Set([
 
 let mailFetch: FetchLike | undefined;
 
-/** Test seam: route every GmailClient and OutlookClient through this fetch. */
+/** Test seam: route every GmailClient, OutlookClient and HostingerMailClient through this fetch. */
 export function setMailFetch(f: FetchLike | undefined) {
   mailFetch = f;
 }
@@ -57,7 +61,14 @@ export function mailFetchFor(provider: "google" | "microsoft"): FetchLike {
   return mailFetch ?? (provider === "microsoft" ? currentProviderFetch() : fetch);
 }
 
-/** The calls the mail tools make; GmailClient and OutlookClient both implement them with Gmail's shapes. */
+/** A sent message as a client returns it; `warning` says what the caller should pass on (Hostinger: no id yet, a draft left behind). */
+export type SentMessage = GmailMessage & { warning?: string };
+
+/**
+ * The calls the mail tools make; GmailClient, OutlookClient and HostingerMailClient implement them with Gmail's
+ * shapes. The compose calls also get the parts the MIME was built from (`Composed.parts`): Gmail and Outlook take the
+ * raw MIME and ignore them, Hostinger's JSON API takes the parts and ignores the MIME.
+ */
 export type MailClient = Pick<
   GmailClient,
   | "listThreads"
@@ -67,22 +78,26 @@ export type MailClient = Pick<
   | "getAttachment"
   | "listLabels"
   | "createLabel"
-  | "createDraft"
   | "getDraft"
   | "listDrafts"
   | "draftThreading"
-  | "updateDraft"
   | "trashDraft"
-  | "sendDraft"
-  | "sendMessage"
   | "modifyMessage"
   | "modifyThread"
   | "listSendAs"
->;
+> & {
+  createDraft(raw: string, threadId?: string, parts?: MimeInput): Promise<GmailDraft>;
+  updateDraft(draftId: string, raw: string, threadId?: string, parts?: MimeInput): Promise<GmailDraft & { warning?: string }>;
+  sendDraft(draftId: string): Promise<SentMessage>;
+  sendMessage(raw: string, threadId?: string, parts?: MimeInput): Promise<SentMessage>;
+};
+
+/** Providers that have a mailbox behind the mail tools. */
+export type MailProvider = "google" | "microsoft" | "hostinger";
 
 export interface MailCtx {
   account: Account;
-  provider: "google" | "microsoft";
+  provider: MailProvider;
   client: MailClient;
   /** Lower-cased address of the connected account; used as the sender and to exclude oneself from reply-all. */
   email: string;
@@ -99,21 +114,25 @@ export function outlookNotGranted(label: string): Error {
 }
 
 /**
- * Mail context for `label` (Gmail for Google accounts, Outlook for Microsoft accounts). `need` is checked against the account's mode and
- * mail setting before any Gmail call (read-only accounts cannot draft, send or
+ * Mail context for `label` (Gmail for Google accounts, Outlook for Microsoft accounts, the Mail API for Hostinger
+ * mailboxes). `need` is checked against the account's mode and mail setting before any provider call (read-only accounts cannot draft, send or
  * relabel; mail "off" blocks everything; mail "draft" blocks sending).
  */
 export async function mailCtxFor(label: string, need: MailNeed = "read"): Promise<MailCtx> {
   // Fresh read (not the per-instance cache): mode and mail mode are access controls and must apply at once.
   const account = await getAccount(label, { fresh: true });
   const provider = accountProvider(account);
-  if (provider !== "google" && provider !== "microsoft") {
+  if (provider !== "google" && provider !== "microsoft" && provider !== "hostinger") {
     const pointer = provider === "dropbox" || provider === "supabase" ? "" : ` Use the ${provider}_* tools for it.`;
-    throw new Error(`"${label}" is a ${PROVIDER_NAMES[provider]} account; the mail tools work on Google (Gmail) and Microsoft (Outlook) accounts only.${pointer}`);
+    throw new Error(`"${label}" is a ${PROVIDER_NAMES[provider]} account; the mail tools work on Google (Gmail), Microsoft (Outlook) and Hostinger mail accounts only.${pointer}`);
   }
   assertMailAllowed(account, need);
   if (!mailGranted(account)) throw provider === "microsoft" ? outlookNotGranted(label) : gmailNotGranted(label);
   const email = account.email.toLowerCase();
+  if (provider === "hostinger") {
+    const client = new HostingerMailClient({ token: hostingerToken(account), mailboxId: hostingerMailboxId(account), address: email, fetchImpl: mailFetch ?? currentProviderFetch(), draftRefs: hostingerDraftRefs(account.label) });
+    return { account, provider, client, email };
+  }
   if (provider === "microsoft") {
     return { account, provider, client: new OutlookClient(await providerAccessToken(account), mailFetch ?? currentProviderFetch()), email };
   }
@@ -125,8 +144,9 @@ export function gmailWebLink(email: string, threadId: string | undefined, folder
   return threadId ? `${base}#${folder}/${threadId}` : `${base}#${folder}`;
 }
 
-/** Web link for the account's mailbox: a Gmail thread link, or Outlook on the web. */
+/** Web link for the account's mailbox: a Gmail thread link, Outlook on the web, or Hostinger's webmail. */
 export function mailWebLink(c: Pick<MailCtx, "provider" | "email">, threadId: string | undefined, folder: "all" | "drafts" = "all"): string {
+  if (c.provider === "hostinger") return hostingerWebLink();
   return c.provider === "microsoft" ? outlookWebLink(c.email, folder) : gmailWebLink(c.email, threadId, folder);
 }
 
@@ -388,9 +408,9 @@ export async function attachmentText(info: AttachmentInfo, bytes: Buffer, maxCha
 
 // ---- sender identity ---------------------------------------------------------
 
-/** Send-as addresses of the account, fetched once per request. Outlook: only the mailbox itself (as the account's address). */
+/** Send-as addresses of the account, fetched once per request. Outlook and Hostinger: only the mailbox itself (as the account's address). */
 export function sendAsList(c: MailCtx): Promise<SendAs[]> {
-  c.sendAs ??= c.client.listSendAs().then((list) => (c.provider === "microsoft" ? list.map((x) => ({ ...x, sendAsEmail: c.email })) : list));
+  c.sendAs ??= c.client.listSendAs().then((list) => (c.provider === "google" ? list : list.map((x) => ({ ...x, sendAsEmail: c.email }))));
   return c.sendAs;
 }
 
@@ -427,25 +447,28 @@ function signatureParts(raw: string | undefined, source: "connect" | "gmail"): S
   return { html: plainToHtml(raw), text: raw.replace(/\r\n/g, "\n").trim(), source };
 }
 
-function outlookFromRefusal(c: MailCtx, from: string): Error {
-  return new Error(`Outlook accounts send only as their own address (${c.email}); ${from} is not available through Crossdrive. Leave from out or pass ${c.email}. Nothing was sent.`);
+function ownAddressOnly(c: MailCtx, from: string): Error {
+  const what = c.provider === "hostinger" ? "Hostinger mailboxes" : "Outlook accounts";
+  return new Error(`${what} send only as their own address (${c.email}); ${from} is not available through Crossdrive. Leave from out or pass ${c.email}. Nothing was sent.`);
 }
 
 /**
  * Who the message is from. `from` (optional) must be the account's own address or one of its verified Gmail send-as
  * aliases; anything else is refused. Primary address: display name and signature from the owner's /connect settings,
- * else from Gmail's send-as settings (Outlook: the /me display name; Outlook has no signature API). Alias: its own
+ * else from Gmail's send-as settings (Outlook: the /me display name; Outlook and Hostinger have no signature API, and
+ * Hostinger no stored name). Alias: its own
  * Gmail display name and signature. `signature: false` leaves the signature out.
  */
 export async function resolveSender(c: MailCtx, opts: { from?: string; signature?: boolean }): Promise<SenderIdentity> {
   const wanted = opts.from?.trim().toLowerCase();
   const alias = wanted !== undefined && wanted !== c.email;
-  if (alias && c.provider === "microsoft") throw outlookFromRefusal(c, opts.from!);
+  if (alias && c.provider !== "google") throw ownAddressOnly(c, opts.from!);
   const warnings: string[] = [];
   const wantSig = opts.signature !== false;
   const nameOverride = c.account.mailFromName?.trim() || undefined;
   const sigOverride = c.account.mailSignature?.trim() ? c.account.mailSignature : undefined;
-  const needList = alias || !nameOverride || (wantSig && !sigOverride && c.provider === "google");
+  // Hostinger has neither a stored display name nor a signature to read: only the /connect settings apply.
+  const needList = c.provider !== "hostinger" && (alias || !nameOverride || (wantSig && !sigOverride && c.provider === "google"));
   let list: SendAs[] = [];
   if (needList) {
     try {
@@ -502,6 +525,8 @@ export interface ComposeArgs {
 
 export interface Composed {
   raw: string;
+  /** What `raw` was built from; passed on to the client with it (see MailClient). */
+  parts: MimeInput;
   threadId?: string;
   attachments: AttachmentSummary[];
   recipients: string[];
@@ -544,22 +569,11 @@ export async function compose(c: MailCtx, a: ComposeArgs, sender?: SenderIdentit
       c.account.label,
       fwdParts.reduce((n, p) => n + p.bytes.length, 0),
     ));
-  const raw = base64Url(
-    buildMime({
-      from: id.from,
-      to: a.to,
-      cc: a.cc,
-      bcc: a.bcc,
-      subject: a.subject,
-      text,
-      html,
-      inReplyTo,
-      references,
-      attachments: [...fwdParts, ...parts],
-    }),
-  );
+  const mime: MimeInput = { from: id.from, to: a.to, cc: a.cc, bcc: a.bcc, subject: a.subject, text, html, inReplyTo, references, attachments: [...fwdParts, ...parts] };
+  const raw = base64Url(buildMime(mime));
   return {
     raw,
+    parts: mime,
     threadId,
     attachments: [...(a.forward?.summary ?? []), ...summary],
     recipients: [...a.to, ...(a.cc ?? []), ...(a.bcc ?? [])],
@@ -745,7 +759,7 @@ export async function draftHeaders(c: MailCtx, draftId: string): Promise<{ messa
   return { messageId: d.message.id, threadId: d.message.threadId || undefined, recipients: ["To", "Cc", "Bcc"].flatMap((n) => parseAddressList(h(n))), subject: h("Subject") ?? "" };
 }
 
-/** Move a draft's message to Trash (Gmail) or Deleted Items (Outlook): restorable, never a permanent delete. Audited. */
+/** Move a draft's message to Trash (Gmail, Hostinger) or Deleted Items (Outlook): restorable, never a permanent delete. Audited. */
 export async function discardDraft(c: MailCtx, draftId: string, dryRun: boolean, actor: string) {
   const d = await draftHeaders(c, draftId);
   const where = c.provider === "microsoft" ? "Deleted Items" : "Trash";
@@ -759,13 +773,18 @@ export async function discardDraft(c: MailCtx, draftId: string, dryRun: boolean,
     movedTo: where,
     to: d.recipients,
     subject: d.subject,
-    restore: c.provider === "microsoft" ? "Move it back from Deleted Items in Outlook." : "Restore it from Gmail's Trash within 30 days (mail_label remove TRASH on the messageId).",
+    restore:
+      c.provider === "microsoft"
+        ? "Move it back from Deleted Items in Outlook."
+        : c.provider === "hostinger"
+          ? "Move it back from Trash in Hostinger webmail (it has a new id there; search in:trash)."
+          : "Restore it from Gmail's Trash within 30 days (mail_label remove TRASH on the messageId).",
   };
 }
 
 // ---- labels ------------------------------------------------------------------
 
-/** Create a user label (Gmail); returns the existing one when the name is taken (case-insensitive). Outlook is refused. */
+/** Create a user label (Gmail) or folder (Hostinger); returns the existing one when the name is taken (case-insensitive). Outlook is refused. */
 export async function createLabel(c: MailCtx, rawName: string, dryRun: boolean, actor: string) {
   const name = rawName.trim().replace(/\s+/g, " ");
   if (!name || /[\u0000-\u001f\u007f]/.test(name)) throw new Error("Give a label name of visible characters");
@@ -815,8 +834,12 @@ export async function changeLabels(c: MailCtx, a: LabelChangeArgs & { dryRun?: b
   }
   const result = a.messageId ? await c.client.modifyMessage(a.messageId, add, remove) : await c.client.modifyThread(a.threadId!, add, remove);
   const labels = a.messageId ? ((result as { labelIds?: string[] }).labelIds ?? []) : [...new Set(((result as { messages?: { labelIds?: string[] }[] }).messages ?? []).flatMap((m) => m.labelIds ?? []))];
-  await appendAudit({ tool: "mail_label", account: c.account.label, actor, messageId: a.messageId, threadId: a.threadId, add, remove });
-  return { account: c.account.label, messageId: a.messageId, threadId: a.threadId, added: add, removed: remove, labels };
+  // Hostinger: a message moved to another folder has a new id there.
+  const after = a.messageId ? [(result as { id?: string }).id] : ((result as { messages?: { id?: string }[] }).messages ?? []).map((m) => m.id);
+  const moved = c.provider === "hostinger" ? after.filter((id): id is string => !!id && id !== a.messageId) : [];
+  const newIds = a.messageId ? (moved[0] ? { newMessageId: moved[0] } : {}) : moved.length ? { messageIds: after.filter((id): id is string => !!id) } : {};
+  await appendAudit({ tool: "mail_label", account: c.account.label, actor, messageId: a.messageId, threadId: a.threadId, add, remove, ...(a.messageId && moved[0] ? { note: `now ${moved[0]}` } : {}) });
+  return { account: c.account.label, messageId: a.messageId, threadId: a.threadId, ...newIds, added: add, removed: remove, labels };
 }
 
 // ---- audit helper ------------------------------------------------------------

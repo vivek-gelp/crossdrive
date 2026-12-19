@@ -1,11 +1,12 @@
 /**
- * Mail tools for Gmail and Outlook (Microsoft accounts, via outlook.ts). Read: mail_search, mail_followups
+ * Mail tools for Gmail, Outlook (Microsoft accounts, via outlook.ts) and Hostinger mailboxes (via hostinger.ts). Read: mail_search, mail_followups
  * (mail-followups.ts), mail_read, mail_labels, mail_attachment, mail_drafts, mail_aliases, mail_scheduled. Write: mail_draft, mail_draft_update, mail_draft_discard,
  * mail_send, mail_reply, mail_forward (all three take sendAt: mail-schedule.ts), mail_unschedule, mail_merge
  * (mail-merge.ts), mail_label, mail_label_create (Outlook categories via mail-settings.ts). Mail settings tools are in
  * tools-mail-settings.ts. Every tool takes `account` (the sender is never inferred;
  * `from` may only pick one of its verified send-as addresses); every write is audit-logged with recipients and
  * subject. Nothing here deletes mail: trash is the TRASH label, and a discarded draft goes to Trash.
+ * The compose calls hand the client both the raw MIME and the parts it was built from (mail.ts MailClient).
  */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -216,10 +217,11 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
       description:
         "Search one account's mail. Gmail accounts take Gmail query syntax (from:, to:, subject:, has:attachment, is:unread, newer_than:7d, label:, in:anywhere, ...); " +
         "Outlook accounts take Outlook (KQL) search (from:, to:, subject:, received>=2026-01-01, hasattachments:true) and also understand has:attachment, is:unread, is:read, newer_than:Nd and older_than:Nd. " +
+        "Hostinger mailboxes understand from:, to:, cc:, subject:, in: (inbox, sent, drafts, spam, trash, anywhere or a folder name), is:unread, is:read, is:starred, has:attachment, newer_than:Nd, older_than:Nd, after:/before:YYYY-MM-DD and plain words as one phrase (no OR, no -exclusions); they list one result per message, and ids look like INBOX:42. " +
         "Returns threads newest first with the newest message's id, from, to, subject, date, snippet, labels, unread and hasAttachments. Page with pageToken.",
       inputSchema: z.object({
         account: label,
-        query: z.string().min(1).describe("Search query (Gmail syntax, or KQL for Outlook accounts)"),
+        query: z.string().min(1).describe("Search query (Gmail syntax; KQL for Outlook accounts; the Gmail-style subset above for Hostinger mailboxes)"),
         limit: z.number().int().min(1).max(MAX_SEARCH).default(20),
         pageToken: z.string().optional(),
       }),
@@ -248,7 +250,7 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
       title: "Mail awaiting a reply",
       description:
         "Threads where the last message was sent by the account (its address or a send-as alias) at least olderThanDays ago (default 3) and within withinDays (default 30), with no reply since. " +
-        `All mail-enabled accounts in parallel, or one account; Gmail and Outlook. At most ${MAX_THREADS_PER_ACCOUNT} sent threads are examined per account (examinedCapped=true). ` +
+        `All mail-enabled accounts in parallel, or one account; Gmail, Outlook and Hostinger. At most ${MAX_THREADS_PER_ACCOUNT} sent threads are examined per account (examinedCapped=true). ` +
         "query narrows with Gmail syntax (KQL for Outlook); excludeAutomated (default true) skips threads whose recipients are all noreply/notifications addresses. " +
         "Returns account, threadId, subject, to, lastSentAt, daysWaiting and webLink, longest waiting first; check errors/partial. Read-only.",
       inputSchema: z.object({
@@ -352,7 +354,8 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
       title: "List labels",
       description:
         "All labels of an account (system ones like INBOX, UNREAD, STARRED, TRASH and user labels) with id, name, type and unread counts. " +
-        "On Outlook accounts INBOX, SENT, DRAFT, SPAM and TRASH are folders, UNREAD is the read state, STARRED the follow-up flag, and the user labels are Outlook categories.",
+        "On Outlook accounts INBOX, SENT, DRAFT, SPAM and TRASH are folders, UNREAD is the read state, STARRED the follow-up flag, and the user labels are Outlook categories. " +
+        "On Hostinger mailboxes every label is a folder (a message is in exactly one), UNREAD is the read state and STARRED the flag.",
       inputSchema: z.object({ account: label }),
       annotations: { readOnlyHint: true },
     },
@@ -390,7 +393,7 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
     {
       title: "List send-as addresses",
       description:
-        "The addresses an account can send from: Gmail's send-as list (address, displayName, isPrimary, verificationStatus, hasSignature, usable); Outlook accounts report only their own address. " +
+        "The addresses an account can send from: Gmail's send-as list (address, displayName, isPrimary, verificationStatus, hasSignature, usable); Outlook accounts and Hostinger mailboxes report only their own address. " +
         "Pass a usable address as `from` to mail_draft, mail_send, mail_reply or mail_forward. Also says whether the owner set a sender name or signature on /connect (those apply to the account's own address).",
       inputSchema: z.object({ account: label }),
       annotations: { readOnlyHint: true },
@@ -431,9 +434,10 @@ export function registerMailReadTools(server: McpServer, opts: MailReadToolOpts 
   );
 }
 
-/** What the compose-based write tools add to their result: the From used, the signature source and any warnings. */
-function senderFacts(composed: Composed) {
-  return { from: composed.from, signature: composed.signature, ...(composed.warnings.length ? { warnings: composed.warnings } : {}) };
+/** What the compose-based write tools add to their result: the From used, the signature source and any warnings (the client's send warning included). */
+function senderFacts(composed: Pick<Composed, "from" | "signature" | "warnings">, sent?: { warning?: string }) {
+  const warnings = [...composed.warnings, ...(sent?.warning ? [sent.warning] : [])];
+  return { from: composed.from, signature: composed.signature, ...(warnings.length ? { warnings } : {}) };
 }
 
 const draftIdArg = z.string().min(1).describe("draftId from mail_draft, mail_drafts or a reply/forward with asDraft");
@@ -446,7 +450,7 @@ const scheduleIdArg = z.string().regex(/^\d{8}T\d{9}Z-[0-9a-f]{8}$/, "a schedule
 
 /** Create the draft for a scheduled mail (audited as mail_draft) and store its schedule (audited as mail_schedule). */
 async function draftAndSchedule(c: MailCtx, composed: Composed, subject: string, when: SendAt, tool: string, actor: string, threadId?: string, note?: string) {
-  const draft = await c.client.createDraft(composed.raw, threadId);
+  const draft = await c.client.createDraft(composed.raw, threadId, composed.parts);
   await mailAudit(c, "mail_draft", actor, composed, subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, ...(note ? { note } : {}) });
   const s = await scheduleDraft(c, { draftId: draft.id, threadId: draft.message.threadId, sendAt: when, recipients: composed.recipients, tool, actor, subject });
   return { sent: false, scheduled: true, scheduleId: s.scheduleId, draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, sendAt: s.sendAt, sendAtGiven: s.sendAtGiven, webLink: mailWebLink(c, draft.message.threadId, "drafts") };
@@ -459,7 +463,7 @@ export function registerMailWriteTools(server: McpServer) {
     {
       title: "Create draft",
       description:
-        "Create a draft (Gmail or Outlook) in the given account (nothing is sent). Allowed whenever the account's mail setting is draft or send. Plain-text body, rendered as text + HTML (markdown-style tables and headings included), or your own html (sanitised) with an optional body as the plain-text part; replyToMessageId threads it as a reply; " +
+        "Create a draft (Gmail, Outlook or Hostinger) in the given account (nothing is sent). Allowed whenever the account's mail setting is draft or send. Plain-text body, rendered as text + HTML (markdown-style tables and headings included), or your own html (sanitised) with an optional body as the plain-text part; replyToMessageId threads it as a reply; " +
         "attachments come from Drive or as contentBase64, optionally inline (cid) for images in the html; a file from the user's device goes through upload_begin's browserUploadUrl first. The sender's display name and signature are added (signature=false leaves it out); from picks a verified send-as alias. " +
         "Returns draftId, threadId and a web link to review it. Send later with mail_send {account, draftId}. Audit-logged with recipients and subject.",
       inputSchema: z.object({ account: label, ...composeFields }),
@@ -469,7 +473,7 @@ export function registerMailWriteTools(server: McpServer) {
       requireBody(a);
       const c = await mailCtxFor(a.account, "draft");
       const composed = await compose(c, { ...a, attachments: a.attachments as AttachmentRef[] | undefined });
-      const draft = await c.client.createDraft(composed.raw, composed.threadId);
+      const draft = await c.client.createDraft(composed.raw, composed.threadId, composed.parts);
       await mailAudit(c, "mail_draft", actorOf(ctx.http?.authInfo), composed, a.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId });
       return {
         account: a.account,
@@ -493,7 +497,7 @@ export function registerMailWriteTools(server: McpServer) {
       title: "Replace draft",
       description:
         "Replace the whole content of an existing draft (same fields as mail_draft: to, subject, body and/or html, cc, bcc, attachments, from, signature). A draft that was a reply stays in its thread unless replyToMessageId names another message. " +
-        "Allowed when the account's mail setting is draft or send. On Outlook the new content is filed as a new draft and the old one moves to Deleted Items, so the draftId changes (the result gives the new one). dryRun=true checks the draft and sender only. Audit-logged.",
+        "Allowed when the account's mail setting is draft or send. On Outlook the new content is filed as a new draft and the old one moves to Deleted Items, and Hostinger gives a replaced draft a new id, so on both the draftId changes (the result gives the new one). dryRun=true checks the draft and sender only. Audit-logged.",
       inputSchema: z.object({ account: label, draftId: draftIdArg, ...composeFields, dryRun: dryRunArg }),
       annotations: { destructiveHint: true, idempotentHint: false },
     },
@@ -518,13 +522,13 @@ export function registerMailWriteTools(server: McpServer) {
         };
       }
       const composed = await compose(c, { ...a, attachments: a.attachments as AttachmentRef[] | undefined, keepThreading: a.replyToMessageId ? undefined : threading }, sender);
-      const draft = await c.client.updateDraft(a.draftId, composed.raw, composed.threadId ?? threading.threadId);
+      const draft = await c.client.updateDraft(a.draftId, composed.raw, composed.threadId ?? threading.threadId, composed.parts);
       const replaced = draft.id !== a.draftId;
       await mailAudit(c, "mail_draft_update", actorOf(ctx.http?.authInfo), composed, a.subject, {
         draftId: draft.id,
         messageId: draft.message.id,
         threadId: draft.message.threadId,
-        ...(replaced ? { note: `replaces draft ${a.draftId}${draft.warning ? " (old draft not moved)" : " (moved to Deleted Items)"}` } : {}),
+        ...(replaced ? { note: `replaces draft ${a.draftId}${draft.warning ? " (old draft not moved)" : c.provider === "microsoft" ? " (moved to Deleted Items)" : ""}` } : {}),
       });
       const warnings = [...composed.warnings, ...(draft.warning ? [draft.warning] : [])];
       return {
@@ -549,7 +553,7 @@ export function registerMailWriteTools(server: McpServer) {
     {
       title: "Move draft to Trash",
       description:
-        "Discard a draft by moving it to Trash (Gmail; restorable for 30 days) or Deleted Items (Outlook). Never a permanent delete. Allowed when the account's mail setting is draft or send. " +
+        "Discard a draft by moving it to Trash (Gmail, restorable for 30 days; Hostinger) or Deleted Items (Outlook). Never a permanent delete. Allowed when the account's mail setting is draft or send. " +
         "dryRun=true reports the draft's recipients and subject without moving it. Audit-logged.",
       inputSchema: z.object({ account: label, draftId: draftIdArg, dryRun: dryRunArg }),
       annotations: { destructiveHint: true, idempotentHint: true },
@@ -564,7 +568,7 @@ export function registerMailWriteTools(server: McpServer) {
       description:
         "Send e-mail from the given account: either an existing draft ({account, draftId}) or a new message with the same fields as mail_draft (to, subject, body and/or html, optional cc/bcc/replyToMessageId/attachments/from/signature). " +
         "account is required and is the sender; it is never inferred (from may only pick a verified send-as alias of it). Refused for accounts whose mail setting is draft (create a draft instead) and for recipients outside the server's allow-list when one is configured. " +
-        "sendAt schedules it instead (a draft now, sent at that time; returns scheduleId, draftId, sendAt). Returns messageId and threadId. Audit-logged with recipients and subject.",
+        "sendAt schedules it instead (a draft now, sent at that time; returns scheduleId, draftId, sendAt). Returns messageId and threadId (on Hostinger they can be empty for a few seconds after sending; warnings then says so and the mail is in Sent shortly, so do not send again). Audit-logged with recipients and subject.",
       inputSchema: z.object({
         account: label,
         draftId: z.string().optional().describe("Send this draft (then give no other field except sendAt)"),
@@ -610,15 +614,15 @@ export function registerMailWriteTools(server: McpServer) {
           assertRecipientsAllowed(["to", "cc", "bcc"].flatMap((n) => parseAddressList(dh(n))));
         }
         const sent = await c.client.sendDraft(a.draftId);
-        await c.client
-          .getMessage(sent.id, "metadata")
+        // A client that returns the sent headers itself (Hostinger, whose send gives no id at once) needs no second read.
+        await (sent.payload?.headers?.length ? Promise.resolve(sent) : c.client.getMessage(sent.id, "metadata"))
           .then((m) => {
             const h = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value;
             const recipients = [h("to"), h("cc"), h("bcc")].filter((x): x is string => !!x);
             return mailAudit(c, "mail_send", actor, { attachments: [], recipients, from: h("from") }, h("subject") ?? "", { draftId: a.draftId, messageId: sent.id, threadId: sent.threadId });
           })
           .catch(() => mailAudit(c, "mail_send", actor, { attachments: [], recipients: [] }, "", { draftId: a.draftId, messageId: sent.id, threadId: sent.threadId }));
-        return { account: a.account, sent: true, draftId: a.draftId, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
+        return { account: a.account, sent: true, draftId: a.draftId, messageId: sent.id, threadId: sent.threadId, ...(sent.warning ? { warnings: [sent.warning] } : {}), webLink: mailWebLink(c, sent.threadId) };
       }
       if (!a.to?.length || !a.subject || (!a.body && !a.html)) throw new Error("Give draftId, or to + subject + body (or html)");
       assertRecipientsAllowed([...a.to, ...(a.cc ?? []), ...(a.bcc ?? [])]);
@@ -627,14 +631,14 @@ export function registerMailWriteTools(server: McpServer) {
         const r = await draftAndSchedule(c, composed, a.subject, when, "mail_send", actor, composed.threadId);
         return { account: a.account, ...r, ...senderFacts(composed), to: a.to, cc: a.cc ?? [], bcc: a.bcc ?? [], subject: a.subject, attachments: composed.attachments };
       }
-      const sent = await c.client.sendMessage(composed.raw, composed.threadId);
+      const sent = await c.client.sendMessage(composed.raw, composed.threadId, composed.parts);
       await mailAudit(c, "mail_send", actor, composed, a.subject, { messageId: sent.id, threadId: sent.threadId });
       return {
         account: a.account,
         sent: true,
         messageId: sent.id,
         threadId: sent.threadId,
-        ...senderFacts(composed),
+        ...senderFacts(composed, sent),
         to: a.to,
         cc: a.cc ?? [],
         bcc: a.bcc ?? [],
@@ -678,14 +682,14 @@ export function registerMailWriteTools(server: McpServer) {
       const composed = await compose(c, { ...target, body: a.body, html: a.html, attachments: a.attachments as AttachmentRef[] | undefined }, sender);
       const base = { account: a.account, inReplyTo: target.replyToMessageId, ...senderFacts(composed), to: target.to, cc: target.cc, subject: target.subject, attachments: composed.attachments };
       if (a.asDraft) {
-        const draft = await c.client.createDraft(composed.raw, composed.threadId ?? a.threadId);
+        const draft = await c.client.createDraft(composed.raw, composed.threadId ?? a.threadId, composed.parts);
         await mailAudit(c, "mail_draft", actorOf(ctx.http?.authInfo), composed, target.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId });
         return { ...base, sent: false, draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, webLink: mailWebLink(c, draft.message.threadId, "drafts") };
       }
       if (when) return { ...base, ...(await draftAndSchedule(c, composed, target.subject, when, "mail_reply", actorOf(ctx.http?.authInfo), composed.threadId ?? a.threadId)) };
-      const sent = await c.client.sendMessage(composed.raw, composed.threadId ?? a.threadId);
+      const sent = await c.client.sendMessage(composed.raw, composed.threadId ?? a.threadId, composed.parts);
       await mailAudit(c, "mail_reply", actorOf(ctx.http?.authInfo), composed, target.subject, { messageId: sent.id, threadId: sent.threadId });
-      return { ...base, sent: true, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
+      return { ...base, ...senderFacts(composed, sent), sent: true, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
     }),
   );
 
@@ -729,14 +733,14 @@ export function registerMailWriteTools(server: McpServer) {
       const actor = actorOf(ctx.http?.authInfo);
       const base = { account: a.account, forwardOf: a.messageId, ...senderFacts(composed), to: a.to, cc: a.cc ?? [], bcc: a.bcc ?? [], subject: block.subject, attachments: composed.attachments, ...(block.skipped.length ? { skippedAttachments: block.skipped } : {}) };
       if (a.asDraft) {
-        const draft = await c.client.createDraft(composed.raw);
+        const draft = await c.client.createDraft(composed.raw, undefined, composed.parts);
         await mailAudit(c, "mail_draft", actor, composed, block.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, note: `forward of ${a.messageId}` });
         return { ...base, sent: false, draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, webLink: mailWebLink(c, draft.message.threadId, "drafts") };
       }
       if (when) return { ...base, ...(await draftAndSchedule(c, composed, block.subject, when, "mail_forward", actor, undefined, `forward of ${a.messageId}`)) };
-      const sent = await c.client.sendMessage(composed.raw);
+      const sent = await c.client.sendMessage(composed.raw, undefined, composed.parts);
       await mailAudit(c, "mail_forward", actor, composed, block.subject, { messageId: sent.id, threadId: sent.threadId, note: `forward of ${a.messageId}` });
-      return { ...base, sent: true, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
+      return { ...base, ...senderFacts(composed, sent), sent: true, messageId: sent.id, threadId: sent.threadId, webLink: mailWebLink(c, sent.threadId) };
     }),
   );
 
@@ -746,6 +750,7 @@ export function registerMailWriteTools(server: McpServer) {
       title: "Change labels",
       description:
         "Add/remove labels on one message or a whole thread (label names or ids). Archive = remove INBOX; trash = add TRASH (restorable from Gmail's Trash for 30 days, or Outlook's Deleted Items; on Outlook archive moves to the Archive folder); markRead true/false toggles UNREAD. " +
+        "On Hostinger a label is a folder: adding one moves the message there, archive moves it to the Archive folder, and a moved message gets a new id (returned as newMessageId, or messageIds for a thread). " +
         "There is no permanent delete. dryRun=true resolves the labels and reports what would change without changing anything. Audit-logged.",
       inputSchema: z.object({
         account: label,
@@ -766,7 +771,7 @@ export function registerMailWriteTools(server: McpServer) {
     {
       title: "Create label",
       description:
-        "Create a Gmail label, or an Outlook category (then apply it with mail_label). Idempotent: an existing label or category with that name (any case) is returned with created=false. " +
+        "Create a Gmail label, an Outlook category or a Hostinger folder (then apply it with mail_label). Idempotent: an existing label or category with that name (any case) is returned with created=false. " +
         'Outlook categories need the optional Mail settings grant ("Reconnect (grant Mail settings)" on /connect); color picks an Outlook preset (preset0 to preset24, or none). ' +
         "dryRun=true reports whether it would be created. Audit-logged when a label is created.",
       inputSchema: z.object({

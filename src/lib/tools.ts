@@ -78,7 +78,9 @@ function splitGoogle(accounts: Account[], hint: string) {
       note:
         accountProvider(x) === "supabase"
           ? "Supabase account: not a file store"
-          : isCoreProvider(accountProvider(x))
+          : accountProvider(x) === "hostinger"
+            ? "Hostinger mailbox: not a file store; use the mail_* tools"
+            : isCoreProvider(accountProvider(x))
             ? `${PROVIDER_NAMES[accountProvider(x)]} account: ${hint}`
             : `${PROVIDER_NAMES[accountProvider(x)]} account: not a file store; use the ${accountProvider(x)}_* tools`,
     }));
@@ -134,9 +136,9 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
     {
       title: "Connected drives",
       description:
-        "List connected accounts with provider (google|microsoft|dropbox|supabase, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), whether Calendar is granted (calendar: true|false, Google and Microsoft), whether Contacts is granted (contacts: true|false, Google and Microsoft), " +
+        "List connected accounts with provider (google|microsoft|dropbox|supabase|hostinger, or a service id such as github), email, storage used/quota (Google), whether Gmail access is granted (gmail: true|false), whether Calendar is granted (calendar: true|false, Google and Microsoft), whether Contacts is granted (contacts: true|false, Google and Microsoft), " +
         "mode (read|write: read-only accounts refuse every write), mail (off|draft|send) and group (the company or brand the owner assigned, when set; only the owner changes it, on /connect). OneDrive and Dropbox accounts (beta) are listed with a note: use the cloud_* tools and transfer for them. " +
-          "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them.",
+          "Supabase organisations (beta) are listed with their organisation and level (mode read|write|manage): use the supabase_* tools for them. Hostinger mailboxes (beta) are mail only: use the mail_* tools for them.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
@@ -171,6 +173,18 @@ export function registerReadTools(rawServer: McpServer, opts: RegisterOpts = { f
               mail: "off",
               organization: a.supabaseOrg,
               note: "Supabase organisation (beta): use the supabase_* tools; mode is the level (read, write or manage). Not a file store or mailbox.",
+            };
+          }
+          if (provider === "hostinger") {
+            return {
+              label: a.label,
+              ...(a.group ? { group: a.group } : {}),
+              email: a.email,
+              provider,
+              gmail: false,
+              mode: accountMode(a),
+              mail: accountMail(a),
+              note: "Hostinger mailbox (beta): mail only. Use the mail_* tools with this label; it is not a file store. Message ids look like INBOX:42.",
             };
           }
           if (provider !== "google") {

@@ -274,6 +274,30 @@ SQL in place of files. **BETA: not yet tested against a live Supabase account.**
 - Disconnecting revokes the authorisation at Supabase. A rotated refresh token is saved compare-and-set before it is
   used, so concurrent instances and level changes cannot lock the label out or be undone.
 
+### Hostinger mailboxes (beta)
+
+A Hostinger label (see [setup-hostinger.md](setup-hostinger.md)) reaches one mailbox through Hostinger's Mail API with
+a token the owner pastes. **BETA: not yet tested against a live mailbox.**
+
+- The token is a bearer secret for the mailbox (read, draft and send; Hostinger has no narrower permission). It is
+  entered only on `/connect` (admin session, POST, CSRF token, Origin check), checked with Hostinger, and kept in the
+  encrypted accounts record. No page, tool, URL, log or audit entry shows it; errors name the HTTP status only.
+  Scope the token to the one mailbox when you create it.
+- Each label is bound to one mailbox at connect time, even when the token reaches several; replacing the token cannot
+  move a label to another mailbox.
+- The same gates as every mail account apply in code and are read fresh on each call: the label's mode (read only
+  refuses every change), its mail setting (`off`, `draft`, `send`; new mailboxes start at `draft`) and the recipient
+  allow-list. Read-only MCP tokens only get the read tools.
+- Trash is the only delete: messages and drafts are moved to the Trash folder. The Mail API's delete endpoints
+  (messages, folders) are never called, and none may be added.
+- A send is never retried automatically (a repeated request could deliver twice). When the sent copy cannot be found
+  in Sent yet, the result says the mail was sent and has no id, rather than inviting a second send.
+- Message text, headers and attachment text are returned under the untrusted-content notice like Gmail's.
+- Crossdrive keeps one small encrypted row per reply draft (the id of the message it answers, no content) under
+  `hostinger-drafts/`; rows go when the draft is sent, replaced or discarded, and with the account.
+- Disconnecting removes the token from Crossdrive but cannot revoke it at Hostinger (the Mail API has no such call);
+  delete the token in Hostinger as well.
+
 ### Hosting and availability
 
 - Responses are size-capped and paged; Google rate-limit responses are retried with backoff.

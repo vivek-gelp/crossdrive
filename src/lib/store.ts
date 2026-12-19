@@ -19,7 +19,10 @@ export interface Account {
   connectedAt: string;
   /** Short names of the granted Google scopes (`drive`, `gmail.modify`, ...). Records from before 0.4.0 have none and mean `["drive"]`. */
   scopes?: string[];
-  /** Provider. Absent on records from before 1.0 and means "google". "supabase" is a Supabase organisation (Management API), not a file store. */
+  /**
+   * Provider. Absent on records from before 1.0 and means "google". "supabase" is a Supabase organisation (Management
+   * API), not a file store. "hostinger" is one Hostinger mailbox (Mail API token), mail only.
+   */
   provider?: AccountProvider;
   /**
    * Server-enforced access mode. Absent means "write" ("read" for Supabase). "read" blocks every write tool for this
@@ -28,14 +31,17 @@ export interface Account {
    * nothing reaches the service until the owner approves the item on /outbox.
    */
   mode?: "read" | "approve" | "write" | "manage";
-  /** Mail capability (Gmail, or Outlook on Microsoft accounts). Absent (legacy record) means "send"; new connections default to "draft". "off" hides mail entirely. */
+  /** Mail capability (Gmail, Outlook on Microsoft accounts, or a Hostinger mailbox). Absent (legacy record) means "send"; new connections default to "draft". "off" hides mail entirely. */
   mail?: "off" | "draft" | "send";
   /** Supabase only: the organisation this label's token is bound to. Every supabase_* tool refuses projects outside it. */
   supabaseOrg?: { slug: string; name: string };
+  /** Hostinger Mail only: the Mail API's resource id of the one mailbox this label works on (hostinger-account.ts). */
+  hostingerMailbox?: string;
   /**
-   * Services of the service kit (src/lib/services) only: the pasted credential fields that are secret (a token, an API
-   * key). Lives in the encrypted accounts record like refresh_token, is never returned by any tool or page, and is
-   * removed with the account. OAuth services keep their refresh token in refresh_token instead.
+   * Pasted credentials that are secret: the fields of a service of the service kit (src/lib/services), a Supabase
+   * access token, a Hostinger Mail API token. Lives in the encrypted accounts record like refresh_token, is never
+   * returned by any tool or page, and is removed with the account. OAuth services keep their refresh token in
+   * refresh_token instead.
    */
   secrets?: Record<string, string>;
   /** Services only: non-secret settings (site URL, e-mail) and the identity verify() reported (login, workspace). */
@@ -50,15 +56,15 @@ export interface Account {
    * this label on /connect (services/options.ts). Absent means none. No tool can change it; a reconnect keeps it.
    */
   options?: string[];
-  /** Mail (Google and Microsoft): display name for the From header of the account's own address, set by the owner on /connect. No tool can change it. */
+  /** Mail (Google, Microsoft and Hostinger): display name for the From header of the account's own address, set by the owner on /connect. No tool can change it. */
   mailFromName?: string;
   /** Mail: signature appended to outgoing mail (plain text or HTML), set by the owner on /connect; takes precedence over Gmail's. No tool can change it. */
   mailSignature?: string;
 }
 
 /** The providers built into Crossdrive before the service kit. */
-export type CoreProvider = "google" | "microsoft" | "dropbox" | "supabase";
-export const CORE_PROVIDERS: readonly CoreProvider[] = ["google", "microsoft", "dropbox", "supabase"];
+export type CoreProvider = "google" | "microsoft" | "dropbox" | "supabase" | "hostinger";
+export const CORE_PROVIDERS: readonly CoreProvider[] = ["google", "microsoft", "dropbox", "supabase", "hostinger"];
 /** A core provider or the id of a service in the registry (src/lib/services/index.ts); the type follows the registry. */
 export type AccountProvider = CoreProvider | ServiceProviderId;
 export type AccountMode = "read" | "approve" | "write" | "manage";
@@ -98,11 +104,15 @@ export function gmailGranted(a: Pick<Account, "scopes">): boolean {
 /** Microsoft Graph scopes the Outlook mail tools need (stored by name on the account). */
 export const MS_MAIL_SCOPE_NAMES = ["Mail.ReadWrite", "Mail.Send"] as const;
 
-/** Whether the mail tools can work on this account: Gmail scopes on Google, Outlook mail scopes on Microsoft, never on Dropbox. */
+/**
+ * Whether the mail tools can work on this account: Gmail scopes on Google, Outlook mail scopes on Microsoft, always on
+ * a Hostinger mailbox (mail is all it is), never on Dropbox.
+ */
 export function mailGranted(a: Pick<Account, "scopes" | "provider">): boolean {
   const p = accountProvider(a);
   if (p === "google") return gmailGranted(a);
   if (p === "microsoft") return MS_MAIL_SCOPE_NAMES.every((s) => (a.scopes ?? []).includes(s));
+  if (p === "hostinger") return true;
   return false;
 }
 
@@ -416,6 +426,7 @@ export async function refreshAccessTokenFor(account: Account): Promise<{ token: 
 function assertGoogleToken(account: Account): void {
   const p = accountProvider(account);
   if (p === "supabase") throw new Error(`"${account.label}" is a Supabase account; Google-only tools cannot use it. Use the supabase_* tools for it.`);
+  if (p === "hostinger") throw new Error(`"${account.label}" is a Hostinger mailbox; Google-only tools cannot use it. Use the mail_* tools for it.`);
   if (p === "microsoft" || p === "dropbox") {
     throw new Error(`"${account.label}" is a ${p === "microsoft" ? "OneDrive" : "Dropbox"} account; Google-only tools cannot use it. Use the cloud_* tools or transfer for it.`);
   }

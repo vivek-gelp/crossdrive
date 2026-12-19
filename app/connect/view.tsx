@@ -130,6 +130,12 @@ const MODE_CHOICES: Choice[] = [
   { value: "write", text: "Read and edit", widens: true },
 ];
 
+/** A Hostinger mailbox has no files: its mode says whether mail may be changed at all. */
+const MAILBOX_CHOICES: Choice[] = [
+  { value: "read", text: "Read only" },
+  { value: "write", text: "Read and organise", widens: true },
+];
+
 const MAIL_CHOICES: Choice[] = [
   { value: "off", text: "Off" },
   { value: "draft", text: "Drafts only", widens: true },
@@ -282,6 +288,7 @@ function MailIdentityForm({ a, csrf, by, identity }: { a: AccountStatus; csrf: s
   const nameId = `from-name-${a.label}`;
   const sigId = `signature-${a.label}`;
   const google = a.provider === "google";
+  const hostinger = a.provider === "hostinger";
   return (
     <>
       <form method="post" action="/connect/action" className="setting">
@@ -297,7 +304,8 @@ function MailIdentityForm({ a, csrf, by, identity }: { a: AccountStatus; csrf: s
           </button>
         </div>
         <p className="setting-hint" id={`${nameId}-hint`}>
-          Shown as the From name on mail sent from {a.email}. Leave empty to use the name {google ? "set in Gmail" : "of the Microsoft account"}.
+          Shown as the From name on mail sent from {a.email}.{" "}
+          {hostinger ? "Leave empty to send with the address alone." : `Leave empty to use the name ${google ? "set in Gmail" : "of the Microsoft account"}.`}
         </p>
       </form>
       <form method="post" action="/connect/action" className="setting">
@@ -314,7 +322,11 @@ function MailIdentityForm({ a, csrf, by, identity }: { a: AccountStatus; csrf: s
         </div>
         <p className="setting-hint" id={`${sigId}-hint`}>
           Plain text or HTML, added below drafts, sent mail, replies and forwards unless the AI client passes signature=false.{" "}
-          {google ? "Leave empty to use the signature set in Gmail." : "Outlook keeps its signature on your devices, out of reach, so set it here."}
+          {google
+            ? "Leave empty to use the signature set in Gmail."
+            : hostinger
+              ? "Hostinger's webmail signature is out of reach, so set it here."
+              : "Outlook keeps its signature on your devices, out of reach, so set it here."}
         </p>
       </form>
     </>
@@ -377,9 +389,10 @@ function AccountCard({
   const access = accessWord(a);
   const mail = mailWord(a);
   const supabase = a.provider === "supabase";
+  const hostinger = a.provider === "hostinger";
   const kit = !isCoreId(a.provider);
   const svc = kit ? serviceDef(a.provider) : undefined;
-  const mailSwitch = a.provider === "google" || (a.provider === "microsoft" && a.mailGranted);
+  const mailSwitch = a.provider === "google" || hostinger || (a.provider === "microsoft" && a.mailGranted);
   const needsMailGrant = (a.provider === "google" || a.provider === "microsoft") && !a.mailGranted;
   const who = supabase
     ? a.organization
@@ -450,6 +463,20 @@ function AccountCard({
             choices={kitChoices(svc?.raiseTo)}
             hint={kitHint(svc, a.mode)}
           />
+        ) : hostinger ? (
+          <Switch
+            csrf={csrf}
+            action="mode"
+            label={a.label}
+            legend="Mailbox"
+            current={a.mode === "read" ? "read" : "write"}
+            choices={MAILBOX_CHOICES}
+            hint={
+              a.mode === "read"
+                ? "The AI client can search and read mail but change nothing: no drafts, no sending, no moving."
+                : "The AI client can also mark, move and trash mail; the Mail switch below decides drafts and sending. Nothing is ever deleted for good."
+            }
+          />
         ) : (
           <Switch
             csrf={csrf}
@@ -497,6 +524,13 @@ function AccountCard({
               </div>
             </details>
           </>
+        ) : hostinger ? (
+          <details className="danger reconnect" open={!a.token.ok || undefined}>
+            <summary className="btn">Replace token…</summary>
+            <div className="reconnect-body">
+              <TokenForm s={secretFieldsOnly(serviceDef("hostinger"))} csrf={csrf} reconnectLabel={a.label} />
+            </div>
+          </details>
         ) : svc?.kind === "token" && svc.signIn && a.connectedWith === "sign-in" && signInReady ? (
           <>
             <a className="btn" href={`${svc.signIn.startPath}?label=${encodeURIComponent(a.label)}&reconnect=1`} title={a.detail ? `On ${svc.name}'s screen, pick ${a.detail} again` : undefined}>
@@ -553,7 +587,9 @@ function AccountCard({
               ? a.supabaseAuth === "access-token"
                 ? "Projects are not touched. Supabase has no revoke call for access tokens: delete the token under Account, Access tokens once no other label uses it."
                 : "Projects are not touched."
-              : kit
+              : hostinger
+                ? "Mail is not touched. Hostinger has no revoke call for a Mail API token: revoke it in Hostinger under Agentic Mail, API access."
+                : kit
                 ? a.connectedWith === "sign-in"
                   ? `Nothing in ${svc?.name ?? a.provider} is touched. The sign-in is ended at ${svc?.name ?? "the service"} where it allows that; you can also remove the connection in that workspace's settings.`
                   : `Nothing in ${svc?.name ?? a.provider} is touched. If ${svc?.name ?? "the service"} has no revoke call, also delete the token there.`
@@ -592,6 +628,11 @@ function LabelField({ id, defaultValue, placeholder, list, autoFocus }: { id: st
   );
 }
 
+/** A token form reduced to its secret fields: replacing a token keeps everything else the label was connected with. */
+function secretFieldsOnly(s: ServiceDef): ServiceDef {
+  return s.token ? { ...s, token: { ...s.token, fields: s.token.fields.filter((f) => f.secret) } } : s;
+}
+
 /** Connect form of a token service: pasted credentials, POSTed with the CSRF token; secrets are password inputs. */
 function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: string; reconnectLabel?: string; primary?: boolean }) {
   const t = s.token!;
@@ -605,7 +646,7 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
           <input type="hidden" name="reconnect" value="1" />
         </>
       ) : (
-        <LabelField id={`${fid}-label`} placeholder={s.id === "github" ? "code" : s.id.slice(0, 12)} />
+        <LabelField id={`${fid}-label`} placeholder={s.id === "github" ? "code" : s.id === "hostinger" ? "hello" : s.id.slice(0, 12)} />
       )}
       {t.fields.map((f) => (
         <label key={f.name} className="field" htmlFor={`${fid}-${f.name}`}>
@@ -679,7 +720,9 @@ function TokenForm({ s, csrf, reconnectLabel, primary }: { s: ServiceDef; csrf: 
         <button type="submit" className={`btn${primary ? " btn-primary" : ""}`}>
           {reconnectLabel ? `Replace token for ${reconnectLabel}` : `Connect ${s.name}`}
         </button>
-        <p className="service-note">Stored encrypted on this server only and never shown again. {reconnectLabel ? "The level stays as it is." : s.startsAs}</p>
+        <p className="service-note">
+          Stored encrypted on this server only and never shown again. {reconnectLabel ? (s.id === "hostinger" ? "The mailbox and its settings stay as they are." : "The level stays as it is.") : s.startsAs}
+        </p>
       </div>
     </form>
   );

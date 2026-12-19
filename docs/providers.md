@@ -4,6 +4,9 @@ Crossdrive can connect Microsoft OneDrive (personal and work/school, through Mic
 Google accounts, each under its own label. You can browse them and copy or move files and whole folder trees between any
 two connected accounts, whatever the provider.
 
+Mailboxes on Hostinger email can be connected too (BETA), with a pasted Mail API token and the mail tools only; see
+[setup-hostinger.md](setup-hostinger.md). They hold no files, so the `cloud_*` tools and `transfer` refuse their labels.
+
 Supabase organisations can be connected too (BETA), but they are not file stores: they have their own `supabase_*`
 tools and their own guide, [setup-supabase-orgs.md](setup-supabase-orgs.md). The `cloud_*` tools and `transfer` refuse
 Supabase labels, and `cloud_find` across all accounts lists them under `skipped`.

@@ -1,5 +1,5 @@
 /**
- * Scheduled mail: "send this at 09:30". A scheduled mail is a real provider draft first (Gmail draft or Outlook draft,
+ * Scheduled mail: "send this at 09:30". A scheduled mail is a real provider draft first (Gmail, Outlook or Hostinger draft,
  * created through compose/createDraft, so the owner sees it in the Drafts folder and may edit, send or discard it), plus
  * one small encrypted row in the store that says which draft goes out when. The row never holds the body or the
  * subject; it holds the draft id, the time and the recipients (encrypted, for the record; the allow-list is checked
@@ -24,6 +24,7 @@ import { appendAudit } from "./audit";
 import { encKey } from "./config";
 import { decryptJson, encryptJson } from "./crypto";
 import { parseAddressList } from "./gmail";
+import { hostingerWebLink } from "./hostinger";
 import { gmailWebLink, mailCtxFor, type MailCtx } from "./mail";
 import { outlookWebLink } from "./outlook";
 import { parseSendAt, scheduleGraceMs, schedulingProblem, TICK_BUDGET_MS, type SendAt } from "./services/schedule";
@@ -209,6 +210,7 @@ export interface MailScheduleView {
 
 function draftsLink(provider: string, email: string, threadId?: string): string | undefined {
   if (!email) return undefined;
+  if (provider === "hostinger") return hostingerWebLink();
   return provider === "microsoft" ? outlookWebLink(email, "drafts") : gmailWebLink(email, threadId, "drafts");
 }
 

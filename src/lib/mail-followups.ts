@@ -1,14 +1,16 @@
 /**
- * `mail_followups`: threads awaiting a reply. Per account (all mail-enabled Gmail and Outlook accounts in parallel, or
+ * `mail_followups`: threads awaiting a reply. Per account (all mail-enabled Gmail, Outlook and Hostinger accounts in parallel, or
  * one): threads with mail sent in the last `withinDays` days whose newest message is from the account itself (its
  * address or a send-as alias), sent at least `olderThanDays` ago, so nobody has answered since. Gmail: one
  * `in:sent newer_than:Nd` thread search, then each thread's headers (format=metadata). Outlook: Sent Items since
- * that day, then each conversation's headers. At most MAX_THREADS_PER_ACCOUNT threads are examined per account
+ * that day, then each conversation's headers. Hostinger: the Sent folder since that day, then the conversation around
+ * each sent message (looked up by Message-ID / References; several calls each, so a long withinDays is slow). At most MAX_THREADS_PER_ACCOUNT threads are examined per account
  * (examinedCapped=true when the cap was reached), each account has FOLLOWUP_TIMEOUT_MS, and a failing account is
  * reported in errors with partial=true. Read-only; subjects are content and the tool wraps them as untrusted.
  */
 import { extractEmail, header, parseAddressList, type GmailMessage, type GmailThread } from "./gmail";
 import { withTimeout } from "./find";
+import { HostingerMailClient } from "./hostinger";
 import { mailCtxFor, mailWebLink, sendAsList, type MailCtx } from "./mail";
 import { OutlookClient } from "./outlook";
 import { accountMail, accountProvider, loadAccounts, mailGranted } from "./store";
@@ -117,6 +119,9 @@ async function threadIds(c: MailCtx, a: FollowupArgs, now: number): Promise<stri
   if (c.client instanceof OutlookClient) {
     return c.client.listSentConversations({ since: new Date(now - a.withinDays * DAY_MS), max: MAX_THREADS_PER_ACCOUNT, query: a.query });
   }
+  if (c.client instanceof HostingerMailClient) {
+    return c.client.listSentMessages({ since: new Date(now - a.withinDays * DAY_MS), max: MAX_THREADS_PER_ACCOUNT, query: a.query });
+  }
   const q = `in:sent newer_than:${a.withinDays}d${a.query ? ` ${a.query}` : ""}`;
   const page = await c.client.listThreads({ q, maxResults: MAX_THREADS_PER_ACCOUNT });
   return (page.threads ?? []).map((t) => t.id).slice(0, MAX_THREADS_PER_ACCOUNT);
@@ -126,9 +131,13 @@ async function forAccount(label: string, a: FollowupArgs, now: number) {
   const c = await mailCtxFor(label);
   const [me, ids] = await Promise.all([myAddresses(c), threadIds(c, a, now)]);
   const found: Followup[] = [];
+  // Hostinger lists sent messages, not threads: two of one conversation give the same thread, reported once.
+  const seen = new Set<string>();
   for (let i = 0; i < ids.length; i += 10) {
     const chunk = await Promise.all(ids.slice(i, i + 10).map((id) => c.client.getThread(id, "metadata")));
     for (const t of chunk) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
       const f = followupOf(t, me, { ...a, now });
       if (f) found.push({ account: label, ...f, webLink: mailWebLink(c, t.id) });
     }
@@ -145,7 +154,7 @@ export async function findFollowups(a: FollowupArgs, opts: { now?: number; timeo
     labels = [];
     for (const acc of await loadAccounts()) {
       const p = accountProvider(acc);
-      if (p !== "google" && p !== "microsoft") continue;
+      if (p !== "google" && p !== "microsoft" && p !== "hostinger") continue;
       if (accountMail(acc) === "off") skipped.push({ account: acc.label, reason: "mail is turned off for this account" });
       else if (!mailGranted(acc)) skipped.push({ account: acc.label, reason: p === "microsoft" ? "Outlook mail not granted" : "Gmail not granted" });
       else labels.push(acc.label);

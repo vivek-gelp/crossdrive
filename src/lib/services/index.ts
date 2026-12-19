@@ -53,7 +53,7 @@ export const SERVICES = [
 /** Ids of the registered services; Account.provider accepts them next to the core providers. */
 export type ServiceProviderId = (typeof SERVICES)[number]["id"];
 
-const CORE = new Set(["google", "microsoft", "dropbox", "supabase"]);
+const CORE = new Set(["google", "microsoft", "dropbox", "supabase", "hostinger"]);
 /** Tool names that would read as a permanent delete. */
 export const FORBIDDEN_TOOL_WORDS = /(^|_)(delete|destroy|purge|erase|wipe|drop)(_|$)/;
 
