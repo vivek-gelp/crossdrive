@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { config as middlewareConfig } from "../../middleware";
+import { OWNER_ROUTE_MATCHER } from "./public-site";
 import {
   addDays,
   buildReport,
@@ -42,8 +43,9 @@ describe("public path allowlist", () => {
     }
   });
 
-  it("middleware matches exactly the allowlist", () => {
-    expect([...middlewareConfig.matcher].sort()).toEqual(Object.keys(PUBLIC_PAGES).sort());
+  it("middleware matches the allowlist plus the public-site owner routes, and records only the allowlist", () => {
+    expect([...middlewareConfig.matcher].sort()).toEqual([...new Set([...Object.keys(PUBLIC_PAGES), ...OWNER_ROUTE_MATCHER])].sort());
+    expect(middlewareConfig.matcher.filter((m) => !m.includes(":")).every((m) => Object.hasOwn(PUBLIC_PAGES, m) || m === "/health")).toBe(true);
   });
 });
 

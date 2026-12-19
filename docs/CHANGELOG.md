@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Public website on a second domain (optional).** `CROSSDRIVE_PUBLIC_SITE=https://<domain>` makes a second domain of
+  the same deployment the product's website, chosen by the request's `Host` header: hero with "Self-host it (GitHub)"
+  and "Get news", the news sign-up directly below, then "See it" with four screenshots of a demo instance
+  (`public/screenshots/`, lossless WebP, demo data only), then the usual sections, with the canonical URL on that
+  domain. Nothing there shows the instance's setup or connect links or MCP endpoint. Owner, admin and API routes on
+  that host (`/connect*`, `/outbox*`, `/upload*`, `/stats*`, `/signups*`, `/setup`, `/health`, `/oauth/*`,
+  `/.well-known/*`, `/api/*` except `/api/signup`) redirect with 307 to the same path on `CROSSDRIVE_BASE_URL`, which
+  stays the OAuth issuer and MCP address. The sign-up accepts posts from the public site's origin too and answers back
+  to the origin it came from (never any other). A malformed value is reported on `/setup`, `/connect` and `/health`
+  and leaves the site off. The middleware's matcher grows by those owner routes; it still records visits only for the
+  public pages. `/setup` now links to the news sign-up at https://crossdrive.megagrid.ai/#news.
+
 - **Launch news sign-up (optional, off by default).** `CROSSDRIVE_SIGNUP=on` adds a "Get Crossdrive news" form to the
   home page: email plus an unticked consent box, a honeypot, same-origin check, 5 attempts per client per hour and 500
   new sign-ups a day (IP addresses only as an HMAC). One encrypted row per address under `signup/`; the same answer

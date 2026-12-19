@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { baseUrl, encKey, env, jwtEnv } from "./config";
 import { decryptJson, encryptJson } from "./crypto";
 import { issueUnsubToken, verifyUnsubToken } from "./jwt";
+import { publicSiteOrigin } from "./public-site";
 import { normalizeUtm } from "./stats";
 import { getStore, type TextStore } from "./store";
 
@@ -110,16 +111,36 @@ export function clientAddress(h: Headers): string {
   return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "unknown";
 }
 
-/** Only this deployment's own origin may post the form; a missing or opaque Origin is refused too. */
-export function sameOrigin(h: Headers): boolean {
-  if ((h.get("sec-fetch-site") ?? "").toLowerCase() === "cross-site") return false;
-  const origin = h.get("origin");
-  if (!origin) return false;
+/** The origins whose pages show the form: the base URL and, when set, the public site (CROSSDRIVE_PUBLIC_SITE). */
+function formOrigins(): string[] {
+  const out: string[] = [];
   try {
-    return new URL(baseUrl()).origin === new URL(origin).origin;
+    out.push(new URL(baseUrl()).origin);
   } catch {
-    return false;
+    /* an unparsable base URL accepts nothing */
   }
+  const site = publicSiteOrigin();
+  if (site) out.push(site);
+  return out;
+}
+
+/** The allowed origin a form post came from, else null. A missing or opaque Origin, or a cross-site fetch, is null. */
+export function formOrigin(h: Headers): string | null {
+  if ((h.get("sec-fetch-site") ?? "").toLowerCase() === "cross-site") return null;
+  const origin = h.get("origin");
+  if (!origin) return null;
+  let o: string;
+  try {
+    o = new URL(origin).origin;
+  } catch {
+    return null;
+  }
+  return formOrigins().includes(o) ? o : null;
+}
+
+/** Only this deployment's own origins (base URL, public site) may post the form. */
+export function sameOrigin(h: Headers): boolean {
+  return formOrigin(h) !== null;
 }
 
 /**

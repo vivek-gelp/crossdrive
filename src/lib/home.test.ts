@@ -2,12 +2,20 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import Home from "../../app/page";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HomeView } from "../../app/home-view";
+import { NewsSignupForm } from "../../app/news-signup";
 import { DESCRIPTION } from "./brand";
-import { HERO_SENTENCE, HERO_WORDS, HOME_SERVICES } from "./home";
+import { HERO_SENTENCE, HERO_WORDS, HOME_SERVICES, SCREENSHOTS } from "./home";
 
-const html = () => renderToStaticMarkup(createElement(Home));
+let host = "crossdrive.test";
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host }),
+  cookies: async () => ({ get: () => undefined }),
+}));
+const { default: Home } = await import("../../app/page");
+
+const html = () => renderToStaticMarkup(createElement(HomeView, { site: false, endpoint: "https://crossdrive.test/api/mcp", news: null }));
 
 describe("home page hero", () => {
   it("gives screen readers and search engines the whole sentence and hides the animation from them", () => {
@@ -43,5 +51,59 @@ describe("home page hero", () => {
 
   it("uses the same wording in the site description", () => {
     expect(DESCRIPTION).toMatch(/^Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more, all connected to any AI of your choice\./);
+  });
+});
+
+describe("public site", () => {
+  const site = (news = true) =>
+    renderToStaticMarkup(createElement(HomeView, { site: true, endpoint: "https://crossdrive.test/api/mcp", news: news ? createElement(NewsSignupForm, { status: null, source: null, ready: true }) : null }));
+
+  afterEach(() => {
+    delete process.env.VAULT_PUBLIC_SITE;
+    host = "crossdrive.test";
+  });
+
+  it("puts the sign-up under the hero, then the screenshots, and hides the instance's own links and endpoint", () => {
+    const h = site();
+    expect(h).toContain("Self-host it (GitHub)");
+    expect(h).toContain('href="#news"');
+    expect(h).not.toContain("Set up this instance");
+    expect(h).not.toContain('href="/connect"');
+    expect(h).not.toContain('href="/setup"');
+    expect(h).not.toContain("/api/mcp");
+    const news = h.indexOf('id="news"');
+    const see = h.indexOf('id="see"');
+    expect(h.indexOf("hero-title")).toBeLessThan(news);
+    expect(news).toBeLessThan(see);
+    expect(see).toBeLessThan(h.indexOf("What your AI can and cannot do"));
+    for (const s of SCREENSHOTS) expect(h).toContain(`src="${s.src}"`);
+    expect(site(false)).not.toContain('href="#news"');
+  });
+
+  it("is chosen by the Host header; the instance's own host keeps the instance page", async () => {
+    process.env.VAULT_PUBLIC_SITE = "https://site.crossdrive.test";
+    host = "site.crossdrive.test";
+    const pub = renderToStaticMarkup(await Home({}));
+    expect(pub).toContain("Self-host it (GitHub)");
+    expect(pub).not.toContain("/api/mcp");
+    host = "crossdrive.test";
+    const own = renderToStaticMarkup(await Home({}));
+    expect(own).toContain("Set up this instance");
+    expect(own).toContain("/api/mcp");
+  });
+
+  it("ships screenshots that exist, match their stated size and carry alt text and captions", () => {
+    expect(SCREENSHOTS.length).toBeGreaterThanOrEqual(3);
+    for (const s of SCREENSHOTS) {
+      expect(s.src).toMatch(/^\/screenshots\/[a-z0-9-]+\.webp$/);
+      const img = readFileSync(join(__dirname, "..", "..", "public", s.src));
+      expect(img.length, s.src).toBeLessThan(260_000);
+      // Lossless WebP (RIFF....WEBPVP8L): width-1 and height-1 as two 14-bit fields after the 0x2f signature byte.
+      expect(img.toString("latin1", 0, 4) + img.toString("latin1", 8, 16), s.src).toBe("RIFFWEBPVP8L");
+      const bits = img.readUInt32LE(21);
+      expect([(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1], s.src).toEqual([s.width, s.height]);
+      expect(s.alt.length, s.src).toBeGreaterThan(20);
+      expect(s.caption, s.src).toMatch(/^[A-Z]/);
+    }
   });
 });

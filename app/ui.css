@@ -2019,3 +2019,29 @@ details.danger[open] {
 .acct-group[open] .group-toggle::after {
   content: "Hide";
 }
+
+/* Public site: screenshots under the sign-up form, one per row so their text stays readable. */
+.shots {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+}
+
+.shot {
+  margin: 0;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.shot figcaption {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}

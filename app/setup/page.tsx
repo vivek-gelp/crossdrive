@@ -297,8 +297,8 @@ export default async function SetupPage() {
       )}
       <p className="muted">
         Want release and security news for Crossdrive? Sign up at{" "}
-        <a href="https://crossdrive.shiroienergy.com/#news" rel="noopener">
-          https://crossdrive.shiroienergy.com/#news
+        <a href="https://crossdrive.megagrid.ai/#news" rel="noopener">
+          https://crossdrive.megagrid.ai/#news
         </a>
         .
       </p>

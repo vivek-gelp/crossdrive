@@ -11,6 +11,7 @@ import { memoryStore } from "./testing/fakeDrive";
 
 const jar = new Map<string, string>();
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "crossdrive.test" }),
   cookies: async () => ({ get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined) }),
 }));
 vi.mock("next/navigation", () => ({
@@ -79,7 +80,7 @@ describe("sign-up is off by default", () => {
     await signIn();
     expect((await exportRoute.GET()).status).toBe(404);
     await expect(SignupsPage()).rejects.toThrow("NEXT_NOT_FOUND");
-    const html = renderToStaticMarkup(createElement(Home, {}));
+    const html = renderToStaticMarkup(await Home({}));
     expect(html).not.toContain('id="news"');
     expect(html).not.toContain("/api/signup");
     expect(await rows()).toEqual([]);
@@ -109,6 +110,22 @@ describe("POST /api/signup", () => {
     expect((await signup(good(), { origin: "" })).status).toBe(403);
     expect((await signup(good(), { "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect(await rows()).toEqual([]);
+  });
+
+  it("accepts the public site's origin and answers back to it, never to another origin", async () => {
+    process.env.VAULT_PUBLIC_SITE = "https://site.crossdrive.test";
+    try {
+      const res = await signup(good(), { origin: "https://site.crossdrive.test" });
+      expect(res.status).toBe(303);
+      expect(outcome(res)).toBe("https://site.crossdrive.test/?signup=ok#news");
+      expect(outcome(await signup(good("bob@example.com")))).toBe(`${BASE}/?signup=ok#news`);
+      expect((await signup(good("eve@example.com"), { origin: "https://evil.example" })).status).toBe(403);
+      expect((await signup(good("eve@example.com"), { origin: "http://site.crossdrive.test" })).status).toBe(403);
+      expect((await rows()).map((r) => r.row.email).sort()).toEqual(["ada@example.com", "bob@example.com"]);
+    } finally {
+      delete process.env.VAULT_PUBLIC_SITE;
+    }
+    expect((await signup(good("late@example.com"), { origin: "https://site.crossdrive.test" })).status).toBe(403);
   });
 
   it("pretends success for a filled honeypot and stores nothing", async () => {

@@ -537,6 +537,7 @@ Copy `.env.example`. The legacy `VAULT_` prefix is still accepted for every `CRO
 | `CROSSDRIVE_NAMING_RULE` | `date-entity` enforces `YYYY-MM-DD_Company_WhatItIs.ext` on uploads and renames; default off |
 | `CROSSDRIVE_INBOX_FOLDER` | Name of the inbox folder `put` defaults to and `inbox` reports |
 | `CROSSDRIVE_OPERATOR`, `CROSSDRIVE_CONTACT` | Name and contact shown on the privacy and terms pages |
+| `CROSSDRIVE_PUBLIC_SITE` | Optional https origin of a second domain of the same deployment (such as `https://crossdrive.example.com`) that serves the public website: sign-up under the hero, then screenshots; admin, OAuth and API routes there redirect to `CROSSDRIVE_BASE_URL` ([details](docs/signup.md#public-website-on-a-second-domain)) |
 | `CROSSDRIVE_SIGNUP` | `on` adds the consent-based launch news e-mail sign-up to the home page, with `/unsubscribe` and the owner-only `/signups` export ([details](docs/signup.md)); off by default |
 | `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_TENANT` | OneDrive (BETA, not yet tested against live accounts); `MS_TENANT` is optional, default `common` |
 | `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET` | Dropbox (BETA, not yet tested against live accounts) |

@@ -1,4 +1,5 @@
 import { allowedEmails, env, envName, googleClient, googleClientIdProblem, googleClientSecretProblem, resolveBaseUrl, type EnvSource } from "./config";
+import { publicSiteProblem } from "./public-site";
 import { checkSupabaseToken, supabasePat } from "./providers/supabase-auth";
 import { checkServiceAccount } from "./services/connect";
 import { serviceById } from "./services/index";
@@ -128,6 +129,8 @@ export function configWarnings(src: EnvSource = process.env): string[] {
   if (secretProblem) w.push(`GOOGLE_CLIENT_SECRET: ${secretProblem}`);
   const sbProblem = supabaseConfigProblem(src);
   if (sbProblem) w.push(sbProblem);
+  const siteProblem = publicSiteProblem(src);
+  if (siteProblem) w.push(`${siteProblem}; the public site is off until this is fixed.`);
   if (!supabaseConfig(src) && !src.BLOB_READ_WRITE_TOKEN) {
     w.push(
       `No persistent store (${envName("SUPABASE_URL")} and ${envName("SUPABASE_SERVICE_KEY")}, or BLOB_READ_WRITE_TOKEN): using in-memory storage; connected accounts and the audit log are lost on restart.`,
