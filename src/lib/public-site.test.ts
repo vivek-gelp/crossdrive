@@ -72,18 +72,19 @@ describe("owner routes on the public host", () => {
     "/health",
     "/oauth/authorize",
     "/.well-known/oauth-authorization-server",
-    "/api/mcp",
     "/api/stats",
-    "/api/hooks/whatsapp/acme",
+    "/api/stats/compact",
   ];
 
-  it("sends every owner, admin and API route to the instance", () => {
+  // /api/mcp, the hooks and cron stay outside the middleware matcher (no extra function call per MCP request); they
+  // need a bearer, signature or secret on either host.
+  it("sends every owner and admin route to the instance", () => {
     for (const p of owner) expect(publicSiteRedirect(p, "", "crossdrive.example.com"), p).toBe(`${BASE}${p}`);
     expect(publicSiteRedirect("/oauth/authorize", "?client_id=x", "crossdrive.example.com")).toBe(`${BASE}/oauth/authorize?client_id=x`);
   });
 
   it("keeps the site pages, the sign-up post and assets on the public host", () => {
-    for (const p of ["/", "/privacy", "/terms", "/unsubscribe", "/api/signup", "/screenshots/connect.png", "/favicon.ico", "/_next/static/x.js", "/connector", "/setupx", "/apix"]) {
+    for (const p of ["/", "/privacy", "/terms", "/unsubscribe", "/api/signup", "/api/mcp", "/api/hooks/whatsapp/acme", "/api/cron/dispatch", "/screenshots/connect.png", "/favicon.ico", "/_next/static/x.js", "/connector", "/setupx", "/apix"]) {
       expect(publicSiteRedirect(p, "", "crossdrive.example.com"), p).toBeNull();
     }
   });
@@ -112,7 +113,7 @@ describe("middleware", () => {
     const res = await run("/connect?x=1", "crossdrive.example.com");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe(`${BASE}/connect?x=1`);
-    expect((await run("/api/mcp", "crossdrive.example.com")).headers.get("location")).toBe(`${BASE}/api/mcp`);
+    expect((await run("/api/stats", "crossdrive.example.com")).headers.get("location")).toBe(`${BASE}/api/stats`);
     expect((await run("/setup", "crossdrive.example.com")).headers.get("location")).toBe(`${BASE}/setup`);
     expect(tracked).toEqual([]);
   });
@@ -124,7 +125,7 @@ describe("middleware", () => {
   });
 
   it("passes owner routes through on the instance host and counts only public pages", async () => {
-    for (const p of ["/connect", "/api/mcp", "/oauth/authorize", "/health"]) expect((await run(p, "crossdrive.owner.test")).headers.get("location"), p).toBeNull();
+    for (const p of ["/connect", "/api/stats", "/oauth/authorize", "/health"]) expect((await run(p, "crossdrive.owner.test")).headers.get("location"), p).toBeNull();
     await run("/setup", "crossdrive.owner.test");
     expect(tracked).toEqual(["/setup"]);
   });

@@ -50,7 +50,7 @@ export function isPublicSiteRequest(h: Headers): boolean {
   return isPublicSiteHost(h.get("host"));
 }
 
-const OWNER_PREFIXES = ["/connect", "/outbox", "/upload", "/stats", "/signups", "/oauth", "/.well-known", "/api"];
+const OWNER_PREFIXES = ["/connect", "/outbox", "/upload", "/stats", "/signups", "/oauth", "/.well-known", "/api/stats"];
 const OWNER_PAGES = new Set(["/setup", "/health"]);
 const SITE_API = new Set(["/api/signup"]);
 

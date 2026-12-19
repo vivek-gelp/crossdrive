@@ -32,7 +32,7 @@ export const config = {
     "/signups/:path*",
     "/oauth/:path*",
     "/.well-known/:path*",
-    "/api/:path*",
+    "/api/stats/:path*",
     "/health",
   ],
   runtime: "nodejs",

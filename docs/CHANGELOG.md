@@ -8,7 +8,7 @@
   (`public/screenshots/`, lossless WebP, demo data only), then the usual sections, with the canonical URL on that
   domain. Nothing there shows the instance's setup or connect links or MCP endpoint. Owner, admin and API routes on
   that host (`/connect*`, `/outbox*`, `/upload*`, `/stats*`, `/signups*`, `/setup`, `/health`, `/oauth/*`,
-  `/.well-known/*`, `/api/*` except `/api/signup`) redirect with 307 to the same path on `CROSSDRIVE_BASE_URL`, which
+  `/.well-known/*`, `/api/stats*`; `/api/mcp`, cron and hooks stay outside the middleware) redirect with 307 to the same path on `CROSSDRIVE_BASE_URL`, which
   stays the OAuth issuer and MCP address. The sign-up accepts posts from the public site's origin too and answers back
   to the origin it came from (never any other). A malformed value is reported on `/setup`, `/connect` and `/health`
   and leaves the site off. The middleware's matcher grows by those owner routes; it still records visits only for the

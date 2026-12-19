@@ -36,8 +36,9 @@ Requests are told apart by their `Host` header, which Vercel sets to the domain 
   canonical URL is the public site.
 - `/`, `/privacy`, `/terms`, `/unsubscribe`, `POST /api/signup` and static files are served as usual.
 - Every owner, admin and API route redirects (307, same path and query) to the base URL: `/connect*`, `/outbox*`,
-  `/upload*`, `/stats*`, `/signups*`, `/setup`, `/health`, `/oauth/*`, `/.well-known/*` and `/api/*` except
-  `/api/signup`.
+  `/upload*`, `/stats*`, `/signups*`, `/setup`, `/health`, `/oauth/*`, `/.well-known/*` and `/api/stats*`.
+  `/api/mcp`, the cron routes and the WhatsApp hook stay outside the middleware (so MCP requests make no extra
+  function call); they need a bearer, secret or signature on either host.
 - A sign-up posted from the public site goes back to the public site (`/?signup=...#news`); one posted from the base
   URL goes back there. No other origin is accepted. Unsubscribe links in the export use the base URL.
 
