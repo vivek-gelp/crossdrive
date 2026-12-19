@@ -241,6 +241,23 @@ export async function mailScheduleOverview(label?: string, limit = 200): Promise
   return { items, total: rows.length };
 }
 
+/**
+ * A replaced draft can have a new id (Outlook files a new draft, Hostinger gives a new UID): point the label's waiting
+ * schedules for the old draft at the new one, with its current recipients. Returns the schedule ids changed.
+ */
+export async function repointMailSchedules(label: string, fromDraftId: string, toDraftId: string, recipients: string[]): Promise<string[]> {
+  if (fromDraftId === toDraftId) return [];
+  const moved: string[] = [];
+  for (const row of await listMailSchedules(label)) {
+    if (row.state !== "scheduled") continue;
+    const item = await readMailSchedule(row);
+    if (!item || item.draftId !== fromDraftId) continue;
+    await writeRow({ ...item, draftId: toDraftId, recipients }, "scheduled", row.path);
+    moved.push(item.id);
+  }
+  return moved;
+}
+
 export class MailScheduleError extends Error {}
 
 /**

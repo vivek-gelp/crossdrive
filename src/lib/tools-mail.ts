@@ -37,7 +37,7 @@ import {
 } from "./mail";
 import { createMailLabel, OUTLOOK_CATEGORY_COLORS } from "./mail-settings";
 import { findFollowups, FOLLOWUP_MAX_OLDER_THAN, FOLLOWUP_MAX_WITHIN, MAX_THREADS_PER_ACCOUNT } from "./mail-followups";
-import { cancelMailSchedule, checkSendAt, mailScheduleOverview, scheduleDraft } from "./mail-schedule";
+import { cancelMailSchedule, checkSendAt, mailScheduleOverview, repointMailSchedules, scheduleDraft } from "./mail-schedule";
 import { MERGE_DEFAULT_LIMIT, MERGE_MAX_ROWS, MERGE_TEMPLATE_DEFAULT_LIMIT, mergeDailyCap, runMerge, type MergeArgs } from "./mail-merge";
 import { actorOf } from "./oauth";
 import { sendAtArg, type SendAt } from "./services/schedule";
@@ -524,17 +524,28 @@ export function registerMailWriteTools(server: McpServer) {
       const composed = await compose(c, { ...a, attachments: a.attachments as AttachmentRef[] | undefined, keepThreading: a.replyToMessageId ? undefined : threading }, sender);
       const draft = await c.client.updateDraft(a.draftId, composed.raw, composed.threadId ?? threading.threadId, composed.parts);
       const replaced = draft.id !== a.draftId;
+      // A schedule names its draft by id: keep it on the draft that replaced the old one.
+      let rescheduled: string[] = [];
+      let scheduleWarning: string | undefined;
+      if (replaced) {
+        try {
+          rescheduled = await repointMailSchedules(a.account, a.draftId, draft.id, composed.recipients);
+        } catch (e) {
+          scheduleWarning = `The draft was replaced (now ${draft.id}), but its schedule could not be checked or moved to the new draft (${e instanceof Error ? e.message : String(e)}). See mail_scheduled: a schedule still naming ${a.draftId} will not send; cancel it with mail_unschedule and schedule ${draft.id} again.`;
+        }
+      }
       await mailAudit(c, "mail_draft_update", actorOf(ctx.http?.authInfo), composed, a.subject, {
         draftId: draft.id,
         messageId: draft.message.id,
         threadId: draft.message.threadId,
         ...(replaced ? { note: `replaces draft ${a.draftId}${draft.warning ? " (old draft not moved)" : c.provider === "microsoft" ? " (moved to Deleted Items)" : ""}` } : {}),
       });
-      const warnings = [...composed.warnings, ...(draft.warning ? [draft.warning] : [])];
+      const warnings = [...composed.warnings, ...(draft.warning ? [draft.warning] : []), ...(scheduleWarning ? [scheduleWarning] : [])];
       return {
         account: a.account,
         draftId: draft.id,
         ...(replaced ? { previousDraftId: a.draftId } : {}),
+        ...(rescheduled.length ? { scheduleIds: rescheduled } : {}),
         messageId: draft.message.id,
         threadId: draft.message.threadId,
         ...senderFacts({ ...composed, warnings }),

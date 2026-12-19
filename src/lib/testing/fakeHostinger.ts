@@ -252,13 +252,13 @@ export function fakeHostinger(opts: FakeHostingerOpts): FakeHostinger {
         }
         const n = (k: string) => (Array.isArray(body[k]) ? (body[k] as unknown[]).length : 0);
         if (n("to") + n("cc") + n("bcc") === 0) return err(422, "VALIDATION_FAILED", "At least one recipient is required.");
+        const ref = body.inReplyTo as { uid?: number; folder?: string } | undefined;
+        const src = ref ? box.messages.find((x) => x.folder === ref.folder && x.uid === ref.uid) : undefined;
+        if (ref && !src) return err(404, "NOT_FOUND", "The message this replies to was not found.");
         fake.sent.push({ mailbox: boxId, body });
         const folder = special("\\Sent");
         const m = fromOutgoing(box, folder, body, 0);
-        const ref = body.inReplyTo as { uid?: number; folder?: string } | undefined;
-        if (ref) {
-          const src = box.messages.find((x) => x.folder === ref.folder && x.uid === ref.uid);
-          if (!src) return err(404, "NOT_FOUND", "The message this replies to was not found.");
+        if (src) {
           m.inReplyTo = src.messageId;
           m.references = [...(src.references ?? []), ...(src.messageId ? [src.messageId] : [])];
           src.flags = [...new Set([...(src.flags ?? []), "\\Answered"])];

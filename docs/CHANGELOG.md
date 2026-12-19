@@ -14,6 +14,9 @@
   folders; a send returns the id of the copy in Sent, or says that it is not there yet. Filters, auto-replies,
   calendar, contacts and files are not available on these labels. Not yet tested against a live mailbox. See
   `docs/setup-hostinger.md` and the Hostinger section of `docs/tools.md`.
+- **A schedule follows a replaced draft.** On Outlook and Hostinger `mail_draft_update` gives the draft a new id; a
+  waiting `sendAt` schedule for the old draft is now moved to the new one (the result lists `scheduleIds`) instead of
+  ending as `gone` at its time.
 
 - **Public website on a second domain (optional).** `CROSSDRIVE_PUBLIC_SITE=https://<domain>` makes a second domain of
   the same deployment the product's website, chosen by the request's `Host` header: hero with "Self-host it (GitHub)"

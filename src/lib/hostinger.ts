@@ -102,13 +102,19 @@ export interface HostingerSearch {
   text?: string;
 }
 
+/** The message a draft answers: its id when the draft was written and its Message-ID (no angle brackets), which survives a move. */
+export interface DraftReply {
+  replyTo: string;
+  messageId?: string;
+}
+
 /**
  * Where the message a draft answers is remembered (the draft itself cannot carry it). Keyed by the draft's UID in the
- * Drafts folder; the value is the id of the answered message. Implemented over the store in hostinger-account.ts.
+ * Drafts folder. Implemented over the store in hostinger-account.ts.
  */
 export interface DraftRefs {
-  get(draftUid: number): Promise<string | undefined>;
-  set(draftUid: number, replyTo: string): Promise<void>;
+  get(draftUid: number): Promise<DraftReply | undefined>;
+  set(draftUid: number, reply: DraftReply): Promise<void>;
   remove(draftUid: number): Promise<void>;
 }
 
@@ -148,8 +154,10 @@ export function hostingerId(folder: string, uid: number): string {
 export function parseHostingerId(id: string): { folder: string; uid: number } {
   const i = id.lastIndexOf(":");
   const tail = i > 0 ? id.slice(i + 1) : "";
-  if (!/^[1-9]\d{0,15}$/.test(tail)) throw new Error(`"${id}" is not a Hostinger mail id (expected <folder>:<uid> such as INBOX:42, as mail_search and mail_read return it)`);
-  return { folder: id.slice(0, i), uid: Number(tail) };
+  const folder = i > 0 ? id.slice(0, i) : "";
+  // "." and ".." are not folders, and a URL would resolve them as path steps.
+  if (!/^[1-9]\d{0,15}$/.test(tail) || folder === "." || folder === "..") throw new Error(`"${id}" is not a Hostinger mail id (expected <folder>:<uid> such as INBOX:42, as mail_search and mail_read return it)`);
+  return { folder, uid: Number(tail) };
 }
 
 function tryParseId(id: string | undefined): { folder: string; uid: number } | undefined {
@@ -194,6 +202,8 @@ const SCOPES: Record<string, FolderScope> = {
 };
 const HEADER_FIELDS = { from: "From", to: "To", cc: "Cc", subject: "Subject" } as const;
 type HeaderField = keyof typeof HEADER_FIELDS;
+/** Gmail operators with no counterpart here: refused by name, so a search does not quietly look for them as words. */
+const UNSUPPORTED_OPS = new Set(["is", "has", "bcc", "filename", "category", "list", "deliveredto", "rfc822msgid", "newer", "older", "size", "around"]);
 
 function parseDate(v: string, op: string): string {
   const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(v);
@@ -216,7 +226,8 @@ const fieldText = (m: HostingerMessage, f: HeaderField): string =>
  * spam, trash, archive, anywhere, or a folder name), is:unread, is:read, is:starred, has:attachment, newer_than:Nd,
  * older_than:Nd, after:/before: (YYYY-MM-DD), larger:/smaller: and plain words (matched as one phrase across headers
  * and body). The API ORs subject/from/to/cc, so only the first of them goes into its own field; the second travels as
- * a header match and any further one is checked on the results. Exclusions (-term) and OR are refused, not ignored.
+ * a header match and any further one is checked on the results. Exclusions (-term), OR and Gmail operators without a
+ * counterpart (filename:, category:, is:important, ...) are refused, not ignored.
  */
 export function toHostingerSearch(query: string, now = Date.now()): HostingerQuery {
   const body: HostingerSearch = {};
@@ -238,8 +249,8 @@ export function toHostingerSearch(query: string, now = Date.now()): HostingerQue
       if (w) words.push(w);
       continue;
     }
-    if (op in HEADER_FIELDS) headerTerms.push({ field: op as HeaderField, value });
-    else if (op === "in" || op === "label") scope = SCOPES[value.toLowerCase()] ?? { kind: "named", name: value };
+    if (Object.hasOwn(HEADER_FIELDS, op)) headerTerms.push({ field: op as HeaderField, value });
+    else if (op === "in" || op === "label") scope = Object.hasOwn(SCOPES, value.toLowerCase()) ? SCOPES[value.toLowerCase()]! : { kind: "named", name: value };
     else if (op === "is" && value.toLowerCase() === "unread") unread = true;
     else if (op === "is" && value.toLowerCase() === "read") flags.push("\\Seen");
     else if (op === "is" && value.toLowerCase() === "starred") flags.push("\\Flagged");
@@ -253,6 +264,7 @@ export function toHostingerSearch(query: string, now = Date.now()): HostingerQue
     else if (op === "before") body.before = parseDate(value, op);
     else if (op === "larger") body.larger = parseSize(value, op);
     else if (op === "smaller") body.smaller = parseSize(value, op);
+    else if (UNSUPPORTED_OPS.has(op)) throw new Error(`Hostinger mail search does not understand ${tok}; it takes from:, to:, cc:, subject:, in:, is:unread, is:read, is:starred, has:attachment, newer_than:, older_than:, after:, before:, larger:, smaller: and plain words.`);
     else words.push(tok);
   }
   const [first, second, ...rest] = headerTerms;
@@ -266,6 +278,30 @@ export function toHostingerSearch(query: string, now = Date.now()): HostingerQue
     (!hasAttachment || (m.attachments ?? []).some((a) => !a.inline)) &&
     rest.every((t) => fieldText(m, t.field).includes(t.value.toLowerCase()));
   return { scope, body, keep, filtered };
+}
+
+// ---- search paging -----------------------------------------------------------------
+
+/** Where the next page starts in each folder searched: an offset into its results, or -1 once it has no more. */
+type SearchCursor = Record<string, number>;
+
+function encodeCursor(o: SearchCursor): string {
+  return base64Url(JSON.stringify({ v: 1, o }));
+}
+
+function decodeCursor(token: string): SearchCursor {
+  try {
+    const v = JSON.parse(Buffer.from(token, "base64url").toString("utf8")) as { v?: unknown; o?: unknown };
+    if (v.v !== 1 || !v.o || typeof v.o !== "object" || Array.isArray(v.o)) throw new Error("shape");
+    const out: SearchCursor = {};
+    for (const [k, n] of Object.entries(v.o)) {
+      if (typeof n !== "number" || !Number.isInteger(n) || n < -1 || n > 10_000_000) throw new Error("offset");
+      out[k] = n;
+    }
+    return out;
+  } catch {
+    throw new Error("Invalid pageToken");
+  }
 }
 
 // ---- header block of a raw message -----------------------------------------------
@@ -416,6 +452,11 @@ export class HostingerMailClient {
     return `/folders/${encodeURIComponent(folder)}/messages${uid === undefined ? "" : `/${uid}`}`;
   }
 
+  private attachmentPath(folder: string, uid: number, attachmentId: string): string {
+    if (!attachmentId || attachmentId === "." || attachmentId === "..") throw new Error("Invalid attachment id");
+    return `${this.msgPath(folder, uid)}/attachments/${encodeURIComponent(attachmentId)}`;
+  }
+
   // ---- folders ---------------------------------------------------------------------
 
   private folders(): Promise<HostingerFolder[]> {
@@ -556,7 +597,7 @@ export class HostingerMailClient {
   /** Bytes of an attachment, base64url like Gmail's attachments.get. */
   async getAttachment(messageId: string, attachmentId: string): Promise<{ size?: number; data: string }> {
     const { folder, uid } = parseHostingerId(messageId);
-    const res = await this.request(`${this.msgPath(folder, uid)}/attachments/${encodeURIComponent(attachmentId)}`, { headers: { Accept: "application/octet-stream, application/json" } });
+    const res = await this.request(this.attachmentPath(folder, uid, attachmentId), { headers: { Accept: "application/octet-stream, application/json" } });
     const bytes = new Uint8Array(await res.arrayBuffer());
     return { size: bytes.length, data: base64Url(bytes) };
   }
@@ -564,24 +605,47 @@ export class HostingerMailClient {
   // ---- search and threads ------------------------------------------------------------
 
   /**
-   * One result per message (its id is also its thread id), newest first, from the folders the query names: Inbox, Sent
-   * and the other folders except Drafts, Junk and Trash by default (at most MAX_SEARCH_FOLDERS). `pageToken` is the
-   * page number, applied to every folder searched.
+   * One result per message (its id is also its thread id), newest first, at most `maxResults`, from the folders the
+   * query names: Inbox, Sent and the other folders except Drafts, Junk and Trash by default (at most
+   * MAX_SEARCH_FOLDERS). Each folder is asked for one page; the pages are merged by date and cut at `maxResults`.
+   * `pageToken` records how far each folder has been read. A page can be shorter than `maxResults` (a folder's page ran
+   * out while it has more, or results were filtered here): follow nextPageToken.
    */
   async listThreads(opts: { q: string; maxResults: number; pageToken?: string }): Promise<{ threads?: { id: string; snippet?: string }[]; nextPageToken?: string; resultSizeEstimate?: number }> {
-    const page = opts.pageToken === undefined ? 1 : /^[1-9]\d{0,5}$/.test(opts.pageToken) ? Number(opts.pageToken) : NaN;
-    if (!Number.isFinite(page)) throw new Error("Invalid pageToken");
+    const cursor = opts.pageToken === undefined ? {} : decodeCursor(opts.pageToken);
     const q = toHostingerSearch(opts.q);
-    const folders = await this.foldersFor(q.scope);
-    const pages = await Promise.all(folders.map(async (folder) => ({ folder, ...(await this.page(folder, q.body, { page, perPage: opts.maxResults })) })));
-    const hits: Located[] = pages.flatMap((p) => p.items.filter(q.keep).map((m) => ({ folder: p.folder, m })));
-    hits.sort((a, b) => (Date.parse(b.m.date ?? "") || 0) - (Date.parse(a.m.date ?? "") || 0));
-    for (const h of hits) this.searchHits.set(hostingerId(h.folder, h.m.uid), h);
-    const more = pages.some((p) => p.totalPages > page);
+    const per = Math.min(Math.max(Math.floor(opts.maxResults), 1), 100);
+    const folders = (await this.foldersFor(q.scope)).filter((f) => (cursor[f] ?? 0) >= 0);
+    const pages = await Promise.all(
+      folders.map(async (folder) => {
+        const start = cursor[folder] ?? 0;
+        const r = await this.page(folder, q.body, { page: Math.floor(start / per) + 1, perPage: per });
+        const raw = r.items.slice(start % per);
+        const passing = raw.map((m, index) => ({ m, index })).filter((x) => q.keep(x.m));
+        return { folder, start, raw, passing, total: r.total, more: raw.length > 0 && start + raw.length < r.total };
+      }),
+    );
+    const candidates = pages.flatMap((p) => p.passing.map((x, k) => ({ folder: p.folder, m: x.m, index: x.index, endsPage: p.more && k === p.passing.length - 1 })));
+    candidates.sort((a, b) => (Date.parse(b.m.date ?? "") || 0) - (Date.parse(a.m.date ?? "") || 0));
+    const chosen: typeof candidates = [];
+    for (const c of candidates) {
+      chosen.push(c);
+      // Past a folder's last fetched match there may be newer mail than the other folders' next ones: stop here.
+      if (chosen.length >= per || c.endsPage) break;
+    }
+    for (const h of chosen) this.searchHits.set(hostingerId(h.folder, h.m.uid), { folder: h.folder, m: h.m });
+    const next: SearchCursor = {};
+    for (const f of Object.keys(cursor)) if (cursor[f] === -1) next[f] = -1;
+    for (const p of pages) {
+      const taken = chosen.filter((c) => c.folder === p.folder);
+      const at = taken.length ? p.start + Math.max(...taken.map((c) => c.index)) + 1 : p.passing.length ? p.start : p.start + p.raw.length;
+      next[p.folder] = p.raw.length === 0 || at >= p.total ? -1 : at;
+    }
+    const more = Object.values(next).some((n) => n >= 0);
     return {
-      threads: hits.map((h) => ({ id: hostingerId(h.folder, h.m.uid) })),
-      ...(more ? { nextPageToken: String(page + 1) } : {}),
-      resultSizeEstimate: q.filtered ? hits.length : pages.reduce((n, p) => n + p.total, 0),
+      threads: chosen.map((h) => ({ id: hostingerId(h.folder, h.m.uid) })),
+      ...(more ? { nextPageToken: encodeCursor(next) } : {}),
+      resultSizeEstimate: q.filtered ? chosen.length : pages.reduce((n, p) => n + p.total, 0),
     };
   }
 
@@ -600,8 +664,9 @@ export class HostingerMailClient {
   }
 
   /**
-   * The conversation around a message: the messages in Inbox, Sent and its own folder whose References name the
-   * conversation's first message, and that first message itself. The root comes from the anchor's References (read
+   * The conversation around a message: the messages whose References name the conversation's first message, and that
+   * first message itself, looked for in the folders a search covers (Inbox, Sent, Archive and the other folders, not
+   * Drafts, Junk or Trash) and in the message's own folder. The root comes from the anchor's References (read
    * from its source only when it is a reply). Oldest first, at most MAX_THREAD_MESSAGES.
    */
   private async conversation(anchor: Located): Promise<Located[]> {
@@ -614,7 +679,7 @@ export class HostingerMailClient {
     }
     const found = new Map<string, Located>([[hostingerId(anchor.folder, anchor.m.uid), anchor]]);
     if (root) {
-      const folders = [...new Set([await this.systemFolder("INBOX"), await this.systemFolder("SENT"), anchor.folder].filter((p): p is string => !!p))];
+      const folders = [...new Set([...(await this.foldersFor({ kind: "default" })), anchor.folder])];
       const lookups = folders.flatMap((folder) => [
         this.page(folder, { header: `References:${root}` }, { perPage: MAX_THREAD_MESSAGES }).then((r) => ({ folder, items: r.items })),
         ...(root === own ? [] : [this.page(folder, { header: `Message-ID:${root}` }, { perPage: 5 }).then((r) => ({ folder, items: r.items.filter((m) => bareMessageId(m.messageId) === root) }))]),
@@ -768,13 +833,44 @@ export class HostingerMailClient {
     return at;
   }
 
-  /** `threadId`, when given, is the id of the message this draft answers (remembered for the send). */
+  /** What to remember for a draft that answers `threadId` (a message id here): that id and the message's Message-ID. */
+  private async replyNote(threadId: string | undefined, previous?: DraftReply): Promise<DraftReply | undefined> {
+    const at = tryParseId(threadId);
+    if (!at || !threadId) return undefined;
+    if (previous?.replyTo === threadId && previous.messageId) return previous;
+    try {
+      const messageId = bareMessageId((await this.message(at.folder, at.uid)).messageId);
+      return { replyTo: threadId, ...(messageId ? { messageId } : {}) };
+    } catch (e) {
+      // The message has moved since (its id changed): keep what was remembered, which still has its Message-ID.
+      if (e instanceof HostingerError && e.status === 404 && previous?.replyTo === threadId) return previous;
+      throw e;
+    }
+  }
+
+  /**
+   * `threadId`, when given, is the id of the message this draft answers (remembered for the send). When that cannot be
+   * recorded the draft is moved to Trash and the call fails: sent later, it would have left its conversation.
+   */
   async createDraft(_raw: string, threadId?: string, parts?: MimeInput): Promise<GmailDraft> {
-    const d = await this.data<{ uid: number; folder: string }>("/drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(this.outgoing(parts)) });
+    const body = this.outgoing(parts);
+    const reply = await this.replyNote(threadId);
+    if (reply && !this.draftRefs) throw new Error("This Hostinger client cannot remember which message a draft answers; nothing was drafted.");
+    const d = await this.data<{ uid: number; folder: string }>("/drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const id = hostingerId(d.folder, d.uid);
-    const replyTo = tryParseId(threadId) ? threadId : undefined;
-    if (replyTo) await this.draftRefs?.set(d.uid, replyTo).catch(() => undefined);
-    return { id, message: { id, threadId: replyTo ?? id, labelIds: ["DRAFT"] } };
+    if (reply) {
+      try {
+        await this.draftRefs!.set(d.uid, reply);
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        const binned = await this.send("POST", `${this.msgPath(d.folder, d.uid)}/move`, { targetFolder: await this.requireFolder("TRASH") }).then(
+          () => true,
+          () => false,
+        );
+        throw new Error(`The reply draft could not be recorded as part of its conversation (${why}). ${binned ? "The draft was moved to Trash" : `The draft ${id} is still in Drafts; discard it with mail_draft_discard`}; create it again.`);
+      }
+    }
+    return { id, message: { id, threadId: reply?.replyTo ?? id, labelIds: ["DRAFT"] } };
   }
 
   async getDraft(draftId: string): Promise<{ id: string; message: GmailMessage }> {
@@ -795,18 +891,31 @@ export class HostingerMailClient {
   async draftThreading(draftId: string): Promise<DraftThreading> {
     const { folder, uid } = await this.draftUid(draftId);
     await this.message(folder, uid);
-    return { threadId: await this.draftRefs?.get(uid).catch(() => undefined) };
+    return { threadId: (await this.draftRefs?.get(uid))?.replyTo };
   }
 
-  /** Hostinger replaces the draft and gives it a new UID, so the draft id changes. */
+  /**
+   * Hostinger replaces the draft and gives it a new UID, so the draft id changes. The replace is not repeated on an
+   * unclear answer (a second try would find the old UID gone). A reply note that cannot be saved is reported.
+   */
   async updateDraft(draftId: string, _raw: string, threadId?: string, parts?: MimeInput): Promise<GmailDraft & { warning?: string }> {
     const { uid } = await this.draftUid(draftId);
-    const d = await this.data<{ uid: number; folder: string }>(`/drafts/${uid}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(this.outgoing(parts)) });
+    const body = this.outgoing(parts);
+    const previous = tryParseId(threadId) ? await this.draftRefs?.get(uid) : undefined;
+    const reply = await this.replyNote(threadId, previous);
+    const d = await this.data<{ uid: number; folder: string }>(`/drafts/${uid}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, { safe: false });
     const id = hostingerId(d.folder, d.uid);
-    const replyTo = tryParseId(threadId) ? threadId : undefined;
+    let warning: string | undefined;
     if (d.uid !== uid) await this.draftRefs?.remove(uid).catch(() => undefined);
-    if (replyTo) await this.draftRefs?.set(d.uid, replyTo).catch(() => undefined);
-    return { id, message: { id, threadId: replyTo ?? id, labelIds: ["DRAFT"] } };
+    if (reply) {
+      try {
+        if (!this.draftRefs) throw new Error("no place to keep it");
+        await this.draftRefs.set(d.uid, reply);
+      } catch (e) {
+        warning = `The draft was saved as ${id}, but which message it answers could not be recorded (${e instanceof Error ? e.message : String(e)}): sent as it is, it would start a new conversation. Update it once more, or discard it and write the reply again.`;
+      }
+    }
+    return { id, message: { id, threadId: reply?.replyTo ?? id, labelIds: ["DRAFT"] }, ...(warning ? { warning } : {}) };
   }
 
   /** Discard a draft: move it to Trash (restorable). */
@@ -834,7 +943,13 @@ export class HostingerMailClient {
   private async deliver(body: Record<string, unknown>, replyTo: string | undefined): Promise<GmailMessage & { warning?: string }> {
     const mark = await this.sentMark();
     const src = tryParseId(replyTo);
-    await this.send("POST", "/send", { ...body, ...(src ? { inReplyTo: { uid: src.uid, folder: src.folder } } : {}) }, { noRetry: true });
+    try {
+      await this.send("POST", "/send", { ...body, ...(src ? { inReplyTo: { uid: src.uid, folder: src.folder } } : {}) }, { noRetry: true });
+    } catch (e) {
+      // Not "the draft is gone": the message being answered was not found, and Hostinger sent nothing.
+      if (src && e instanceof HostingerError && e.status === 404) throw new HostingerError(`Hostinger could not find the message this mail answers (${replyTo}), so nothing was sent. Read the conversation again and answer its current id.`, 409, e.code);
+      throw e;
+    }
     const subject = typeof body.subject === "string" ? body.subject : "";
     const str = (k: string) => (Array.isArray(body[k]) ? (body[k] as string[]).join(", ") : "");
     const headers: GmailHeader[] = [
@@ -878,11 +993,12 @@ export class HostingerMailClient {
     const text = await this.text(folder, uid);
     const attachments = [];
     for (const a of (m.attachments ?? []).filter((x) => x.id)) {
-      const res = await this.request(`${this.msgPath(folder, uid)}/attachments/${encodeURIComponent(a.id)}`, { headers: { Accept: "application/octet-stream, application/json" } });
+      const res = await this.request(this.attachmentPath(folder, uid, a.id), { headers: { Accept: "application/octet-stream, application/json" } });
       const cid = bareMessageId(a.contentId);
       attachments.push({ filename: a.filename?.trim() || "attachment", content: Buffer.from(await res.arrayBuffer()).toString("base64"), contentType: a.contentType || "application/octet-stream", ...(a.inline && cid ? { cid } : {}) });
     }
-    const replyTo = await this.draftRefs?.get(uid).catch(() => undefined);
+    // Read before anything is sent: a note that cannot be read must not turn a reply into a new conversation.
+    const reply = await this.locateReply(await this.draftRefs?.get(uid));
     const displayName = (m.from?.name ?? "").trim();
     const sent = await this.deliver(
       {
@@ -895,7 +1011,7 @@ export class HostingerMailClient {
         ...(text.html ? { html: text.html } : {}),
         ...(attachments.length ? { attachments } : {}),
       },
-      replyTo,
+      reply.replyTo,
     );
     let leftover: string | undefined;
     try {
@@ -904,8 +1020,39 @@ export class HostingerMailClient {
     } catch (e) {
       leftover = `The mail was sent, but the draft ${draftId} could not be moved to Trash (${e instanceof Error ? e.message : String(e)}); discard it with mail_draft_discard so it is not sent twice.`;
     }
-    const warning = [sent.warning, leftover].filter(Boolean).join(" ");
+    const lost = reply.lost ? "The message this draft answered could not be found any more (deleted, or out of reach of a search), so the mail went out as a new conversation." : undefined;
+    const warning = [sent.warning, lost, leftover].filter(Boolean).join(" ");
     return { ...sent, ...(warning ? { warning } : {}) };
+  }
+
+  /**
+   * Where the message a draft answers is now. Its remembered id still holds unless it was moved; then it is found again
+   * by its Message-ID in any folder (at most MAX_SEARCH_FOLDERS). `lost`: remembered but not found anywhere.
+   */
+  private async locateReply(note: DraftReply | undefined): Promise<{ replyTo?: string; lost?: boolean }> {
+    if (!note) return {};
+    const at = tryParseId(note.replyTo);
+    if (at) {
+      try {
+        const m = await this.message(at.folder, at.uid);
+        if (!note.messageId || bareMessageId(m.messageId) === note.messageId) return { replyTo: note.replyTo };
+      } catch (e) {
+        if (!(e instanceof HostingerError) || e.status !== 404) throw e;
+      }
+    }
+    if (note.messageId) {
+      const folders = await this.foldersFor({ kind: "all" });
+      const hits = await Promise.all(
+        folders.map(async (folder) => {
+          const { items } = await this.page(folder, { header: `Message-ID:${note.messageId}` }, { perPage: 5, sort: "-uid" });
+          const hit = items.find((x) => bareMessageId(x.messageId) === note.messageId);
+          return hit ? hostingerId(folder, hit.uid) : undefined;
+        }),
+      );
+      const found = hits.find((h) => h !== undefined);
+      if (found) return { replyTo: found };
+    }
+    return { lost: true };
   }
 
   /** The mailbox's own address; the API offers no aliases as senders and no stored display name or signature. */

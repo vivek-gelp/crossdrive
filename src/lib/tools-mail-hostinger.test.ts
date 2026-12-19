@@ -5,6 +5,7 @@ import { readAudit } from "./audit";
 import { setHostingerSleep } from "./hostinger";
 import { HOSTINGER_DRAFT_PREFIX } from "./hostinger-account";
 import { hostingerConnectWithToken } from "./hostinger-connect";
+import { connectedMessage } from "./connect-ui";
 import { buildInstructions } from "./instructions";
 import { setMailFetch } from "./mail";
 import { dispatchDueMail } from "./mail-schedule";
@@ -107,6 +108,7 @@ describe("connecting a Hostinger mailbox", () => {
     expect(a).toMatchObject({ provider: "hostinger", email: ME, mode: "write", mail: "draft", refresh_token: "", hostingerMailbox: HELLO, scopes: ["mail"] });
     expect(a.secrets).toEqual({ apiToken: TOKEN });
     expect(mailGranted(a)).toBe(true);
+    expect(connectedMessage("hello", { email: a.email, provider: "hostinger", mode: "write", mail: "draft" })).toBe("Connected hello@megagrid.example as hello: read + write, mail drafts only.");
     // At rest the accounts record is encrypted: the token is nowhere in the store as plain text.
     const store = getStore();
     for (const path of await store.listPaths("")) expect(await store.read(path), path).not.toContain(TOKEN);
@@ -370,6 +372,17 @@ describe("mail tools on a Hostinger mailbox", () => {
       expect(api.sent.map((x) => x.body.subject)).toEqual(["Later"]);
       expect((await dispatchDueMail({ now: inMin(12) })).sent).toEqual([]);
       expect(api.sent).toHaveLength(1);
+
+      // Replacing a scheduled draft gives it a new id; the schedule follows it.
+      const r3 = await call(tools, "mail_send", { account: "hello", to: ["sam@northwind.example"], subject: "Typo", body: "b", sendAt: at(20) });
+      const up = await call(tools, "mail_draft_update", { account: "hello", draftId: r3.json!.draftId, to: ["sam@northwind.example", "lee@northwind.example"], subject: "Fixed", body: "b" });
+      expect(up.isError, up.text).toBe(false);
+      expect(up.json!.draftId).not.toBe(r3.json!.draftId);
+      expect(up.json!.scheduleIds).toEqual([r3.json!.scheduleId]);
+      const later = await dispatchDueMail({ now: inMin(21) });
+      expect(later.sent).toEqual([expect.objectContaining({ scheduleId: r3.json!.scheduleId })]);
+      expect(later.gone).toEqual([]);
+      expect(api.sent.map((x) => x.body.subject)).toEqual(["Later", "Fixed"]);
     } finally {
       delete process.env.CRON_SECRET;
     }

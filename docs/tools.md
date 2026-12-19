@@ -190,9 +190,10 @@ the subject or body. The result has `scheduleId`, `draftId` and `sendAt`. At its
 mode and the allow-list again (on the draft's current recipients) and sends the draft by id; the audit entry is a
 `mail_send` with `scheduleId`. A draft the owner sent, deleted or discarded meanwhile makes the schedule `gone` (nothing
 sent); a timer more than the grace period late makes it `missed` (the draft stays). Needs scheduled sending set up
-(`CRON_SECRET`, Supabase store); otherwise `sendAt` is refused. `asDraft` and `sendAt` exclude each other. On Outlook,
-`mail_draft_update` gives the draft a new id, so a schedule on the old id becomes `gone`; edit scheduled Outlook
-drafts in Outlook itself.
+(`CRON_SECRET`, Supabase store); otherwise `sendAt` is refused. `asDraft` and `sendAt` exclude each other. On Outlook and
+Hostinger, `mail_draft_update` gives the draft a new id; its schedule is moved to the new draft (the result lists
+`scheduleIds`). A scheduled draft edited in Outlook or Hostinger webmail can get a new id there, and its schedule then
+becomes `gone`.
 
 ### Mail merge (`mail_merge`)
 
@@ -343,17 +344,19 @@ shows in these differences:
 - **Ids** are `<folder>:<uid>`, for example `INBOX:42` or `Sent:7`. A UID belongs to its folder, so a message that
   moves (archive, trash, a folder label) has a new id afterwards: `mail_label` returns it as `newMessageId`, or the
   thread's current `messageIds` for a thread.
-- **Threads** are rebuilt on demand from the reply headers (Message-ID and References), looking in Inbox, Sent and
-  the message's own folder, up to 50 messages. Any message id of a conversation works as `threadId`; `mail_read`
+- **Threads** are rebuilt on demand from the reply headers (Message-ID and References), looking in the folders a
+  search covers (Inbox, Sent, Archive and the other folders, not Drafts, Junk or Trash) and the message's own folder,
+  up to 50 messages. Any message id of a conversation works as `threadId`; `mail_read`
   returns the conversation under the id of its oldest message. `mail_search` lists one result per message
   (`messageCount` 1), newest first.
 - **Search** takes Gmail-style terms: `from:`, `to:`, `cc:`, `subject:`, `in:` / `label:` (`inbox`, `sent`, `drafts`,
   `spam`, `trash`, `archive`, `anywhere` or a folder name), `is:unread`, `is:read`, `is:starred`, `has:attachment`,
   `newer_than:Nd`, `older_than:Nd`, `after:` / `before:` (`YYYY-MM-DD`), `larger:`, `smaller:` and plain words, matched
-  as one phrase across headers and body. `OR` and exclusions (`-term`) are refused with a message, not ignored.
-  Without `in:`, Inbox, Sent and the other folders are searched, not Drafts, Junk or Trash, at most 8 folders;
-  `nextPageToken` pages every folder together. `is:unread`, `has:attachment` and a third header term are applied to
-  the returned page.
+  as one phrase across headers and body. `OR`, exclusions (`-term`) and Gmail operators without a counterpart
+  (`filename:`, `category:`, `is:important`, ...) are refused with a message, not ignored. Without `in:`, Inbox, Sent
+  and the other folders are searched, not Drafts, Junk or Trash, at most 8 folders; their results are merged newest
+  first and cut at `limit`, and `nextPageToken` continues from where each folder stopped. A page can be shorter than
+  `limit`: `is:unread`, `has:attachment` and a third header term are applied to the fetched page.
 - **Labels are folders.** `INBOX`, `SENT`, `DRAFT`, `SPAM` and `TRASH` are the system folders, `UNREAD` the read
   state, `STARRED` the flag, and every other label is a folder by its path. A message is in one folder: adding a
   folder label moves it there, removing `INBOX` moves it to the Archive folder, adding `TRASH` moves it to Trash
@@ -365,9 +368,11 @@ shows in these differences:
   not be sent again.
 - **Drafts**: `mail_draft_update` gives the draft a new id. The API cannot send a stored draft, so `mail_send` with a
   `draftId` reads the draft back, sends it as a new message and moves the draft to Trash. A draft cannot carry reply
-  headers: Crossdrive remembers which message a reply draft answers (one small encrypted row per draft, a message id
-  only) and passes it on when it sends the draft. The same draft sent from Hostinger webmail goes out as a new
-  conversation. `mail_draft_discard` moves the draft to Trash.
+  headers: Crossdrive remembers which message a reply draft answers (one small encrypted row per draft: that
+  message's id and Message-ID, no content), finds it again if it has moved, and passes it on when it sends the draft.
+  If that message no longer exists, the mail goes out as a new conversation and `warnings` says so. The same draft
+  sent from Hostinger webmail goes out as a new conversation. A schedule (`sendAt`) follows a draft that
+  `mail_draft_update` replaced. `mail_draft_discard` moves the draft to Trash.
 - **Sender and signature**: the display name and signature come from `/connect` only. `from` accepts the mailbox's own
   address; `mail_aliases` lists just that address (mail to the mailbox's aliases arrives in it and is read normally).
 - **Scheduled sending** (`sendAt`) works as on Gmail; **filters and auto-replies** are not available.

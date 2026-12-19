@@ -7,7 +7,7 @@
  */
 import { encKey } from "./config";
 import { decryptJson, encryptJson } from "./crypto";
-import { hostingerMailboxes, type DraftRefs } from "./hostinger";
+import { hostingerMailboxes, type DraftRefs, type DraftReply } from "./hostinger";
 import { currentProviderFetch } from "./providers/env";
 import { getStore, type Account } from "./store";
 
@@ -42,8 +42,8 @@ export const HOSTINGER_DRAFT_PREFIX = "hostinger-drafts/";
 const draftPath = (label: string, uid: number) => `${HOSTINGER_DRAFT_PREFIX}${label}/${uid}`;
 
 /**
- * The message each draft of `label` answers, one small encrypted row per draft UID. A row holds a message id only
- * (folder and UID), never content. Rows go when the draft is sent, replaced or discarded through Crossdrive, and with
+ * The message each draft of `label` answers, one small encrypted row per draft UID. A row holds that message's id
+ * (folder and UID) and its Message-ID, never content. Rows go when the draft is sent, replaced or discarded through Crossdrive, and with
  * the account (removeHostingerDraftRefs); a draft sent or deleted in webmail leaves a row that nothing reads again.
  */
 export function hostingerDraftRefs(label: string): DraftRefs {
@@ -52,14 +52,15 @@ export function hostingerDraftRefs(label: string): DraftRefs {
       const text = await getStore().read(draftPath(label, uid));
       if (!text) return undefined;
       try {
-        const v = decryptJson<{ replyTo?: unknown }>(text, encKey());
-        return typeof v.replyTo === "string" ? v.replyTo : undefined;
+        const v = decryptJson<{ replyTo?: unknown; messageId?: unknown }>(text, encKey());
+        if (typeof v.replyTo !== "string") return undefined;
+        return { replyTo: v.replyTo, ...(typeof v.messageId === "string" ? { messageId: v.messageId } : {}) };
       } catch {
         return undefined;
       }
     },
-    async set(uid, replyTo) {
-      await getStore().write(draftPath(label, uid), encryptJson({ replyTo }, encKey()));
+    async set(uid, reply: DraftReply) {
+      await getStore().write(draftPath(label, uid), encryptJson({ replyTo: reply.replyTo, ...(reply.messageId ? { messageId: reply.messageId } : {}) }, encKey()));
     },
     async remove(uid) {
       const store = getStore();

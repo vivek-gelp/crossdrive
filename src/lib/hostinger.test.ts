@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { header } from "./gmail";
-import { HostingerError, HostingerMailClient, hostingerId, hostingerMailboxes, parseHeaderBlock, parseHostingerId, toHostingerSearch, type DraftRefs, type HostingerMessage } from "./hostinger";
+import { HostingerError, HostingerMailClient, hostingerId, hostingerMailboxes, parseHeaderBlock, parseHostingerId, toHostingerSearch, type DraftRefs, type DraftReply, type HostingerMessage } from "./hostinger";
 import type { MimeInput } from "./mime";
 import { fakeToken } from "./testing/fake-token";
 import { fakeHostinger, type FakeHostinger, type FakeHostingerMessage } from "./testing/fakeHostinger";
@@ -45,8 +45,8 @@ function mailbox(): FakeHostingerMessage[] {
   ];
 }
 
-function memoryRefs(): DraftRefs & { rows: Map<number, string> } {
-  const rows = new Map<number, string>();
+function memoryRefs(): DraftRefs & { rows: Map<number, DraftReply> } {
+  const rows = new Map<number, DraftReply>();
   return { rows, get: async (uid) => rows.get(uid), set: async (uid, v) => void rows.set(uid, v), remove: async (uid) => void rows.delete(uid) };
 }
 
@@ -61,7 +61,7 @@ describe("Hostinger ids", () => {
   });
 
   it("refuses anything that is not <folder>:<uid>", () => {
-    for (const bad of ["42", "INBOX:", ":42", "INBOX:0", "INBOX:4x", "18c2f0a9d1e3b7aa", "INBOX:-1"]) expect(() => parseHostingerId(bad), bad).toThrow(/not a Hostinger mail id/);
+    for (const bad of ["42", "INBOX:", ":42", "INBOX:0", "INBOX:4x", "18c2f0a9d1e3b7aa", "INBOX:-1", "..:42", ".:42"]) expect(() => parseHostingerId(bad), bad).toThrow(/not a Hostinger mail id/);
   });
 });
 
@@ -105,6 +105,10 @@ describe("toHostingerSearch", () => {
     expect(() => toHostingerSearch("after:yesterday")).toThrow(/YYYY-MM-DD/);
     expect(() => toHostingerSearch("newer_than:2w")).toThrow(/number of days/);
     expect(() => toHostingerSearch("larger:big")).toThrow(/size in bytes/);
+    for (const q of ["invoice filename:pdf", "is:important", "has:drive", "category:updates"]) expect(() => toHostingerSearch(q), q).toThrow(/does not understand/);
+    // Inherited object keys are not operators or folders, and a word with a colon stays a word.
+    expect(toHostingerSearch("constructor:x re:invoice").body).toEqual({ text: "constructor:x re:invoice" });
+    expect(toHostingerSearch("in:constructor").scope).toEqual({ kind: "named", name: "constructor" });
   });
 });
 
@@ -173,14 +177,19 @@ describe("HostingerMailClient", () => {
     await expect(client.listThreads({ q: "in:Nope x", maxResults: 5 })).rejects.toThrow(/No folder "Nope"/);
   });
 
-  it("pages every folder with the same page number", async () => {
-    const first = await client.listThreads({ q: "in:inbox", maxResults: 2 });
-    expect(first.threads!.map((t) => t.id)).toEqual(["INBOX:2", "INBOX:1"]);
-    expect(first.nextPageToken).toBe("2");
-    const second = await client.listThreads({ q: "in:inbox", maxResults: 2, pageToken: "2" });
-    expect(second.threads!.map((t) => t.id)).toEqual(["INBOX:3"]);
+  it("cuts a search at the limit across folders and pages on from where each folder stopped", async () => {
+    const first = await client.listThreads({ q: "survey", maxResults: 2 });
+    expect(first.threads!.map((t) => t.id)).toEqual(["INBOX:2", "Sent:1"]);
+    const second = await client.listThreads({ q: "survey", maxResults: 2, pageToken: first.nextPageToken });
+    expect(second.threads!.map((t) => t.id)).toEqual(["INBOX:1"]);
     expect(second.nextPageToken).toBeUndefined();
-    await expect(client.listThreads({ q: "", maxResults: 2, pageToken: "abc" })).rejects.toThrow(/Invalid pageToken/);
+
+    const inbox = await client.listThreads({ q: "in:inbox", maxResults: 2 });
+    expect(inbox.threads!.map((t) => t.id)).toEqual(["INBOX:2", "INBOX:1"]);
+    const rest = await client.listThreads({ q: "in:inbox", maxResults: 2, pageToken: inbox.nextPageToken });
+    expect(rest.threads!.map((t) => t.id)).toEqual(["INBOX:3"]);
+    expect(rest.nextPageToken).toBeUndefined();
+    for (const bad of ["abc", "2", Buffer.from('{"v":1,"o":{"INBOX":-5}}').toString("base64url")]) await expect(client.listThreads({ q: "", maxResults: 2, pageToken: bad }), bad).rejects.toThrow(/Invalid pageToken/);
   });
 
   it("rebuilds a conversation from References, whichever message is asked for", async () => {
@@ -195,6 +204,10 @@ describe("HostingerMailClient", () => {
     }
     const alone = await client.getThread("INBOX:3", "full");
     expect(alone.messages!.map((m) => m.id)).toEqual(["INBOX:3"]);
+    // A reply that was archived or filed still belongs to the conversation.
+    await client.modifyMessage("INBOX:2", [], ["INBOX"]);
+    const filed = await new HostingerMailClient({ token: TOKEN, mailboxId: BOX, address: ME, fetchImpl: api.fetchImpl }).getThread("Sent:1", "metadata");
+    expect(filed.messages!.map((m) => m.id)).toEqual(["INBOX:1", "Sent:1", "Archive:1"]);
   });
 
   it("lists folders as labels with the system ones mapped", async () => {
@@ -281,14 +294,14 @@ describe("HostingerMailClient", () => {
   it("creates, replaces and discards drafts, remembering which message a draft answers", async () => {
     const d = await client.createDraft("raw", "INBOX:2", parts({ to: ["sam@northwind.example"], subject: "Re: Site survey", text: "v1" }));
     expect(d).toMatchObject({ id: "Drafts:1", message: { threadId: "INBOX:2", labelIds: ["DRAFT"] } });
-    expect(refs.rows.get(1)).toBe("INBOX:2");
+    expect(refs.rows.get(1)).toEqual({ replyTo: "INBOX:2", messageId: "a3@northwind.example" });
     expect(await client.draftThreading("Drafts:1")).toEqual({ threadId: "INBOX:2" });
     const listed = await client.listDrafts({ maxResults: 10 });
     expect(listed.drafts!.map((x) => x.id)).toEqual(["Drafts:1"]);
 
     const up = await client.updateDraft("Drafts:1", "raw", "INBOX:2", parts({ to: ["sam@northwind.example"], subject: "Re: Site survey", text: "v2" }));
     expect(up.id).toBe("Drafts:2");
-    expect([...refs.rows]).toEqual([[2, "INBOX:2"]]);
+    expect([...refs.rows]).toEqual([[2, { replyTo: "INBOX:2", messageId: "a3@northwind.example" }]]);
     expect(api.in(BOX, "Drafts").map((m) => m.text)).toEqual(["v2"]);
 
     const gone = await client.trashDraft("Drafts:2");
@@ -323,6 +336,57 @@ describe("HostingerMailClient", () => {
     expect(api.in(BOX, "Trash")).toHaveLength(1);
     expect(refs.rows.size).toBe(0);
     expect(api.deletes).toBe(0);
+  });
+
+  it("finds the answered message again after it moved, and says so when it is gone for good", async () => {
+    const d = await client.createDraft("raw", "INBOX:2", parts({ to: ["sam@northwind.example"], subject: "Re: Site survey" }));
+    await client.modifyMessage("INBOX:2", [], ["INBOX"]);
+    // Updating keeps the remembered Message-ID although INBOX:2 no longer exists.
+    const up = await client.updateDraft(d.id, "raw", "INBOX:2", parts({ to: ["sam@northwind.example"], subject: "Re: Site survey", text: "v2" }));
+    const sent = await client.sendDraft(up.id);
+    expect(api.sent[0]!.body.inReplyTo).toEqual({ uid: 1, folder: "Archive" });
+    expect(sent.warning).toBeUndefined();
+
+    const d2 = await client.createDraft("raw", "INBOX:1", parts({ to: ["sam@northwind.example"], subject: "Re: Site survey" }));
+    const box = api.mailboxes.get(BOX)!;
+    box.messages.splice(box.messages.findIndex((m) => m.folder === "INBOX" && m.uid === 1), 1);
+    const lost = await client.sendDraft(d2.id);
+    expect(api.sent[1]!.body.inReplyTo).toBeUndefined();
+    expect(lost.warning).toMatch(/could not be found any more.*new conversation/);
+    // A direct reply to an id that is gone sends nothing and is not mistaken for a missing draft (404).
+    const err = (await client.sendMessage("raw", "INBOX:1", parts()).catch((e: unknown) => e)) as HostingerError;
+    expect(err.status).toBe(409);
+    expect(err.message).toMatch(/nothing was sent/);
+    expect(api.sent).toHaveLength(2);
+  });
+
+  it("keeps failures around a draft's reply note loud", async () => {
+    const broken: DraftRefs = { get: async () => Promise.reject(new Error("store down")), set: async () => Promise.reject(new Error("store down")), remove: async () => undefined };
+    const c2 = new HostingerMailClient({ token: TOKEN, mailboxId: BOX, address: ME, fetchImpl: api.fetchImpl, draftRefs: broken, sleep: async () => undefined });
+    await expect(c2.createDraft("raw", "INBOX:2", parts())).rejects.toThrow(/could not be recorded as part of its conversation \(store down\)\. The draft was moved to Trash/);
+    expect(api.in(BOX, "Drafts")).toEqual([]);
+    expect(api.in(BOX, "Trash")).toHaveLength(1);
+    // A plain draft needs no note; sending it must still read the note first, and fails before anything is sent.
+    const plain = await c2.createDraft("raw", undefined, parts());
+    await expect(c2.sendDraft(plain.id)).rejects.toThrow(/store down/);
+    expect(api.sent).toEqual([]);
+    expect(api.in(BOX, "Drafts")).toHaveLength(1);
+  });
+
+  it("does not repeat a draft replace after an unclear answer", async () => {
+    const d = await client.createDraft("raw", undefined, parts());
+    let puts = 0;
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "PUT") {
+        puts++;
+        await api.fetchImpl(input, init);
+        return new Response("bad gateway", { status: 502 });
+      }
+      return api.fetchImpl(input, init);
+    }) as typeof fetch;
+    const c2 = new HostingerMailClient({ token: TOKEN, mailboxId: BOX, address: ME, fetchImpl: flaky, draftRefs: refs });
+    await expect(c2.updateDraft(d.id, "raw", undefined, parts({ text: "v2" }))).rejects.toThrow(/Hostinger Mail API 502/);
+    expect(puts).toBe(1);
   });
 
   it("refuses to send a draft without recipients, and a failed send leaves the draft in place", async () => {

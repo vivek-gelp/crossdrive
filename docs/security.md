@@ -293,7 +293,7 @@ a token the owner pastes. **BETA: not yet tested against a live mailbox.**
 - A send is never retried automatically (a repeated request could deliver twice). When the sent copy cannot be found
   in Sent yet, the result says the mail was sent and has no id, rather than inviting a second send.
 - Message text, headers and attachment text are returned under the untrusted-content notice like Gmail's.
-- Crossdrive keeps one small encrypted row per reply draft (the id of the message it answers, no content) under
+- Crossdrive keeps one small encrypted row per reply draft (the id and Message-ID of the message it answers, no content) under
   `hostinger-drafts/`; rows go when the draft is sent, replaced or discarded, and with the account.
 - Disconnecting removes the token from Crossdrive but cannot revoke it at Hostinger (the Mail API has no such call);
   delete the token in Hostinger as well.
