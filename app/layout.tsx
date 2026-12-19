@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { headers } from "next/headers";
 import localFont from "next/font/local";
 import { DESCRIPTION, ICON_FILES } from "@/lib/brand";
 import { baseUrl } from "@/lib/config";
 import { adminEmail } from "@/lib/http";
+import { isPublicSiteRequest } from "@/lib/public-site";
 import "./ui.css";
 
 // Bundled with the repo (SIL OFL, see app/fonts) so a build never depends on fetching Google Fonts.
@@ -60,7 +62,9 @@ function Mark({ size = 28 }: { size?: number }) {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Only the signed-in owner sees the links to /outbox and /stats; the pages check the session again.
-  const admin = (await adminEmail()) !== null;
+  // The public site (CROSSDRIVE_PUBLIC_SITE) links to its own sections instead of this instance's admin pages.
+  const site = isPublicSiteRequest(await headers());
+  const admin = !site && (await adminEmail()) !== null;
   return (
     <html lang="en" className={display.variable}>
       <body>
@@ -70,8 +74,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <span>crossdrive</span>
           </Link>
           <nav className="nav" aria-label="Main">
-            <Link href="/setup">Setup</Link>
-            <Link href="/connect">Connect</Link>
+            {site ? <Link href="/#see">See it</Link> : <Link href="/setup">Setup</Link>}
+            {!site && <Link href="/connect">Connect</Link>}
             {admin && <Link href="/outbox">Outbox</Link>}
             {admin && <Link href="/stats">Stats</Link>}
             <a href={GITHUB} rel="noopener">

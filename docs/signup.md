@@ -10,11 +10,37 @@ their operator turns it on.
    store the form says sign-up is unavailable, because consent records would be lost on restart.
 2. Set `CROSSDRIVE_SIGNUP=on` and redeploy. Set `CROSSDRIVE_OPERATOR` and `CROSSDRIVE_CONTACT` too: the privacy page
    names them as the people to contact.
-3. Check that `CROSSDRIVE_BASE_URL` is the address people use. The form only accepts posts whose `Origin` is that
-   address, so a form opened on another domain of the same deployment is refused.
+3. Check that `CROSSDRIVE_BASE_URL` is the address people use, or set up a public website (below). The form only
+   accepts posts whose `Origin` is that address or the public site's, so a form opened on any other domain of the same
+   deployment is refused.
 
 While it is off, `/api/signup`, `/unsubscribe`, `/signups` and `/signups/export` answer 404 and the home page has no
 form.
+
+## Public website on a second domain
+
+`CROSSDRIVE_PUBLIC_SITE` turns a second domain of the same deployment into the product's public website, without
+touching the instance: `CROSSDRIVE_BASE_URL` stays the OAuth issuer, the Google redirect URIs and the MCP address.
+
+1. Add the domain to the Vercel project (Settings, Domains), for example `crossdrive.example.com`, and point its DNS
+   record at Vercel as the dashboard says.
+2. Set `CROSSDRIVE_PUBLIC_SITE=https://crossdrive.example.com` (an https origin: no path, query or trailing path) and
+   redeploy. A malformed value, or one with the same host as the base URL, turns the public site off and shows a
+   warning on `/setup`, `/connect` and `/health`.
+
+Requests are told apart by their `Host` header, which Vercel sets to the domain the visitor used. On the public host:
+
+- The home page shows the hero with "Self-host it (GitHub)" and "Get news", then the sign-up form (when
+  `CROSSDRIVE_SIGNUP=on`), then "See it", screenshots of a demo instance (`public/screenshots/`, demo data only), then
+  the usual product sections. Nothing on it shows the instance's setup or connect links or its MCP endpoint, and its
+  canonical URL is the public site.
+- `/`, `/privacy`, `/terms`, `/unsubscribe`, `POST /api/signup` and static files are served as usual.
+- Every owner, admin and API route redirects (307, same path and query) to the base URL: `/connect*`, `/outbox*`,
+  `/upload*`, `/stats*`, `/signups*`, `/setup`, `/health`, `/oauth/*`, `/.well-known/*` and `/api/stats*`.
+  `/api/mcp`, the cron routes and the WhatsApp hook stay outside the middleware (so MCP requests make no extra
+  function call); they need a bearer, secret or signature on either host.
+- A sign-up posted from the public site goes back to the public site (`/?signup=...#news`); one posted from the base
+  URL goes back there. No other origin is accepted. Unsubscribe links in the export use the base URL.
 
 ## What people see
 

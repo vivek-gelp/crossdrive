@@ -93,13 +93,13 @@ describe("tool list with every service registered", () => {
 });
 
 describe("visit-counter middleware", () => {
-  it("matches only the public pages, never the MCP endpoint, admin, OAuth or health routes", () => {
-    const matcher = [...middlewareConfig.matcher];
-    expect(matcher.sort()).toEqual(["/", "/privacy", "/setup", "/terms"]);
-    // Literal paths only: no patterns that could widen the match.
-    for (const m of matcher) expect(m).toMatch(/^\/[a-z]*$/);
+  it("records only the public pages, never the MCP endpoint, admin, OAuth or health routes", async () => {
+    const { pageKey } = await import("./stats");
+    const literal = middlewareConfig.matcher.filter((m) => !m.includes(":"));
+    expect(literal.filter((m) => pageKey(m)).sort()).toEqual(["/", "/privacy", "/setup", "/terms"]);
+    // The other entries exist only for the public-site redirect; the middleware records nothing for them.
     for (const p of ["/api/mcp", "/connect", "/connect/service/slack", "/oauth/authorize", "/oauth/token", "/health", "/stats", "/api/stats", "/.well-known/oauth-authorization-server", "/outbox", "/api/hooks/whatsapp/acme", "/connect/telegramuser"]) {
-      expect(matcher.includes(p), p).toBe(false);
+      expect(pageKey(p), p).toBeNull();
     }
   });
 });

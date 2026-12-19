@@ -231,8 +231,8 @@ updates are stored encrypted with the accounts key through the kit's per-account
 number, name or text in the path, kept 7 days (at most 500 per kind), and removed at disconnect; media is recorded as
 type and id and never downloaded. The verify token, derived from the server secret, is shown only to the owner on the
 account's card on `/connect`, never to the AI client. Responses are plain text with `no-store`; the GET challenge is
-echoed only when the token matches and the challenge is plain letters and digits. The visit-counter middleware never
-matches `/api/hooks/*`.
+echoed only when the token matches and the challenge is plain letters and digits. The middleware does not run on
+`/api/hooks/*`.
 
 ### Telegram personal accounts: the transport exception (beta, opt-in)
 
