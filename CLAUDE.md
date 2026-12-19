@@ -166,6 +166,18 @@ parsers belong in `serverExternalPackages` in `next.config.ts`.
 - No new runtime dependencies without a reason.
 - Use the `CROSSDRIVE_` prefix for new variables and keep the `VAULT_` fallback working.
 
+## Deploying the maintainer's instance
+
+The maintainer's production deployment runs on Vercel with the Git integration. Vercel asks the owner for an emailed
+verification code before a redeploy started from the dashboard, so keep dashboard redeploys rare:
+
+- Ship code by merging a pull request into `main`. Each merge builds and deploys to production with no code.
+- Change environment variables and domains in the Vercel dashboard only when they live there. A changed variable
+  takes effect at the next production deploy, so when a merge is coming, make the dashboard changes first and let
+  the merge deploy them. Batch every pending dashboard change into one redeploy rather than one each.
+- Start a dashboard redeploy only when a setting must go live and no merge is due. Get as far as the code box, leave
+  it open for the owner, and never read or type the code yourself.
+
 ## Pull request checklist
 
 - Tests added or updated; `pnpm typecheck && pnpm lint && pnpm test && pnpm build` pass.
