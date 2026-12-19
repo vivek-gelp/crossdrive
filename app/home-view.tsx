@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { HERO_SENTENCE, HERO_STATIC, HERO_STEP, HERO_WORDS, HOME_SERVICES as SERVICES, SCREENSHOTS } from "@/lib/home";
+import { HERO_SENTENCE, HERO_STATIC, HERO_STEP, HERO_WORDS, HOME_SERVICES as SERVICES, PAID_FROM, PRICING, SCREENSHOTS } from "@/lib/home";
 
 export const GITHUB = "https://github.com/vivek-gelp/crossdrive";
 
@@ -228,8 +228,48 @@ export function HomeView({ site, endpoint, news }: { site: boolean; endpoint: st
         </section>
       )}
 
+      {site && <Pricing news={Boolean(news)} />}
+
       {!site && news}
     </div>
+  );
+}
+
+function Pricing({ news }: { news: boolean }) {
+  return (
+    <section id="pricing" className="stack" aria-labelledby="pricing-h">
+      <h2 id="pricing-h" style={{ margin: 0 }}>
+        Pricing
+      </h2>
+      <p className="muted" style={{ margin: 0 }}>
+        Free during launch. Paid options open on {PAID_FROM}; until then everything here is free. Crossdrive itself stays free to self-host.
+      </p>
+      <div className="grid pricing">
+        {PRICING.map((p) => (
+          <div className="card stack" key={p.name} style={{ gap: 8 }}>
+            <h3 style={{ margin: 0 }}>{p.name}</h3>
+            <p className="price" style={{ margin: 0 }}>
+              <b>{p.price}</b> <span className="muted">{p.per}</span>
+            </p>
+            <p style={{ margin: 0 }}>{p.body}</p>
+            {p.paid ? (
+              <p className="muted" style={{ margin: 0, fontSize: "0.875rem" }}>
+                Opens {PAID_FROM}
+              </p>
+            ) : (
+              <a href={GITHUB} className="btn" rel="noopener">
+                Self-host it
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+      {news && (
+        <p className="muted" style={{ margin: 0 }}>
+          Want to hear when paid options open? <a href="#news">Get news</a>.
+        </p>
+      )}
+    </section>
   );
 }
 
