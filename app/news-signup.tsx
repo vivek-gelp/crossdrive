@@ -38,7 +38,7 @@ export function NewsSignupForm({ status, source, ready }: { status: SignupOutcom
             <input id="news-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
           </div>
           {source && <input type="hidden" name="source" value={source} />}
-          <label className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+          <label className="row" style={{ alignItems: "flex-start", gap: 8, flexWrap: "nowrap" }}>
             <input type="checkbox" name="consent" value="yes" required />
             <span>
               {consentText()} See the <Link href="/privacy#news">privacy policy</Link>.
