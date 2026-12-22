@@ -14,6 +14,7 @@ describe("pricing on the public site", () => {
     for (const p of PRICING) expect(html).toContain(p.name);
     expect(html).toContain(`Paid options open on ${PAID_FROM}`);
     expect(html).toContain('href="#news"');
+    expect(html).toContain("USD 5");
   });
 
   it("is not on a self-hosted instance's own home page", () => {

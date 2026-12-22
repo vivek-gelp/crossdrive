@@ -98,8 +98,8 @@ export const PRICING: { name: string; price: string; per: string; body: string; 
   },
   {
     name: "Supporter",
-    price: "USD 8",
-    per: "a month, or USD 80 a year",
+    price: "USD 5",
+    per: "a month, or USD 50 a year",
     body: "Priority on issues, early builds of beta services and a short monthly build note.",
     paid: true,
   },
