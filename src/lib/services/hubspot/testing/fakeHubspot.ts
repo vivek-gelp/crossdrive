@@ -276,7 +276,7 @@ export function fakeHubspot(): FakeHubspot {
     if (parts.length === 1 && method === "POST") {
       const d = deny(write);
       if (d) return d;
-      const props = ((req.body?.properties ?? {}) as Record<string, string>) ?? {};
+      const props = (req.body?.properties ?? {}) as Record<string, string>;
       if (type === "contacts" && props.email && [...store.values()].some((r) => r.properties.email?.toLowerCase() === props.email!.toLowerCase())) {
         return json(409, { status: "error", message: "Contact already exists. Existing ID: 101", category: "CONFLICT" });
       }
