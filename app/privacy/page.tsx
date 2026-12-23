@@ -46,7 +46,8 @@ function NewsPrivacy({ op }: { op: ReturnType<typeof operator> }) {
         hour. No tracking pixels are used, and the list is not sold or shared.
       </p>
       <p>
-        <strong>Why:</strong> to send Crossdrive release notes, security fixes and occasional product updates.{" "}
+        <strong>Why:</strong> to send Crossdrive release notes, security fixes and occasional product updates
+        {op.name ? <>, and invitations to try other tools from {op.name}</> : null}, as the box you ticked said.{" "}
         <strong>Legal basis:</strong> your consent, which you can withdraw at any time.{" "}
         <strong>Retention:</strong> until you unsubscribe. After that your address is removed and only an anonymised
         record (a keyed hash of the address and the dates) is kept, so you are not added again without fresh consent.

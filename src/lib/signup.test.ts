@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jwtEnv } from "./config";
 import { ADMIN_COOKIE } from "./http";
 import { issueAdminSession, issueUnsubToken } from "./jwt";
-import { countSignups, csvCell, DAILY_CAP, emailHash, IP_LIMIT_PER_HOUR, listSignups, normalizeEmail, ROW_PREFIX } from "./signup";
+import { CONSENT_TEXT, CONSENT_VERSION, consentText, countSignups, csvCell, DAILY_CAP, emailHash, IP_LIMIT_PER_HOUR, listSignups, normalizeEmail, ROW_PREFIX } from "./signup";
 import { setStore, type TextStore } from "./store";
 import { memoryStore } from "./testing/fakeDrive";
 
@@ -102,6 +102,29 @@ describe("POST /api/signup", () => {
       expect(raw.toLowerCase(), p).not.toContain("ada@example.com");
       expect(raw, p).not.toContain("203.0.113.7");
       expect(p).not.toContain("203.0.113.7");
+    }
+  });
+
+  it("stores the Crossdrive-only wording when the operator has not named themselves", async () => {
+    delete process.env.VAULT_OPERATOR;
+    delete process.env.CROSSDRIVE_OPERATOR;
+    expect(consentText()).toBe(CONSENT_TEXT);
+    await signup(good());
+    expect((await rows())[0]?.row).toMatchObject({ consentText: CONSENT_TEXT, consentVersion: CONSENT_VERSION });
+  });
+
+  it("names the operator's other tools in the box and the stored consent when CROSSDRIVE_OPERATOR is set", async () => {
+    process.env.CROSSDRIVE_OPERATOR = "Example Studio";
+    try {
+      const text = consentText();
+      expect(text).toContain("invitations to try other tools from Example Studio");
+      expect(text).toContain("Unsubscribe any time.");
+      await signup(good());
+      expect((await rows())[0]?.row).toMatchObject({ consentText: text, consentVersion: CONSENT_VERSION });
+      const html = renderToStaticMarkup(createElement(NewsSignupForm, { status: null, source: null, ready: true }));
+      expect(html).toContain("other tools from Example Studio");
+    } finally {
+      delete process.env.CROSSDRIVE_OPERATOR;
     }
   });
 
@@ -243,7 +266,8 @@ describe("/signups and the export", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="crossdrive-signups-/);
     const lines = (await res.text()).trim().split("\r\n");
-    expect(lines[0]).toBe("email,createdAt,source,unsubscribeUrl");
+    expect(lines[0]).toBe("email,createdAt,source,unsubscribeUrl,consentVersion");
+    expect(lines[1]!.endsWith(`,${CONSENT_VERSION}`)).toBe(true);
     expect(lines).toHaveLength(3);
     expect(lines.some((l) => l.startsWith("'+cmd@example.com,"))).toBe(true);
     expect(lines.join("\n")).not.toContain("gone@example.com");
