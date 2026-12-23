@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CONSENT_TEXT, SIGNUP_MESSAGES, signupStoreReady, type SignupOutcome } from "@/lib/signup";
+import { consentText, SIGNUP_MESSAGES, signupStoreReady, type SignupOutcome } from "@/lib/signup";
 import { normalizeUtm } from "@/lib/stats";
 
 type Params = Record<string, string | string[] | undefined>;
@@ -38,10 +38,10 @@ export function NewsSignupForm({ status, source, ready }: { status: SignupOutcom
             <input id="news-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
           </div>
           {source && <input type="hidden" name="source" value={source} />}
-          <label className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+          <label className="row" style={{ alignItems: "flex-start", gap: 8, flexWrap: "nowrap" }}>
             <input type="checkbox" name="consent" value="yes" required />
             <span>
-              {CONSENT_TEXT} See the <Link href="/privacy#news">privacy policy</Link>.
+              {consentText()} See the <Link href="/privacy#news">privacy policy</Link>.
             </span>
           </label>
           <div className="row">
