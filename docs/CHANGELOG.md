@@ -6,6 +6,11 @@
   product sections: Self-host (free, always), Setup with us, Supporter and Team, with the paid options marked as
   opening on a stated date (`PAID_FROM` in `src/lib/home.ts`) and a link to the news sign-up. A self-hosted
   instance's own home page shows no pricing.
+- **Sign-up consent can name the operator's other tools.** When `CROSSDRIVE_OPERATOR` is set, the news box reads
+  "Email me Crossdrive release news and occasional product updates, including invitations to try other tools from
+  <operator>. Unsubscribe any time.", that wording is stored with each new row, and the privacy page's purpose line
+  says the same. Without an operator name the wording stays Crossdrive-only. Consent version `2026-12-20`; rows
+  signed earlier keep their own wording.
 
 - **Public website on a second domain (optional).** `CROSSDRIVE_PUBLIC_SITE=https://<domain>` makes a second domain of
   the same deployment the product's website, chosen by the request's `Host` header: hero with "Self-host it (GitHub)"

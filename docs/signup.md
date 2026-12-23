@@ -45,7 +45,10 @@ Requests are told apart by their `Host` header, which Vercel sets to the domain 
 ## What people see
 
 A "Get Crossdrive news" section (`/#news`) with an email field, an unticked box that must be ticked ("Email me
-Crossdrive release news and occasional product updates. Unsubscribe any time.") and a link to the privacy page, which
+Crossdrive release news and occasional product updates. Unsubscribe any time."; when `CROSSDRIVE_OPERATOR` is set, it
+reads "Email me Crossdrive release news and occasional product updates, including invitations to try other tools from
+<operator>. Unsubscribe any time.", so an operator who builds more than Crossdrive can invite the list to try those,
+under consent that names it) and a link to the privacy page, which
 gains a "Product news sign-up" section describing what is kept, why, the legal basis (consent), retention and how to
 unsubscribe. The form is plain HTML: no scripts, no cookies, no tracking pixels. Links can carry `?utm_source=...`;
 that short campaign name is kept as the row's `source`.
@@ -84,7 +87,7 @@ address is not added back without a fresh, ticked consent. Repeating it changes 
 
 Sign in on `/connect`, then open `/signups`: counts of active, unsubscribed and new in the last 7 days, and **Download
 CSV** (`/signups/export`, owner session required). The CSV has the columns `email`, `createdAt`, `source`,
-`unsubscribeUrl`, active subscribers only. Cells that start with `=`, `+`, `-` or `@` get a leading `'` so a
+`unsubscribeUrl` and `consentVersion`, active subscribers only. Cells that start with `=`, `+`, `-` or `@` get a leading `'` so a
 spreadsheet never runs them as formulas.
 
 To send with `mail_merge`, import the CSV into a Google Sheet and use it as the `sheet` source. Put the unsubscribe link
@@ -101,3 +104,10 @@ Unsubscribe: {{unsubscribeUrl}}
 Export a fresh CSV before each send so people who unsubscribed since are left out. Keep within the daily cap
 (`CROSSDRIVE_MERGE_DAILY_CAP`) and your mail provider's limits; `deliver: "draft"` and `dryRun` let you check the
 first messages before anything is sent.
+
+### Consent versions
+
+Each row stores the exact wording the person agreed to and its version. `2026-12-18` covered Crossdrive news only;
+`2026-12-20` adds invitations to try the operator's other tools when `CROSSDRIVE_OPERATOR` is set. Before inviting
+people to try something other than Crossdrive, filter the export by `consentVersion` (`2026-12-20` or later, signed while `CROSSDRIVE_OPERATOR` was set).
+

@@ -12,8 +12,20 @@ import { getStore, type TextStore } from "./store";
  * an unsubscribe drops the address and keeps the row as a suppression record. Addresses are never logged or audited.
  */
 
-export const CONSENT_VERSION = "2026-12-18";
+export const CONSENT_VERSION = "2026-12-20";
 export const CONSENT_TEXT = "Email me Crossdrive release news and occasional product updates. Unsubscribe any time.";
+
+/**
+ * The consent wording shown next to the box and stored with each row. When the operator has named themselves
+ * (CROSSDRIVE_OPERATOR), the box also covers invitations to try their other tools, so an operator who builds more than
+ * Crossdrive can invite the people on this list to try those, with consent that names it. Without a name the wording
+ * stays Crossdrive-only, because "other tools" from an unnamed sender would not be informed consent.
+ */
+export function consentText(): string {
+  const name = env("OPERATOR")?.trim();
+  if (!name) return CONSENT_TEXT;
+  return `Email me Crossdrive release news and occasional product updates, including invitations to try other tools from ${name}. Unsubscribe any time.`;
+}
 export const ROW_PREFIX = "signup/";
 const RATE_PREFIX = "signup-rate/";
 const CAP_PREFIX = "signup-cap/";
@@ -163,7 +175,7 @@ export async function submitSignup(form: URLSearchParams, h: Headers, opts: { no
   const source = normalizeUtm(form.get("source")) ?? undefined;
   await writeRow(store, hash, {
     email,
-    consentText: CONSENT_TEXT,
+    consentText: consentText(),
     consentVersion: CONSENT_VERSION,
     ...(source ? { source } : existing?.source ? { source: existing.source } : {}),
     createdAt: existing?.createdAt ?? at,
@@ -251,12 +263,12 @@ export function csvCell(v: string): string {
 
 /** Active subscribers only, with each one's unsubscribe link (the `unsubscribeUrl` column for mail_merge). */
 export async function exportCsv(store: TextStore = getStore()): Promise<string> {
-  const lines = ["email,createdAt,source,unsubscribeUrl"];
+  const lines = ["email,createdAt,source,unsubscribeUrl,consentVersion"];
   const active = (await listSignups(store)).filter((e) => e.row.email && !e.row.unsubscribedAt);
   active.sort((a, b) => a.row.createdAt.localeCompare(b.row.createdAt));
   for (const { hash, row } of active) {
     const url = unsubscribeUrl(await issueUnsubToken(jwtEnv(), hash));
-    lines.push([row.email ?? "", row.createdAt, row.source ?? "", url].map(csvCell).join(","));
+    lines.push([row.email ?? "", row.createdAt, row.source ?? "", url, row.consentVersion].map(csvCell).join(","));
   }
   return `${lines.join("\r\n")}\r\n`;
 }
