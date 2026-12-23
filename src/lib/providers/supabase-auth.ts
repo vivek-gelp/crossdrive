@@ -140,6 +140,11 @@ export function clearSupabaseTokens(label?: string) {
   inflight.delete(label);
 }
 
+/** Forget only the cached access token of a label (after Supabase answered 401), so the next call refreshes. */
+export function forgetSupabaseAccessToken(label: string) {
+  cache.delete(label);
+}
+
 const isGrantError = (e: unknown) => e instanceof ProviderError && (e.status === 400 || e.status === 401 || e.status === 403);
 
 async function persistRotated(label: string, t: { stored: string; used: string; next: string }): Promise<void> {

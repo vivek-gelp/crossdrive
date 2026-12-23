@@ -15,7 +15,7 @@ import { accountMode, getAccount, type Account } from "../store";
 import { UNTRUSTED_DATA_NOTICE } from "../untrusted";
 import { assertSupabaseAccount } from "./guards";
 import { PROJECT_REF_RE, SupabaseApi, type SbApiKey, type SbOrganization, type SbProject } from "./supabase-api";
-import { supabaseAccessToken } from "./supabase-auth";
+import { forgetSupabaseAccessToken, supabaseAccessToken, supabasePat } from "./supabase-auth";
 
 export type SupabaseLevel = "read" | "write" | "manage";
 const RANK: Record<SupabaseLevel, number> = { read: 0, write: 1, manage: 2 };
@@ -51,7 +51,7 @@ export async function supabaseCtx(label: string, need: SupabaseLevel, tool: stri
   }
   const org = account.supabaseOrg;
   if (!org?.slug) throw new Error(`${label} has no Supabase organisation recorded; reconnect it on /connect.`);
-  return { account, org, api: apiFactory ? apiFactory(account) : new SupabaseApi(() => supabaseAccessToken(account)) };
+  return { account, org, api: apiFactory ? apiFactory(account) : new SupabaseApi(() => supabaseAccessToken(account), supabasePat(account) ? undefined : () => forgetSupabaseAccessToken(account.label)) };
 }
 
 /** The project, after checking it belongs to the label's organisation. Throws (and nothing else runs) otherwise. */
