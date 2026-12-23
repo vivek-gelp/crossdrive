@@ -2045,3 +2045,14 @@ details.danger[open] {
   color: var(--text-muted);
   font-size: 0.95rem;
 }
+
+@media (min-width: 900px) {
+  .grid.pricing {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.price b {
+  font-size: 1.35rem;
+}
+

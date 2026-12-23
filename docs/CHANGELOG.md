@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Pricing on the public site.** The public website (`CROSSDRIVE_PUBLIC_SITE`) gains a Pricing section after the
+  product sections: Self-host (free, always), Setup with us, Supporter and Team, with the paid options marked as
+  opening on a stated date (`PAID_FROM` in `src/lib/home.ts`) and a link to the news sign-up. A self-hosted
+  instance's own home page shows no pricing.
 - **Sign-up consent can name the operator's other tools.** When `CROSSDRIVE_OPERATOR` is set, the news box reads
   "Email me Crossdrive release news and occasional product updates, including invitations to try other tools from
   <operator>. Unsubscribe any time.", that wording is stored with each new row, and the privacy page's purpose line

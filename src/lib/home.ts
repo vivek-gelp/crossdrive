@@ -75,3 +75,40 @@ export const SCREENSHOTS: { src: string; width: number; height: number; alt: str
     caption: "A setup checklist that checks your own deployment, without showing any secret.",
   },
 ];
+
+/**
+ * Pricing shown on the public site only (CROSSDRIVE_PUBLIC_SITE). Crossdrive stays free to self-host; the paid options
+ * sell time and certainty (setup help, priority, support), never hosted access. Until PAID_FROM they are shown, not sold.
+ */
+export const PAID_FROM = "1 March 2027";
+export const PRICING: { name: string; price: string; per: string; body: string; paid: boolean }[] = [
+  {
+    name: "Self-host",
+    price: "Free",
+    per: "always",
+    body: "The whole product under the fair-code licence, on your own Vercel and Google accounts, including inside your company.",
+    paid: false,
+  },
+  {
+    name: "Setup with us",
+    price: "USD 49",
+    per: "once",
+    body: "A 45-minute call where we set up your Google sign-in project and Vercel deploy on your own accounts. You keep every key.",
+    paid: true,
+  },
+  {
+    name: "Supporter",
+    price: "USD 5",
+    per: "a month, or USD 50 a year",
+    body: "Priority on issues, early builds of beta services and a short monthly build note.",
+    paid: true,
+  },
+  {
+    name: "Team",
+    price: "From USD 49",
+    per: "a month",
+    body: "One instance for several people: priority support with a stated response time, and help with Workspace admin and Microsoft tenant setup.",
+    paid: true,
+  },
+];
+
