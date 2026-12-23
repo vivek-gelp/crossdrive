@@ -6,7 +6,7 @@ import { SERVICE_CATEGORIES, type ConnectGuide, type ServiceCategory, type Servi
 import type { AccountStatus } from "./status";
 
 /**
- * View model for /connect: the catalogue of services that can be connected (the four core providers, then every
+ * View model for /connect: the catalogue of services that can be connected (the five core providers, then every
  * service of the kit's registry, src/lib/services/index.ts), whether the server is set up for each, plain status
  * words for every account and the summary at the top of the page. Pure (env passed in), so it is unit-tested
  * directly. A kit service appears here by being in the registry; nothing in this file or the view names it.
@@ -30,7 +30,7 @@ export interface ServiceDef {
   category: ServiceCategory;
   /**
    * "redirect": a GET to startPath opens the provider's consent (core providers and oauth kit services).
-   * "token": a POST to startPath with the pasted fields (token kit services).
+   * "token": a POST to startPath with the pasted fields (token kit services, Hostinger Mail).
    */
   kind: "redirect" | "token";
   /** GET route that starts the provider's consent, or the POST route of a token form. */
@@ -121,6 +121,35 @@ const CORE_SERVICES: readonly ServiceDef[] = [
     envVars: [prefixed("SUPABASE_OAUTH_CLIENT_ID"), prefixed("SUPABASE_OAUTH_CLIENT_SECRET")],
     guide: docsUrl("setup-supabase-orgs.md"),
   },
+  {
+    // A core provider connected with a pasted token: the form posts to /connect/hostinger (hostinger-connect.ts),
+    // whose field names these are. Needs no server setup.
+    id: "hostinger",
+    name: "Hostinger Mail",
+    gives: "Search, read, draft and send the mail of one Hostinger mailbox, with the same mail tools as Gmail.",
+    beta: true,
+    category: "Files & mail",
+    kind: "token",
+    startPath: "/connect/hostinger",
+    extra: "none",
+    startsAs: "New mailboxes start with mail as drafts only.",
+    envVars: [],
+    guide: docsUrl("setup-hostinger.md"),
+    token: {
+      fields: [
+        { name: "apiToken", label: "Mail API token", secret: true, placeholder: "Paste the token", help: "A Mail API token of the mailbox's e-mail domain. hPanel and Hostinger API tokens do not work here." },
+        { name: "mailbox", label: "Mailbox address", secret: false, optional: true, inputType: "email", placeholder: "hello@example.com", help: "Only needed when the token covers more than one mailbox. One label is one mailbox." },
+      ],
+      createUrl: "https://hpanel.hostinger.com/",
+      steps: [
+        "In Hostinger, open the e-mail domain of the mailbox, then Agentic Mail in its sidebar, then API access.",
+        "Create a token named Crossdrive. Scope it to this mailbox only, with the SMTP/IMAP (mail) permission; it needs no webhook permission.",
+        "Copy the token and paste it here. Hostinger shows it only once.",
+      ],
+      readPermissions: ["SMTP/IMAP actions, scoped to this one mailbox"],
+      writePermissions: ["Nothing more: the same permission covers drafts and sending. The Mail switch on the mailbox's card decides what the AI client may do."],
+    },
+  },
 ];
 
 /** A kit ServiceDef as a catalogue entry. */
@@ -169,7 +198,7 @@ export function kitEntry(k: KitServiceDef): ServiceDef {
   };
 }
 
-/** Every service on /connect: the core four, then the kit registry in its order. */
+/** Every service on /connect: the core five, then the kit registry in its order. */
 export const SERVICES: readonly ServiceDef[] = [...CORE_SERVICES, ...(KIT_SERVICES as readonly KitServiceDef[]).map(kitEntry)];
 
 /** Services grouped by category, in category order; empty categories left out. */
@@ -237,8 +266,8 @@ export function accountHealth(a: AccountStatus, now = Date.now()): Word & { deta
   return { word: "Working", tone: "ok" };
 }
 
-const CORE_IDS = new Set(["google", "microsoft", "dropbox", "supabase"]);
-/** Core provider (Google, Microsoft, Dropbox, Supabase) rather than a kit service. */
+const CORE_IDS = new Set(["google", "microsoft", "dropbox", "supabase", "hostinger"]);
+/** Core provider (Google, Microsoft, Dropbox, Supabase, Hostinger Mail) rather than a kit service. */
 export function isCoreId(id: string): boolean {
   return CORE_IDS.has(id);
 }
@@ -251,12 +280,14 @@ export function accessWord(a: Pick<AccountStatus, "provider" | "mode">): Word {
     return { word: "Read only", tone: "neutral" };
   }
   if (!isCoreId(a.provider)) return a.mode === "write" ? { word: "Can act directly", tone: "warn" } : a.mode === "approve" ? { word: "Ask me first", tone: "neutral" } : { word: "Read only", tone: "neutral" };
+  // A Hostinger mailbox has no files: the mode decides whether mail may be changed (labels, drafts) at all.
+  if (a.provider === "hostinger") return a.mode === "read" ? { word: "Read only", tone: "neutral" } : { word: "Read and organise", tone: "neutral" };
   return a.mode === "read" ? { word: "Read only", tone: "neutral" } : { word: "Read and edit", tone: "neutral" };
 }
 
 /** Mail state, or null for services without mail. */
 export function mailWord(a: Pick<AccountStatus, "provider" | "mail" | "mailGranted">): Word | null {
-  if (a.provider !== "google" && a.provider !== "microsoft") return null;
+  if (a.provider !== "google" && a.provider !== "microsoft" && a.provider !== "hostinger") return null;
   if (!a.mailGranted) return { word: "Mail not granted", tone: "warn" };
   if (a.mail === "off") return { word: "Mail off", tone: "neutral" };
   if (a.mail === "draft") return { word: "Drafts only", tone: "neutral" };

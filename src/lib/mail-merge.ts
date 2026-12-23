@@ -456,14 +456,14 @@ export async function runMerge(a: MergeArgs, actor: string) {
         const composed = await compose(c, { to: [p.to], ...(p.cc.length ? { cc: p.cc } : {}), ...m, preloaded: attach }, sender);
         const ids = { mergeId, note: `mail merge row ${p.row}` };
         if (mode === "send") {
-          const sent = await c.client.sendMessage(composed.raw);
+          const sent = await c.client.sendMessage(composed.raw, undefined, composed.parts);
           await mailAudit(c, "mail_send", actor, composed, a.subject, { messageId: sent.id, threadId: sent.threadId, ...ids });
           await cap.add(capDay);
           counts.sent++;
           statuses.push("sent");
           results.push({ row: p.row, to: p.to, status: "sent", messageId: sent.id, ...(document ? { document } : {}) });
         } else {
-          const draft = await c.client.createDraft(composed.raw);
+          const draft = await c.client.createDraft(composed.raw, undefined, composed.parts);
           await mailAudit(c, "mail_draft", actor, composed, a.subject, { draftId: draft.id, messageId: draft.message.id, threadId: draft.message.threadId, ...ids });
           if (mode === "draft") {
             counts.drafted++;

@@ -11,8 +11,9 @@ run: `upload_begin`/`upload_finish`, `transfer_ownership`, `shortcut`, `mail_dra
 `supabase_*` write and manage tool accepts `dryRun` (default false).
 
 The Drive and sharing tools work on Google accounts only; given a OneDrive or Dropbox label they return an error
-that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail) and Microsoft (Outlook, BETA)
-accounts; see [Outlook accounts](#outlook-accounts-beta). The calendar tools work on Google and Microsoft (BETA)
+that points to the `cloud_*` tools and `transfer`. The mail tools work on Google (Gmail), Microsoft (Outlook, BETA)
+and Hostinger (BETA) accounts; see [Outlook accounts](#outlook-accounts-beta) and
+[Hostinger mailboxes](#hostinger-mailboxes-beta). A Hostinger label is mail only: every other tool refuses it. The calendar tools work on Google and Microsoft (BETA)
 accounts that were granted Calendar; see [Calendar](#calendar-google-and-outlook). The contacts tools (read only) work on
 Google and Microsoft (BETA) accounts that were granted Contacts; see [Contacts](#contacts-google-and-outlook). The mail settings tools (filters, auto-replies, Outlook categories) need the Mail settings grant; see [Mail settings](#mail-settings-filters-auto-replies-categories). Supabase labels (BETA) work with the `supabase_*` tools only;
 every other tool refuses them, and the `supabase_*` tools refuse every other label; see
@@ -52,7 +53,7 @@ return the `auditId` of their audit entry (the id `undo` takes).
 
 | Tool | Access | Description |
 |---|---|---|
-| `accounts` | read | Connected accounts: label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), `contacts` (Contacts granted), `mailSettings` (Mail settings granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
+| `accounts` | read | Connected accounts (a Hostinger mailbox is listed as mail only): label, provider, email, storage used and quota (Google), Gmail granted (Outlook mail granted for Microsoft), `calendar` (Calendar granted), `contacts` (Contacts granted), `mailSettings` (Mail settings granted), mode (read-only or write), mail mode, and `group` (the company or brand the owner set on `/connect`, when set; no tool changes it). OneDrive and Dropbox accounts are listed with a note instead of storage |
 | `status` | read | Per account: whether a live token refresh works (or its error), granted scopes, `calendarGranted`, `contactsGranted`, `mailSettingsGranted`, provider, mode, mail mode, `group` (company, when set), connection age; plus configuration warnings (including a publishable or anon key in `CROSSDRIVE_SUPABASE_SERVICE_KEY`) and informational `notices` (the Vercel Blob free-tier limit). `temporaryGrants` lists temporary copy grants Crossdrive created that Drive still shows (normally none) |
 | `drives` | read | Shared Drives an account belongs to, each with its `label:drive/<name>` path. A consumer (gmail.com) account returns an empty list with a note |
 
@@ -189,9 +190,10 @@ the subject or body. The result has `scheduleId`, `draftId` and `sendAt`. At its
 mode and the allow-list again (on the draft's current recipients) and sends the draft by id; the audit entry is a
 `mail_send` with `scheduleId`. A draft the owner sent, deleted or discarded meanwhile makes the schedule `gone` (nothing
 sent); a timer more than the grace period late makes it `missed` (the draft stays). Needs scheduled sending set up
-(`CRON_SECRET`, Supabase store); otherwise `sendAt` is refused. `asDraft` and `sendAt` exclude each other. On Outlook,
-`mail_draft_update` gives the draft a new id, so a schedule on the old id becomes `gone`; edit scheduled Outlook
-drafts in Outlook itself.
+(`CRON_SECRET`, Supabase store); otherwise `sendAt` is refused. `asDraft` and `sendAt` exclude each other. On Outlook and
+Hostinger, `mail_draft_update` gives the draft a new id; its schedule is moved to the new draft (the result lists
+`scheduleIds`). A scheduled draft edited in Outlook or Hostinger webmail can get a new id there, and its schedule then
+becomes `gone`.
 
 ### Mail merge (`mail_merge`)
 
@@ -330,6 +332,51 @@ Microsoft Graph, not yet against live mailboxes. Differences:
   or create the category in Outlook and use it with `mail_label`.
 - **Web links** open Outlook on the web (outlook.live.com for consumer accounts, outlook.office.com otherwise), not the
   single message.
+
+### Hostinger mailboxes (BETA)
+
+A mailbox on Hostinger email, connected on `/connect` with a Mail API token (see
+[setup-hostinger.md](setup-hostinger.md)), takes the same tools and arguments. It is a mail-only account: the Drive,
+`cloud_*`, calendar, contacts and mail settings tools refuse its label. Tested against an in-memory fake of
+Hostinger's Mail API, not yet against a live mailbox. The API is shaped like IMAP (folders and message numbers), which
+shows in these differences:
+
+- **Ids** are `<folder>:<uid>`, for example `INBOX:42` or `Sent:7`. A UID belongs to its folder, so a message that
+  moves (archive, trash, a folder label) has a new id afterwards: `mail_label` returns it as `newMessageId`, or the
+  thread's current `messageIds` for a thread.
+- **Threads** are rebuilt on demand from the reply headers (Message-ID and References), looking in the folders a
+  search covers (Inbox, Sent, Archive and the other folders, not Drafts, Junk or Trash) and the message's own folder,
+  up to 50 messages. Any message id of a conversation works as `threadId`; `mail_read`
+  returns the conversation under the id of its oldest message. `mail_search` lists one result per message
+  (`messageCount` 1), newest first.
+- **Search** takes Gmail-style terms: `from:`, `to:`, `cc:`, `subject:`, `in:` / `label:` (`inbox`, `sent`, `drafts`,
+  `spam`, `trash`, `archive`, `anywhere` or a folder name), `is:unread`, `is:read`, `is:starred`, `has:attachment`,
+  `newer_than:Nd`, `older_than:Nd`, `after:` / `before:` (`YYYY-MM-DD`), `larger:`, `smaller:` and plain words, matched
+  as one phrase across headers and body. `OR`, exclusions (`-term`) and Gmail operators without a counterpart
+  (`filename:`, `category:`, `is:important`, ...) are refused with a message, not ignored. Without `in:`, Inbox, Sent
+  and the other folders are searched, not Drafts, Junk or Trash, at most 8 folders; their results are merged newest
+  first and cut at `limit`, and `nextPageToken` continues from where each folder stopped. A page can be shorter than
+  `limit`: `is:unread`, `has:attachment` and a third header term are applied to the fetched page.
+- **Labels are folders.** `INBOX`, `SENT`, `DRAFT`, `SPAM` and `TRASH` are the system folders, `UNREAD` the read
+  state, `STARRED` the flag, and every other label is a folder by its path. A message is in one folder: adding a
+  folder label moves it there, removing `INBOX` moves it to the Archive folder, adding `TRASH` moves it to Trash
+  (restorable), removing `TRASH` or `SPAM` brings it back to the Inbox. `mail_label_create` creates a folder (no
+  `color`). The API's delete endpoints are never called.
+- **Sending** posts the message as JSON (recipients, subject, text, HTML, attachments); Hostinger builds the MIME and
+  sets the reply headers for `mail_reply`. A send returns no id, so Crossdrive looks the copy up in Sent (it appears
+  within seconds). When it is not there yet, `messageId` is empty and `warnings` says so; the mail was sent and must
+  not be sent again.
+- **Drafts**: `mail_draft_update` gives the draft a new id. The API cannot send a stored draft, so `mail_send` with a
+  `draftId` reads the draft back, sends it as a new message and moves the draft to Trash. A draft cannot carry reply
+  headers: Crossdrive remembers which message a reply draft answers (one small encrypted row per draft: that
+  message's id and Message-ID, no content), finds it again if it has moved, and passes it on when it sends the draft.
+  If that message no longer exists, the mail goes out as a new conversation and `warnings` says so. The same draft
+  sent from Hostinger webmail goes out as a new conversation. A schedule (`sendAt`) follows a draft that
+  `mail_draft_update` replaced. `mail_draft_discard` moves the draft to Trash.
+- **Sender and signature**: the display name and signature come from `/connect` only. `from` accepts the mailbox's own
+  address; `mail_aliases` lists just that address (mail to the mailbox's aliases arrives in it and is read normally).
+- **Scheduled sending** (`sendAt`) works as on Gmail; **filters and auto-replies** are not available.
+- **Web links** open Hostinger webmail, not the single message.
 
 ### Mail settings: filters, auto-replies, categories
 

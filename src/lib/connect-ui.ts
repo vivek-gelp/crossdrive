@@ -51,7 +51,7 @@ export function modeText(mode: "read" | "approve" | "write" | "manage"): string 
 }
 
 export function mailText(provider: string, mail: "off" | "draft" | "send"): string {
-  if (provider !== "google") return "no mail";
+  if (provider !== "google" && provider !== "hostinger") return "no mail";
   if (mail === "draft") return "mail drafts only";
   if (mail === "send") return "mail can be sent";
   return "mail off";

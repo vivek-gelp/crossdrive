@@ -37,8 +37,8 @@ const GOOGLE = { GOOGLE_CLIENT_ID: "123-abc.apps.googleusercontent.com", GOOGLE_
 
 describe("services menu", () => {
   it("has one entry per provider, Google first and not beta, then the kit registry", () => {
-    expect(SERVICES.map((s) => s.id).slice(0, 5)).toEqual(["google", "microsoft", "dropbox", "supabase", "github"]);
-    expect(SERVICES.filter((s) => s.beta).map((s) => s.id).slice(0, 4)).toEqual(["microsoft", "dropbox", "supabase", "github"]);
+    expect(SERVICES.map((s) => s.id).slice(0, 6)).toEqual(["google", "microsoft", "dropbox", "supabase", "hostinger", "github"]);
+    expect(SERVICES.filter((s) => s.beta).map((s) => s.id).slice(0, 5)).toEqual(["microsoft", "dropbox", "supabase", "hostinger", "github"]);
     for (const s of SERVICES) expect(s.guide).toMatch(/^https:\/\/github\.com\/.+\/docs\/([a-z-]+\/)?[a-z-]+\.md$/);
   });
 

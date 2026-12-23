@@ -6,7 +6,7 @@
 import { serviceName } from "../services/index";
 import { accountMode, accountProvider, getAccount, isCoreProvider, type Account, type CoreProvider } from "../store";
 
-const CORE_NAMES: Record<CoreProvider, string> = { google: "Google Drive", microsoft: "OneDrive", dropbox: "Dropbox", supabase: "Supabase" };
+const CORE_NAMES: Record<CoreProvider, string> = { google: "Google Drive", microsoft: "OneDrive", dropbox: "Dropbox", supabase: "Supabase", hostinger: "Hostinger Mail" };
 
 /** Display name per provider: the core four, then every service of the kit by its registry name. */
 export const PROVIDER_NAMES: Record<string, string> = new Proxy(CORE_NAMES as Record<string, string>, {
@@ -21,6 +21,7 @@ function assertNotService(account: { label: string; provider?: Account["provider
 }
 
 const SUPABASE_POINTER = "Use the supabase_* tools (supabase_projects, supabase_query, ...) for Supabase accounts.";
+const HOSTINGER_POINTER = "A Hostinger label is a mailbox, not a file store: use the mail_* tools (mail_search, mail_read, mail_draft, ...) for it.";
 
 /**
  * Guard for the Google-only tools (find, list, read, put, copy, share, mail_*,
@@ -32,15 +33,19 @@ export function assertGoogleAccount(account: { label: string; provider?: Account
   if (p === "google") return;
   assertNotService(account, "this tool works on Google accounts only");
   if (p === "supabase") throw new Error(`"${account.label}" is a Supabase account; this tool works on Google accounts only. ${SUPABASE_POINTER}`);
+  if (p === "hostinger") throw new Error(`"${account.label}" is a Hostinger Mail account; this tool works on Google accounts only. ${HOSTINGER_POINTER}`);
   throw new Error(
     `"${account.label}" is a ${PROVIDER_NAMES[p]} account; this tool works on Google accounts only. ` +
       `Use cloud_list / cloud_find / cloud_read / cloud_mkdir / cloud_move / cloud_rename / cloud_trash, or transfer, for ${PROVIDER_NAMES[p]} accounts.`,
   );
 }
 
-/** Guard for the cloud_* tools and transfer: they work on file stores (Google Drive, OneDrive, Dropbox), never on a Supabase label. */
+/** Guard for the cloud_* tools and transfer: they work on file stores (Google Drive, OneDrive, Dropbox), never on a Supabase or Hostinger Mail label. */
 export function assertStorageAccount(account: { label: string; provider?: Account["provider"] }): void {
   assertNotService(account, "the cloud_* tools and transfer work on Google Drive, OneDrive and Dropbox accounts");
+  if (accountProvider(account) === "hostinger") {
+    throw new Error(`"${account.label}" is a Hostinger Mail account; the cloud_* tools and transfer work on Google Drive, OneDrive and Dropbox accounts. ${HOSTINGER_POINTER}`);
+  }
   if (accountProvider(account) !== "supabase") return;
   throw new Error(`"${account.label}" is a Supabase account, not a file store; the cloud_* tools and transfer work on Google Drive, OneDrive and Dropbox accounts. ${SUPABASE_POINTER}`);
 }

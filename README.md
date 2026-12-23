@@ -19,7 +19,7 @@ Multiple accounts across Gmail, Drive, Outlook, Slack, GitHub, HubSpot and more,
 choice. Self-hosted MCP server, source-available (fair-code).
 
 Crossdrive is one self-hosted [MCP](https://modelcontextprotocol.io) server that connects your AI assistant to every
-account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs, Google Calendar and Google Contacts today; in beta, Outlook, OneDrive, Dropbox,
+account you have, each under a label you choose: Google Drive, Gmail, Google Sheets and Docs, Google Calendar and Google Contacts today; in beta, Outlook, OneDrive, Dropbox, Hostinger mailboxes,
 Supabase, work and money tools (GitHub, Slack, Notion, Linear, Jira and Confluence, HubSpot, and read-only Stripe,
 Xero and QuickBooks) and social and messaging services (Telegram, WhatsApp Business, Facebook Pages, Instagram,
 YouTube, LinkedIn, Bluesky, Mastodon, Threads and Postiz). Approve now, post at a set time: Crossdrive holds approved posts and sends them on time, poked by a timer you already run (docs/scheduling.md). Wider platform coverage comes through a self-hosted Postiz, with Crossdrive's approval
@@ -170,6 +170,8 @@ as well, so all six Google services (Drive, Gmail, Sheets, Docs, Calendar and Co
 Not yet verified live:
 
 - **OneDrive and Dropbox.** Never run against live accounts; beta, tested against in-memory fakes of their APIs only.
+- **Hostinger mailboxes.** Never run against a live mailbox; beta, tested against an in-memory fake of Hostinger's
+  Mail API only.
 - **Other AI client apps.** ChatGPT, claude.ai on the web and the Claude mobile apps: not yet tested. Claude Code was
   not used in the live tests either. Apart from the Claude desktop check above, the live tests used a scripted OAuth
   client through real Chrome; the other client setup steps below follow those clients' documentation.
@@ -273,8 +275,9 @@ forward, and save attachments straight into Drive. Write rich mail: markdown tab
 become proper HTML tables, or pass your own HTML (sanitised: tables, inline styles and `<style>` kept; scripts, forms
 and event handlers removed), with inline `cid:` images. Every message carries the account's sender name and signature,
 can go out from a verified send-as alias, can be scheduled with `sendAt`, and `mail_merge` sends one personal message per
-Sheet row. Drafts can be listed, edited and discarded to Trash. Outlook mailboxes of connected Microsoft accounts (BETA) take the same tools, so
-several Gmail and Outlook accounts sit side by side under their labels. Sending is off by default and can be limited to
+Sheet row. Drafts can be listed, edited and discarded to Trash. Outlook mailboxes of connected Microsoft accounts (BETA) and mailboxes on Hostinger email
+(BETA, connected with a Mail API token you paste on `/connect`; [docs/setup-hostinger.md](docs/setup-hostinger.md)) take the same tools, so
+several Gmail, Outlook and Hostinger accounts sit side by side under their labels. Sending is off by default and can be limited to
 an allowlist of recipients.
 
 **Mail settings (optional grant).** With Mail settings granted for an account: Gmail filters (`mail_filters`,
@@ -382,8 +385,8 @@ has been tested against a live account yet.** See [docs/services/](docs/services
 ## Tools
 
 93 tools, plus the tools of each connected service ([docs/services/](docs/services/README.md)). Full reference with arguments: [docs/tools.md](docs/tools.md). Most write tools accept `dryRun`; tools.md lists
-which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail and Outlook; the `cloud_*`
-tools, `transfer` and Outlook mail are BETA, not yet tested against live Microsoft or Dropbox accounts. The `supabase_*`
+which do not. The Drive and sharing tools work on Google accounts and the mail tools on Gmail, Outlook and Hostinger mailboxes; the `cloud_*`
+tools, `transfer`, Outlook mail and Hostinger mail are BETA, not yet tested against live Microsoft, Dropbox or Hostinger accounts. The `supabase_*`
 tools work on Supabase labels only and are BETA, not yet tested against a live Supabase account.
 
 | Tool | Access | What it does |
@@ -417,7 +420,7 @@ tools work on Supabase labels only and are BETA, not yet tested against a live S
 | `convert` | write | Office/ODF/CSV to Google Doc/Sheet/Slides, or Google files to PDF, Word, Excel, PowerPoint, text or CSV; the source is never changed |
 | `ocr` | write | Text of a scanned PDF or image through a temporary Google Doc (Drive's OCR), moved to Trash afterwards |
 | `doc_from_template` | write | Fill `{{key}}` placeholders in a copy of a Google Doc or Word template; keep the Doc, a PDF or both; unfilled placeholders reported |
-| `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail or Outlook search, read, label list, attachment text |
+| `mail_search`, `mail_read`, `mail_labels`, `mail_attachment` | read | Gmail, Outlook or Hostinger mail search, read, label list, attachment text |
 | `mail_drafts`, `mail_aliases` | read | List drafts; list the send-as addresses usable as `from` |
 | `mail_followups` | read | Sent threads still awaiting a reply, across all mail accounts |
 | `mail_draft` | write | Create a draft; nothing is sent. Body as plain text (markdown tables and headings rendered) or sanitised HTML; Drive, generated or inline (`cid:`) attachments |
@@ -588,6 +591,9 @@ free operations it would use up. What is counted, how to tag links and the limit
   not OCR.
 - Never built: permanent delete, forwarding filters, fetching URLs found inside documents.
 - OneDrive and Dropbox support is BETA and not yet tested against live accounts.
+- Hostinger mail is BETA and not yet tested against a live mailbox. Its API has no threads, labels or aliases as
+  senders: conversations are rebuilt from reply headers, labels are folders, and message ids change when a message
+  moves ([docs/tools.md](docs/tools.md#hostinger-mailboxes-beta)).
 - Crossdrive is not a backup tool or a bulk migration service; rclone and similar tools are better at that.
 
 ## Roadmap
@@ -598,7 +604,7 @@ Not promises, in rough order of interest:
 - Local stdio and Docker mode for people who do not want remote hosting.
 - Folder-scoped tokens (a token confined to one subtree).
 - A verified hosted option, if there is demand and the verification work is worth it.
-- Promote OneDrive and Dropbox out of beta once they have been tested against live accounts.
+- Promote OneDrive, Dropbox and Hostinger mail out of beta once they have been tested against live accounts.
 
 ## Contributing
 

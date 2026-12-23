@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Hostinger mailboxes (BETA).** A mailbox on Hostinger email can be connected next to Gmail and Outlook accounts and
+  used with the same mail tools (`mail_search`, `mail_read`, `mail_attachment`, `mail_label`, `mail_labels`,
+  `mail_label_create`, `mail_draft`, `mail_draft_update`, `mail_draft_discard`, `mail_drafts`, `mail_send`,
+  `mail_reply`, `mail_forward`, `mail_merge`, `mail_followups`, `mail_aliases`, scheduled sending). It is a new core
+  provider, `hostinger`, mail only, built on Hostinger's Mail API rather than IMAP/SMTP: the API takes a scoped token
+  instead of the mailbox password, and plain HTTPS fits the serverless host. The owner pastes the Mail API token on
+  `/connect` (new tile "Hostinger Mail", `POST /connect/hostinger`); it is verified, bound to one mailbox and stored
+  in the encrypted accounts record. No environment variables. New mailboxes start with mail as drafts only. Message
+  ids are `<folder>:<uid>` and change when a message moves; conversations are rebuilt from reply headers; labels are
+  folders; a send returns the id of the copy in Sent, or says that it is not there yet. Filters, auto-replies,
+  calendar, contacts and files are not available on these labels. Not yet tested against a live mailbox. See
+  `docs/setup-hostinger.md` and the Hostinger section of `docs/tools.md`.
+- **A schedule follows a replaced draft.** On Outlook and Hostinger `mail_draft_update` gives the draft a new id; a
+  waiting `sendAt` schedule for the old draft is now moved to the new one (the result lists `scheduleIds`) instead of
+  ending as `gone` at its time.
 - **Pricing on the public site.** The public website (`CROSSDRIVE_PUBLIC_SITE`) gains a Pricing section after the
   product sections: Self-host (free, always), Setup with us, Supporter and Team, with the paid options marked as
   opening on a stated date (`PAID_FROM` in `src/lib/home.ts`) and a link to the news sign-up. A self-hosted

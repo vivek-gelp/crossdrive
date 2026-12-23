@@ -126,7 +126,7 @@ describe("owner actions", () => {
     await expect(setAccountFromName("work", "Sam\nBcc: x@y.z", "x")).rejects.toThrow(/line breaks/);
     await expect(setAccountFromName("work", "Sam <evil@x.y>", "x")).rejects.toThrow(/angle brackets/);
     await expect(setAccountSignature("work", "x".repeat(10_001), "x")).rejects.toThrow(/longer than/);
-    await expect(setAccountFromName("files", "Files", "x")).rejects.toThrow(/Google and Microsoft accounts only/);
+    await expect(setAccountFromName("files", "Files", "x")).rejects.toThrow(/Google, Microsoft and Hostinger accounts only/);
     const audit = await readAudit(10);
     expect(audit.map((e) => e.tool).sort()).toEqual(["admin_mail_from_name", "admin_mail_signature"]);
     expect(JSON.stringify(audit)).not.toContain("Acme Ltd");

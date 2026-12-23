@@ -1,4 +1,5 @@
 import { allowedEmails, env, envName, googleClient, googleClientIdProblem, googleClientSecretProblem, resolveBaseUrl, type EnvSource } from "./config";
+import { checkHostingerToken } from "./hostinger-account";
 import { publicSiteProblem } from "./public-site";
 import { checkSupabaseToken, supabasePat } from "./providers/supabase-auth";
 import { checkServiceAccount } from "./services/connect";
@@ -55,7 +56,7 @@ export interface AccountStatus {
   ageDays: number;
   token: TokenHealth;
   gmail: boolean;
-  /** Gmail on Google, Outlook mail on Microsoft. */
+  /** Gmail on Google, Outlook mail on Microsoft, always true on a Hostinger mailbox. */
   mailGranted: boolean;
   /** Google Calendar (calendar.events) or Outlook calendar (Calendars.ReadWrite) granted. */
   calendarGranted?: boolean;
@@ -89,6 +90,7 @@ const checkers = new Map<AccountStatus["provider"], TokenChecker>([
   ["microsoft", checkProviderToken],
   ["dropbox", checkProviderToken],
   ["supabase", checkSupabaseToken],
+  ["hostinger", checkHostingerToken],
 ]);
 
 /** Providers other than Google register their live token check here. */

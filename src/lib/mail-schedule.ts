@@ -1,5 +1,5 @@
 /**
- * Scheduled mail: "send this at 09:30". A scheduled mail is a real provider draft first (Gmail draft or Outlook draft,
+ * Scheduled mail: "send this at 09:30". A scheduled mail is a real provider draft first (Gmail, Outlook or Hostinger draft,
  * created through compose/createDraft, so the owner sees it in the Drafts folder and may edit, send or discard it), plus
  * one small encrypted row in the store that says which draft goes out when. The row never holds the body or the
  * subject; it holds the draft id, the time and the recipients (encrypted, for the record; the allow-list is checked
@@ -24,6 +24,7 @@ import { appendAudit } from "./audit";
 import { encKey } from "./config";
 import { decryptJson, encryptJson } from "./crypto";
 import { parseAddressList } from "./gmail";
+import { hostingerWebLink } from "./hostinger";
 import { gmailWebLink, mailCtxFor, type MailCtx } from "./mail";
 import { outlookWebLink } from "./outlook";
 import { parseSendAt, scheduleGraceMs, schedulingProblem, TICK_BUDGET_MS, type SendAt } from "./services/schedule";
@@ -209,6 +210,7 @@ export interface MailScheduleView {
 
 function draftsLink(provider: string, email: string, threadId?: string): string | undefined {
   if (!email) return undefined;
+  if (provider === "hostinger") return hostingerWebLink();
   return provider === "microsoft" ? outlookWebLink(email, "drafts") : gmailWebLink(email, threadId, "drafts");
 }
 
@@ -237,6 +239,23 @@ export async function mailScheduleOverview(label?: string, limit = 200): Promise
     });
   }
   return { items, total: rows.length };
+}
+
+/**
+ * A replaced draft can have a new id (Outlook files a new draft, Hostinger gives a new UID): point the label's waiting
+ * schedules for the old draft at the new one, with its current recipients. Returns the schedule ids changed.
+ */
+export async function repointMailSchedules(label: string, fromDraftId: string, toDraftId: string, recipients: string[]): Promise<string[]> {
+  if (fromDraftId === toDraftId) return [];
+  const moved: string[] = [];
+  for (const row of await listMailSchedules(label)) {
+    if (row.state !== "scheduled") continue;
+    const item = await readMailSchedule(row);
+    if (!item || item.draftId !== fromDraftId) continue;
+    await writeRow({ ...item, draftId: toDraftId, recipients }, "scheduled", row.path);
+    moved.push(item.id);
+  }
+  return moved;
 }
 
 export class MailScheduleError extends Error {}

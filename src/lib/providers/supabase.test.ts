@@ -297,7 +297,7 @@ describe("levels", () => {
 
   it("only Supabase labels accept manage, and none accepts mail", async () => {
     await expect(setAccountMode("personal", "manage", ADMIN)).rejects.toThrow(/Supabase accounts only/);
-    await expect(setAccountMail("db-read", "draft", ADMIN)).rejects.toThrow(/only available for Google and Microsoft/);
+    await expect(setAccountMail("db-read", "draft", ADMIN)).rejects.toThrow(/only available for Google, Microsoft and Hostinger/);
     await setAccountMode("db-write", "manage", ADMIN);
     expect((await getAccount("db-write", { fresh: true })).mode).toBe("manage");
   });
