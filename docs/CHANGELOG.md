@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Supabase sign-in labels recover from an early-ended token.** When Supabase answers 401 to a label connected
+  with Sign in with Supabase, Crossdrive forgets the cached access token and retries the call once with a fresh one,
+  instead of failing until the token's stated expiry. Labels connected with a personal access token are unchanged.
 - **Hostinger mailboxes (BETA).** A mailbox on Hostinger email can be connected next to Gmail and Outlook accounts and
   used with the same mail tools (`mail_search`, `mail_read`, `mail_attachment`, `mail_label`, `mail_labels`,
   `mail_label_create`, `mail_draft`, `mail_draft_update`, `mail_draft_discard`, `mail_drafts`, `mail_send`,

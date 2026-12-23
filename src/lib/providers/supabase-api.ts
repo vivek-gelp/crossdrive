@@ -40,9 +40,17 @@ export interface SbApiKey {
 type Query = Record<string, string | number | undefined>;
 
 export class SupabaseApi {
-  constructor(private readonly token: () => Promise<string>) {}
+  /**
+   * `onUnauthorized`, given for OAuth labels, forgets the cached access token. Supabase can end an access token before
+   * its stated expiry (for example when the same organisation is authorised again); a 401 then gets one retry with a
+   * freshly refreshed token. Safe for writes too: a 401 means the request was not carried out.
+   */
+  constructor(
+    private readonly token: () => Promise<string>,
+    private readonly onUnauthorized?: () => void,
+  ) {}
 
-  private async call<T>(method: string, path: string, opts: { query?: Query; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+  private async call<T>(method: string, path: string, opts: { query?: Query; body?: unknown; headers?: Record<string, string> } = {}, retried = false): Promise<T> {
     const url = new URL(path, SUPABASE_API);
     for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
     const init: RequestInit = {
@@ -56,6 +64,10 @@ export class SupabaseApi {
       ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
     };
     const res = method === "GET" ? await fetchWithRetry(url.href, init) : await currentProviderFetch()(url.href, init);
+    if (res.status === 401 && this.onUnauthorized && !retried) {
+      this.onUnauthorized();
+      return this.call<T>(method, path, opts, true);
+    }
     const text = await res.text();
     if (!res.ok) {
       let msg = "";
