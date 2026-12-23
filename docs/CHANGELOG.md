@@ -125,6 +125,11 @@
   commercial work; selling it as a hosted service, reselling or white-labelling it is not allowed. Versions up to and
   including 1.11.0 were released under MIT, and copies of those versions stay under MIT. The README, site footer,
   landing page, terms and privacy pages no longer call Crossdrive open source.
+- **GitHub: create repositories.** New tool `github_repo_create` behind a new per-label option, **Create
+  repositories** (off by default; tick it on the GitHub card on `/connect`). It creates a repository for the token's
+  user or an organisation (`owner`), private and with a README commit on `main` by default so branches, commits and
+  pull requests work at once. A name that already exists is refused; nothing existing is changed. The token needs
+  Administration: Read and write with All repositories access (classic token: `repo`).
 - **Mail attachments name the browser upload link.** The `attachments` field of `mail_draft`, `mail_draft_update`
   and `mail_send` listed only Drive files and base64 content, so an AI in a chat app (whose sandbox cannot reach
   Google) told the user a file from their phone could not be attached. It now says: call `upload_begin`, give the
