@@ -164,6 +164,8 @@ parsers belong in `serverExternalPackages` in `next.config.ts`.
   with `setStore()`. No network in tests. Tests configure the legacy `VAULT_` names; `vitest.setup.ts` drops any
   `CROSSDRIVE_` variable from the environment so those take effect.
 - Write the test first when changing behaviour.
+- Examples, test data, docs and screenshots use made-up people, companies and places with `.example` addresses; never
+  real contacts, customers, lenders, staff or sites.
 - No new runtime dependencies without a reason.
 - Use the `CROSSDRIVE_` prefix for new variables and keep the `VAULT_` fallback working.
 

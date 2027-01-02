@@ -103,7 +103,7 @@ export function registerContactsTools(server: McpServer) {
     {
       title: "Resolve names to addresses",
       description:
-        'Turn names or partial strings (e.g. ["Shashank IREDA", "Mugunthan"]) into ranked e-mail candidates for filling To:/Cc: fields, read only. ' +
+        'Turn names or partial strings (e.g. ["Cornelia Velda", "Barnaby"]) into ranked e-mail candidates for filling To:/Cc: fields, read only. ' +
         "Ranking: exact name (or e-mail) match first, then name words, then company or e-mail domain (a word that matches neither name, company nor address rules a person out); saved contacts, people several accounts know and recent changes break ties. " +
         "Each entry has candidates (name, email = the best-fitting address, emails, organization, seenIn, source, score, why), best (only when not ambiguous) and ambiguous=true when several people fit about equally or only weak matches exist. " +
         "Searches every account with the contacts grant unless account is given (errors, partial and skipped as in contacts_find). " +
@@ -127,7 +127,7 @@ export function registerContactsTools(server: McpServer) {
         let pool = first.ok;
         let ranked = rankCandidates(name, mergeContacts(pool), a.candidates);
         const words = name.split(/\s+/).filter((w) => w.length >= 2);
-        // Multi-word strings such as "Shashank IREDA" mix a name and a company; when the whole string finds nobody who
+        // Multi-word strings such as "Cornelia Velda" mix a name and a company; when the whole string finds nobody who
         // fits, search the longest word and rank by all of them.
         if (!ranked.candidates.length && words.length > 1) {
           const longest = [...words].sort((x, y) => y.length - x.length)[0]!;

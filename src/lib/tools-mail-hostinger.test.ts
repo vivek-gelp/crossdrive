@@ -53,7 +53,7 @@ function inbox(): FakeHostingerMessage[] {
       messageId: "<a1@northwind.example>",
       text: "Please find the survey attached.",
       html: "<p>Please find the <b>survey</b> attached.</p>",
-      attachments: [{ id: "att-1", filename: "Survey.csv", contentType: "text/csv", content: "site,kw\nNeppathur,250" }],
+      attachments: [{ id: "att-1", filename: "Survey.csv", contentType: "text/csv", content: "site,kw\nHillcrest,250" }],
     },
     { folder: "Sent", subject: "Re: Site survey", from: { address: ME }, to: ["sam@northwind.example"], date: T0 + 3_600_000, messageId: "<a2@megagrid.example>", inReplyTo: "<a1@northwind.example>", references: ["<a1@northwind.example>"], text: "Thanks, reviewing." },
     {
@@ -214,7 +214,7 @@ describe("mail tools on a Hostinger mailbox", () => {
     expect(r.json!.webLink).toBe("https://mail.hostinger.com/");
     const att = await call(tools, "mail_attachment", { account: "hello", messageId: "INBOX:1", filename: "Survey.csv", maxChars: 1000 });
     expect(att.isError, att.text).toBe(false);
-    expect(att.text).toContain("Neppathur,250");
+    expect(att.text).toContain("Hillcrest,250");
     const wrong = await call(tools, "mail_read", { account: "hello", threadId: "18c2f0a9d1e3b7aa" });
     expect(wrong.text).toMatch(/not a Hostinger mail id/);
   });
@@ -292,7 +292,7 @@ describe("mail tools on a Hostinger mailbox", () => {
     const body = api.sent[0]!.body as { html: string; attachments: { filename: string; content: string }[] };
     expect(body.html).toContain("<p>Please find the <b>survey</b> attached.</p>");
     expect(body.html).toContain("From: Sam &lt;sam@northwind.example&gt;");
-    expect(body.attachments.map((a) => [a.filename, Buffer.from(a.content, "base64").toString()])).toEqual([["Survey.csv", "site,kw\nNeppathur,250"]]);
+    expect(body.attachments.map((a) => [a.filename, Buffer.from(a.content, "base64").toString()])).toEqual([["Survey.csv", "site,kw\nHillcrest,250"]]);
   });
 
   it("mail_label: flags change in place, archive / folder / TRASH move and report the new id; nothing is deleted", async () => {

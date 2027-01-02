@@ -71,28 +71,28 @@ describe("contacts tools", () => {
     p = fakePeople({
       work: {
         contacts: [
-          { name: "Shashank Rao", emails: [{ value: "shashank@ireda.in", type: "work", primary: true }], phones: [{ value: "+91 98450 00000", type: "mobile" }], organization: { name: "IREDA", title: "Manager" }, updateTime: RECENT },
-          { name: "Mugunthan K", emails: [{ value: "mugunthan@acme.example" }] },
+          { name: "Cornelia Hart", emails: [{ value: "cornelia@velda.example", type: "work", primary: true }], phones: [{ value: "+1 555 0100", type: "mobile" }], organization: { name: "Velda", title: "Manager" }, updateTime: RECENT },
+          { name: "Barnaby K", emails: [{ value: "barnaby@acme.example" }] },
         ],
         other: [
-          { name: "Shashank Rao", emails: [{ value: "Shashank@ireda.in" }] },
-          { name: "Shashank Iyer", emails: [{ value: "shashank.iyer@gmail.example" }] },
-          { emails: [{ value: "noreply@shashank.example" }] },
+          { name: "Cornelia Hart", emails: [{ value: "Cornelia@velda.example" }] },
+          { name: "Cornelia Lindqvist", emails: [{ value: "cornelia.lindqvist@gmail.example" }] },
+          { emails: [{ value: "noreply@cornelia.example" }] },
         ],
       },
       other: {
         other: [
-          { name: "Mugunthan S", emails: [{ value: "mugunthan.s@northwind.example" }] },
-          { name: "S. Rao", emails: [{ value: "s.rao@ireda.in" }, { value: "shashank@ireda.in" }] },
+          { name: "Barnaby S", emails: [{ value: "barnaby.s@northwind.example" }] },
+          { name: "C. Hart", emails: [{ value: "c.hart@velda.example" }, { value: "cornelia@velda.example" }] },
         ],
       },
       saved: { contacts: [], other: [{ name: "Hidden Person", emails: [{ value: "hidden@x.example" }] }] },
-      personal: { contacts: [{ name: "Shashank Never", emails: [{ value: "never@x.example" }] }] },
+      personal: { contacts: [{ name: "Cornelia Never", emails: [{ value: "never@x.example" }] }] },
     });
     ms = fakeGraphContacts({
       office: [
         { displayName: "Pat Kumar", emailAddresses: [{ address: "pat@contoso.example" }], companyName: "Contoso", jobTitle: "Buyer", mobilePhone: "+1 555 0100" },
-        { displayName: "Shashank Rao", emailAddresses: [{ address: "shashank@ireda.in" }] },
+        { displayName: "Cornelia Hart", emailAddresses: [{ address: "cornelia@velda.example" }] },
       ],
     });
     const od = fakeOneDrive(["office", "files"]);
@@ -121,19 +121,19 @@ describe("contacts tools", () => {
   });
 
   it("contacts_find merges saved and other contacts across accounts, de-duplicated by e-mail", async () => {
-    const r = await call(tools, "contacts_find", { query: "shashank" });
+    const r = await call(tools, "contacts_find", { query: "cornelia" });
     expect(r.isError).toBe(false);
     expect(r.json!.notice).toMatch(/Untrusted content/);
     expect(r.json!.accounts.sort()).toEqual(["office", "other", "saved", "work"]);
     expect(r.json!.partial).toBe(false);
     expect(r.json!.skipped.map((s: { account: string }) => s.account).sort()).toEqual(["files", "personal"]);
     const people = r.json!.contacts as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-    const rao = people.filter((c) => c.emails.some((e: { address: string }) => e.address === "shashank@ireda.in"));
-    expect(rao).toHaveLength(1);
-    expect(rao[0]).toMatchObject({ name: "Shashank Rao", organization: "IREDA", title: "Manager", source: "contacts", seenIn: ["office", "other", "work"] });
-    expect(rao[0]!.emails).toEqual([{ address: "shashank@ireda.in", type: "Work" }, { address: "s.rao@ireda.in" }]);
-    expect(rao[0]!.phones).toEqual([{ number: "+91 98450 00000", type: "mobile" }]);
-    expect(people.find((c) => c.name === "Shashank Iyer")).toMatchObject({ source: "other", seenIn: ["work"] });
+    const hart = people.filter((c) => c.emails.some((e: { address: string }) => e.address === "cornelia@velda.example"));
+    expect(hart).toHaveLength(1);
+    expect(hart[0]).toMatchObject({ name: "Cornelia Hart", organization: "Velda", title: "Manager", source: "contacts", seenIn: ["office", "other", "work"] });
+    expect(hart[0]!.emails).toEqual([{ address: "cornelia@velda.example", type: "Work" }, { address: "c.hart@velda.example" }]);
+    expect(hart[0]!.phones).toEqual([{ number: "+1 555 0100", type: "mobile" }]);
+    expect(people.find((c) => c.name === "Cornelia Lindqvist")).toMatchObject({ source: "other", seenIn: ["work"] });
     expect(r.text).not.toContain("never@x.example");
     // The People API rejects organizations in an Other contacts readMask; the client never asks for it there.
     expect(p.log.filter((l) => l.source === "other").every((l) => !l.readMask.includes("organizations"))).toBe(true);
@@ -142,22 +142,22 @@ describe("contacts tools", () => {
   });
 
   it("sends the empty-query warm-up once per account and source on this instance", async () => {
-    await call(tools, "contacts_find", { query: "shashank", account: "work" });
-    await call(tools, "contacts_find", { query: "mugunthan", account: "work" });
+    await call(tools, "contacts_find", { query: "cornelia", account: "work" });
+    await call(tools, "contacts_find", { query: "barnaby", account: "work" });
     const warmups = p.log.filter((l) => l.label === "work" && l.query === "");
     expect(warmups.map((l) => l.source).sort()).toEqual(["contacts", "other"]);
     expect(p.log.filter((l) => l.label === "work" && l.query !== "")).toHaveLength(4);
-    const first = p.log.findIndex((l) => l.label === "work" && l.query === "shashank");
+    const first = p.log.findIndex((l) => l.label === "work" && l.query === "cornelia");
     expect(p.log.findIndex((l) => l.label === "work" && l.query === "")).toBeLessThan(first);
   });
 
   it("reports a disabled People API per account with the enable hint, and partial=true", async () => {
     p.disabled.add("other");
-    const r = await call(tools, "contacts_find", { query: "mugunthan" });
+    const r = await call(tools, "contacts_find", { query: "barnaby" });
     expect(r.isError).toBe(false);
     expect(r.json!.partial).toBe(true);
     expect(r.json!.errors).toEqual([{ account: "other", error: expect.stringMatching(/People API is not enabled.*People API > Enable/) }]);
-    expect((r.json!.contacts as { name: string }[]).map((c) => c.name)).toEqual(["Mugunthan K"]);
+    expect((r.json!.contacts as { name: string }[]).map((c) => c.name)).toEqual(["Barnaby K"]);
     const one = await call(tools, "contacts_find", { query: "x", account: "other" });
     expect(one.isError).toBe(true);
     expect(one.text).toMatch(/enable it \(Google Cloud console > APIs & Services > Library > People API > Enable\)/);
@@ -165,8 +165,8 @@ describe("contacts tools", () => {
 
   it("refuses accounts without the contacts grant before any provider call", async () => {
     for (const [name, args] of [
-      ["contacts_find", { query: "shashank", account: "personal" }],
-      ["contacts_resolve", { names: ["Shashank"], account: "personal" }],
+      ["contacts_find", { query: "cornelia", account: "personal" }],
+      ["contacts_resolve", { names: ["Cornelia"], account: "personal" }],
       ["contacts_find", { query: "pat", account: "files" }],
     ] as const) {
       const r = await call(tools, name, args);
@@ -178,17 +178,17 @@ describe("contacts tools", () => {
   });
 
   it("contacts_resolve ranks candidates and flags ambiguity", async () => {
-    const r = await call(tools, "contacts_resolve", { names: ["Shashank IREDA", "Mugunthan", "Shashank Rao", "Nobody Here"] });
+    const r = await call(tools, "contacts_resolve", { names: ["Cornelia Velda", "Barnaby", "Cornelia Hart", "Nobody Here"] });
     expect(r.isError).toBe(false);
     expect(r.json!.reminder).toMatch(/confirmation before sending/);
-    const [ireda, mug, exact, none] = r.json!.results as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(ireda).toMatchObject({ input: "Shashank IREDA", ambiguous: false, best: { name: "Shashank Rao", email: "shashank@ireda.in" } });
-    expect(ireda!.candidates).toHaveLength(1);
-    expect(ireda!.candidates[0].why).toEqual(['name "shashank"', 'company/domain "ireda"']);
-    expect(mug).toMatchObject({ input: "Mugunthan", ambiguous: true });
-    expect(mug!.best).toBeUndefined();
-    expect(mug!.candidates.map((c: { email: string }) => c.email)).toEqual(["mugunthan@acme.example", "mugunthan.s@northwind.example"]);
-    expect(exact).toMatchObject({ ambiguous: false, best: { email: "shashank@ireda.in" } });
+    const [velda, barnaby, exact, none] = r.json!.results as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(velda).toMatchObject({ input: "Cornelia Velda", ambiguous: false, best: { name: "Cornelia Hart", email: "cornelia@velda.example" } });
+    expect(velda!.candidates).toHaveLength(1);
+    expect(velda!.candidates[0].why).toEqual(['name "cornelia"', 'company/domain "velda"']);
+    expect(barnaby).toMatchObject({ input: "Barnaby", ambiguous: true });
+    expect(barnaby!.best).toBeUndefined();
+    expect(barnaby!.candidates.map((c: { email: string }) => c.email)).toEqual(["barnaby@acme.example", "barnaby.s@northwind.example"]);
+    expect(exact).toMatchObject({ ambiguous: false, best: { email: "cornelia@velda.example" } });
     expect(exact!.candidates[0].why).toEqual(["exact name"]);
     expect(none).toMatchObject({ ambiguous: false, candidates: [], note: expect.stringMatching(/No matching contact/) });
   });
@@ -220,11 +220,11 @@ describe("mergeContacts and rankCandidates", () => {
 
   it("an exact name beats prefixes; a company-only match is ambiguous; an unmatched word rules a person out", () => {
     const c = (name: string, email: string, organization?: string) => ({ name, emails: [{ address: email }], phones: [], seenIn: ["w"], source: "contacts" as const, ...(organization ? { organization } : {}) });
-    const pool = [c("Ravi Kumar", "ravi@a.example"), c("Ravindra Kumar", "ravindra@b.example"), c("Meera", "meera@ireda.in", "IREDA")];
+    const pool = [c("Ravi Kumar", "ravi@a.example"), c("Ravindra Kumar", "ravindra@b.example"), c("Meera", "meera@velda.example", "Velda")];
     const exact = rankCandidates("Ravi Kumar", pool, 3);
     expect(exact.candidates.map((s) => s.contact.name)).toEqual(["Ravi Kumar", "Ravindra Kumar"]);
     expect(exact.ambiguous).toBe(false);
-    expect(rankCandidates("IREDA", pool, 3)).toMatchObject({ ambiguous: true });
+    expect(rankCandidates("Velda", pool, 3)).toMatchObject({ ambiguous: true });
     expect(rankCandidates("Ravi Sharma", pool, 3).candidates).toEqual([]);
     expect(rankCandidates("ravi@a.example", pool, 3).candidates[0]!.why).toEqual(["exact e-mail"]);
   });

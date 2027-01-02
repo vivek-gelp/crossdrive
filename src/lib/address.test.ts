@@ -8,7 +8,7 @@ describe("parseMailbox (one strict mailbox)", () => {
     expect(parseMailbox("  Alex S <a@b.com> ")).toEqual({ name: "Alex S", address: "a@b.com" });
     expect(parseMailbox("<a@b.com>")).toEqual({ address: "a@b.com" });
     expect(parseMailbox('"Doe, John" <j@b.com>')).toEqual({ name: "Doe, John", address: "j@b.com" });
-    expect(parseMailbox('"Vivek \\"V\\"" <v@b.com>')).toEqual({ name: 'Vivek "V"', address: "v@b.com" });
+    expect(parseMailbox('"Robin \\"R\\"" <v@b.com>')).toEqual({ name: 'Robin "R"', address: "v@b.com" });
     expect(parseMailbox("Jürgen Müller <j@b.com>")).toEqual({ name: "Jürgen Müller", address: "j@b.com" });
   });
 
@@ -43,7 +43,7 @@ describe("formatAddress / buildMime refuse what is not one mailbox", () => {
 
   it("quotes names with specials", () => {
     expect(formatAddress('"Doe, John" <j@b.com>')).toBe('"Doe, John" <j@b.com>');
-    expect(formatAddress('"Vivek \\"V\\"" <v@b.com>')).toBe('"Vivek \\"V\\"" <v@b.com>');
+    expect(formatAddress('"Robin \\"R\\"" <v@b.com>')).toBe('"Robin \\"R\\"" <v@b.com>');
   });
 });
 
