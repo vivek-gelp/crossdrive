@@ -48,7 +48,7 @@ chat app, decides what the AI may do with them.
 - **Convert and OCR.** `convert` turns Office files into Google files and Google files into PDF, Word, Excel or
   PowerPoint; `ocr` reads scanned PDFs and photos with Drive's own OCR.
 - **Contacts (optional grant).** `contacts_find` and `contacts_resolve` find people across every account, including
-  people you have e-mailed, so you can say "mail Shashank at IREDA". Read only.
+  people you have e-mailed, so you can say "mail Cornelia at Velda". Read only.
 - **Follow-ups.** `mail_followups` lists threads you sent that have had no reply for N days, across all accounts.
 - **Failed calls are logged.** Refused or failed tool calls now leave an audit entry with the reason and safe ids only
   (never bodies, values or file contents); `audit` with `failedOnly` shows them.
@@ -72,7 +72,7 @@ chat app, decides what the AI may do with them.
 - **Calendar.** Events across all accounts, free/busy with free slots, create and update events with Meet or Teams
   links, respond to invitations. Optional grant: Reconnect (grant Calendar) on `/connect`. No delete.
 - **Contacts.** Find people across every account's contacts and "Other contacts" (people you have e-mailed), and turn
-  names like "Shashank IREDA" into ranked addresses for To: fields. Read only. Optional grant: Reconnect (grant
+  names like "Cornelia Velda" into ranked addresses for To: fields. Read only. Optional grant: Reconnect (grant
   Contacts) on `/connect`.
 
 See [docs/CHANGELOG.md](docs/CHANGELOG.md) for details and the owner steps.

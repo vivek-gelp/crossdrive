@@ -1,6 +1,6 @@
 # YouTube (beta)
 
-Connect each YouTube channel under its own label (`acme-solar`, `bluevolt-tv`). The AI client can then show how the
+Connect each YouTube channel under its own label (`acme-solar`, `northwind-tv`). The AI client can then show how the
 videos perform, read and answer comments, hold spam for review, tidy titles, descriptions, tags and playlists, and
 publish or schedule videos. Every write except moderation and moving a playlist item is seen by other people, so
 **Ask me first** is the suggested level: the AI prepares the change and nothing reaches YouTube until you approve it on

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Made-up names in every example.** The docs, the `contacts_resolve` description and the tests now use invented
+  people, companies and places only, and `CLAUDE.md` and `CONTRIBUTING.md` say so. No change in behaviour.
 - **Supabase sign-in labels recover from an early-ended token.** When Supabase answers 401 to a label connected
   with Sign in with Supabase, Crossdrive forgets the cached access token and retries the call once with a fresh one,
   instead of failing until the token's stated expiry. Labels connected with a personal access token are unchanged.
@@ -252,7 +254,7 @@ Convert, OCR and documents from templates.
   required by the `doc_*` tools). No owner steps.
 - **Contacts (optional, read-only grant).** New read tools `contacts_find` (name, e-mail fragment or company; one
   account or every account with the grant in parallel, 20 s timeout, per-account `errors`, `partial`, `skipped`;
-  merged and de-duplicated by e-mail with `seenIn` and `source`) and `contacts_resolve` (names such as "Shashank IREDA"
+  merged and de-duplicated by e-mail with `seenIn` and `source`) and `contacts_resolve` (names such as "Cornelia Velda"
   to ranked address candidates with an `ambiguous` flag; the AI must show the addresses before sending). Google: People
   API saved contacts and "Other contacts", with the warm-up search sent once per account and source per instance;
   Outlook (beta): `/me/contacts`. Results wrapped as untrusted and capped; nothing written, nothing audited.

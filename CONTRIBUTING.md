@@ -36,7 +36,8 @@ node scripts/check-pdf.mjs      # if you touched a parser or readers.ts
 
 - Write or extend a test before changing behaviour.
 - Update `README.md`, `docs/tools.md`, `.env.example` and `docs/CHANGELOG.md` if a tool, variable or route changed.
-- Never commit secrets, tokens, real email addresses or personal file names. Use `example.com` addresses in tests and docs.
+- Never commit secrets, tokens, real email addresses or personal file names. Use `example.com` addresses in tests
+  and docs. People, companies and places in examples must be made up.
 - Keep tools small: one tool does one thing. `batch` only sequences existing operations.
 - No new runtime dependency without a reason stated in the pull request.
 

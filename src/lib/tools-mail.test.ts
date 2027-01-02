@@ -264,16 +264,16 @@ describe("mail tools", () => {
   });
 
   describe("html bodies", () => {
-    const HTML = '<table style="border-collapse:collapse"><tr><th>Site</th><td>Neppathur</td></tr></table><p onclick="x()">See <a href="javascript:alert(1)">this</a></p><script>alert(2)</script>';
+    const HTML = '<table style="border-collapse:collapse"><tr><th>Site</th><td>Hillcrest</td></tr></table><p onclick="x()">See <a href="javascript:alert(1)">this</a></p><script>alert(2)</script>';
     it("mail_draft uses the sanitised html as the html part and derives the plain text from it", async () => {
       const r = await call(tools, "mail_draft", { account: "work", to: ["sam@northwind.example"], subject: "Table", html: HTML });
       expect(r.isError, r.text).toBe(false);
       const draft = Object.values(gmail.drafts)[0]!;
-      expect(draft.html).toBe('<table style="border-collapse:collapse"><tr><th>Site</th><td>Neppathur</td></tr></table><p>See <a>this</a></p>');
-      expect(draft.text).toBe("Site\tNeppathur\r\n\r\nSee this");
+      expect(draft.html).toBe('<table style="border-collapse:collapse"><tr><th>Site</th><td>Hillcrest</td></tr></table><p>See <a>this</a></p>');
+      expect(draft.text).toBe("Site\tHillcrest\r\n\r\nSee this");
       const audit = await readAudit();
       expect(audit[0]).toMatchObject({ tool: "mail_draft", subject: "Table", recipients: ["sam@northwind.example"] });
-      expect(JSON.stringify(audit)).not.toMatch(/Neppathur|<table/);
+      expect(JSON.stringify(audit)).not.toMatch(/Hillcrest|<table/);
     });
     it("mail_send keeps body as the plain part when both are given, and renders markdown tables from body alone", async () => {
       const r = await call(tools, "mail_send", { account: "work", to: ["sam@northwind.example"], subject: "Both", body: "Plain version", html: "<p>Rich <b>version</b></p>" });

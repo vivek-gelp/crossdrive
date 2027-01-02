@@ -166,12 +166,12 @@ describe("renderHtml", () => {
   });
   const TABLE = '<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;border:1px solid #ccc">';
   it("renders a pipe table with alignment, escaping and inline links and bold in cells", () => {
-    const html = renderHtml("Quotes:\n| Site | kW | Note |\n|:---|:---:|---:|\n| Neppathur | 250 | **ok** <b> |\n| [Plan](https://x.example/p) | 5 \\| 6 |");
+    const html = renderHtml("Quotes:\n| Site | kW | Note |\n|:---|:---:|---:|\n| Hillcrest | 250 | **ok** <b> |\n| [Plan](https://x.example/p) | 5 \\| 6 |");
     expect(html).toBe(
       "<p>Quotes:</p>" +
         TABLE +
         '<thead><tr><th style="background:#f2f2f2;text-align:left">Site</th><th style="background:#f2f2f2;text-align:center">kW</th><th style="background:#f2f2f2;text-align:right">Note</th></tr></thead>' +
-        '<tbody><tr><td style="text-align:left">Neppathur</td><td style="text-align:center">250</td><td style="text-align:right"><b>ok</b> &lt;b&gt;</td></tr>' +
+        '<tbody><tr><td style="text-align:left">Hillcrest</td><td style="text-align:center">250</td><td style="text-align:right"><b>ok</b> &lt;b&gt;</td></tr>' +
         '<tr><td style="text-align:left"><a href="https://x.example/p">Plan</a></td><td style="text-align:center">5 | 6</td><td style="text-align:right"></td></tr></tbody></table>',
     );
   });

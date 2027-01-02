@@ -1,6 +1,6 @@
 # WhatsApp Business (beta)
 
-Connect one or more WhatsApp Business phone numbers, each under its own label (`shiroi-wa`, `support`), through the
+Connect one or more WhatsApp Business phone numbers, each under its own label (`acme-wa`, `support`), through the
 **official WhatsApp Business Platform (Cloud API)**. The AI client can then check each number's health, limits and
 business profile, read the message templates, see who wrote to the number recently (through Crossdrive's webhook), and,
 on labels you allow, prepare replies and approved template messages that go out only after you approve them.

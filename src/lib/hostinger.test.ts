@@ -25,7 +25,7 @@ function mailbox(): FakeHostingerMessage[] {
       text: "Please find the survey attached.",
       html: "<p>Please find the <b>survey</b> attached.</p>",
       attachments: [
-        { id: "att-1", filename: "Survey.csv", contentType: "text/csv", content: "site,kw\nNeppathur,250" },
+        { id: "att-1", filename: "Survey.csv", contentType: "text/csv", content: "site,kw\nHillcrest,250" },
         { id: "att-2", filename: "logo.png", contentType: "image/png", content: "png-bytes", inline: true, contentId: "<logo@northwind.example>" },
       ],
     },
@@ -159,7 +159,7 @@ describe("HostingerMailClient", () => {
     const starred = await client.getMessage("INBOX:3", "metadata");
     expect(starred.labelIds).toEqual(["INBOX", "STARRED"]);
     const file = await client.getAttachment("INBOX:1", "att-1");
-    expect(Buffer.from(file.data, "base64url").toString()).toBe("site,kw\nNeppathur,250");
+    expect(Buffer.from(file.data, "base64url").toString()).toBe("site,kw\nHillcrest,250");
   });
 
   it("searches Inbox, Sent and other folders but not Drafts, Junk or Trash, one result per message, newest first", async () => {

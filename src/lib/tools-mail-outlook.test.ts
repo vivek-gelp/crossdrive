@@ -68,7 +68,7 @@ function inbox(): FakeOutlookMessage[] {
       internetMessageId: "<m1@northwind.example>",
       body: "Please find the survey attached.",
       attachments: [
-        { id: "att-1", name: "Survey.csv", contentType: "text/csv", content: "site,kw\nNeppathur,250" },
+        { id: "att-1", name: "Survey.csv", contentType: "text/csv", content: "site,kw\nHillcrest,250" },
         { id: "att-2", name: "Fwd.eml", contentType: "message/rfc822", content: "x", item: true },
       ],
     },
@@ -141,7 +141,7 @@ describe("mail tools on Outlook accounts", () => {
 
     const a = await call(tools, "mail_attachment", { account: "hotmail", messageId: "m1", index: 0, maxChars: 20_000, offset: 0 });
     expect(a.isError).toBe(false);
-    expect(a.json!.text).toContain("Neppathur");
+    expect(a.json!.text).toContain("Hillcrest");
     const item = await call(tools, "mail_attachment", { account: "hotmail", messageId: "m1", filename: "Fwd.eml" });
     expect(item.isError).toBe(true);
     expect(item.text).toMatch(/attached item or link/);
